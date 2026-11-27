@@ -25,10 +25,6 @@ export type Goal = typeof Goal.Type;
 export const GoalId = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "GoalId",
 });
-export const GoalFields = Schema.Record(Schema.String, Schema.String).annotate({
-  identifier: "GoalFields",
-});
-
 export const decodeGoalForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(GoalPayload)({
     title: values.title?.trim(),

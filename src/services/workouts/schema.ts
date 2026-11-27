@@ -5,18 +5,6 @@ export const HealthImportPayload = Schema.Struct({
   archive: Schema.optional(Multipart.SingleFileSchema),
 }).annotate({ identifier: "HealthImportPayload" });
 
-const ImportStat = Schema.NumberFromString.check(
-  Schema.isFinite(),
-  Schema.isGreaterThanOrEqualTo(0),
-);
-export const HealthImportStats = Schema.Struct({
-  imported: ImportStat,
-  plansReplaced: ImportStat,
-  durationMinutes: ImportStat,
-  distanceKilometres: ImportStat,
-  activityTypes: ImportStat,
-}).annotate({ identifier: "HealthImportStats" });
-
 export const HeartRate = Schema.Struct({
   average: Schema.Number,
   minimum: Schema.Number,
@@ -103,21 +91,6 @@ export const UpdateWorkoutRequest = Schema.Struct({
   id: Schema.String,
   payload: WorkoutPayload,
 }).annotate({ identifier: "UpdateWorkoutRequest" });
-
-// Keep browser input as strings so semantic validation can render form feedback.
-export const WorkoutFormFields = Schema.Record(
-  Schema.String,
-  Schema.String,
-).annotate({
-  identifier: "WorkoutFormFields",
-});
-
-export const WorkoutViewQuery = Schema.Record(
-  Schema.String,
-  Schema.String,
-).annotate({
-  identifier: "WorkoutViewQuery",
-});
 
 export const decodeWorkoutForm = (values: Record<string, string>) => {
   const minutes = Number(values.minutes);

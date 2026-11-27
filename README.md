@@ -1,23 +1,17 @@
 # Training Ledger
 
-A local Apple Health workout dashboard built with **Bun, Effect, and Datastar**.
+A local Apple Health workout dashboard built with **Bun, Effect, and Effect UI**.
 Plan and edit workouts, review weekly sessions, browse a calendar, and compare
 running/cycling pace and distance. Search workouts and daily habits, displayed
 as cards grouped by day.
 
-The server renders TSX templates to HTML with plain CSS. Datastar submits forms and applies HTML
-patches over SSE. PostgreSQL access and migrations use Effect SQL. The UI is
-English-only and intended for local, single-user use.
+The planner is a client-rendered app. `@effect/ui` handles typed routes, cached
+queries, commands, and subscriptions. `@effect/ui-kit` provides unstyled controls
+for navigation, dialogs, forms, the calendar, and file uploads.
 
-TSX uses a small local JSX runtime, compiled directly by Bun. Components return
-escaped HTML; there is no React dependency, hydration, or client component tree.
-Use native HTML attribute names (`class`, `for`, `selected`) and Datastar attributes:
-
-```tsx
-const AddWorkout = () => (
-  <button data-on:click="@get('/workouts?new=true')">Add workout</button>
-);
-```
+The browser reads and writes data through the typed Effect HTTP API. PostgreSQL
+access and migrations still use Effect SQL. The planner requires JavaScript and
+is intended for local, single-user use.
 
 ## Quick start
 
@@ -32,6 +26,10 @@ bun run dev
 
 Open <http://localhost:3010>. Migrations run automatically before the server
 starts. `bun run db:migrate` also runs them explicitly.
+
+In development, open **DevTools** in the top-right corner to inspect
+messages, commands, and state or step through the timeline. The overlay is
+excluded from production builds.
 
 The development command uses a dedicated port and disables service-worker
 registration, so its offline cache cannot affect another project on port 3000.
@@ -61,9 +59,9 @@ server is required. `bun start` runs the source without watch mode.
 
 ## Import Apple Health
 
-Click **Import Apple Health** on the dashboard, choose your exported ZIP (up to
-2 GB), and click **Import workouts**. The browser uploads to `POST /workouts/import`
-and displays the imported workout count. Large exports may take a few minutes.
+Open **Menu**, then drop your exported ZIP into **Import Apple Health** or click
+**Choose ZIP**. The browser uploads the file (up to 2 GB) and displays the imported
+workout count. Large exports may take a few minutes.
 
 The importer streams `apple_health_export/export.xml` through `@zip.js/zip.js`, extracts
 individual workout elements, and parses them with `Bun.XML.parse`. It stores
@@ -89,12 +87,12 @@ than modifying a migration that has already run.
 
 ## Endpoints
 
-- Dashboard: `/workouts`
+- Dashboard: `/` (`/workouts` redirects to the planner)
 - Workout JSON API: `GET /api/workouts`, `POST /api/workouts`, `PATCH /api/workouts/:id`
 - Summary: `/api/workouts/summary?days=28`
 - OpenAPI: `/api/openapi.json`
 - API documentation: `/api/docs`
-- MCP: `/api/mcp` (read-only tools generated from the workout API)
+- MCP: `/api/mcp` (tools generated from public domain APIs)
 - Health: `/api/health`, `/api/health/live`, `/api/health/ready`, `/api/health/startup`
 
 ## Project layout
@@ -103,26 +101,28 @@ than modifying a migration that has already run.
 - `src/app.ts` — Effect HTTP/API route composition
 - `src/services/workouts/api.group.ts` — JSON API, page, form, and CSV endpoint contracts
 - `src/services/workouts/api.builder.ts` — JSON and browser HTTP handlers
-- `src/routes/` — TSX page templates, document shell, and error page
-- `src/services/workouts/components/` — workout form, table, chart, calendar, and links
+- `public/index.html-template` — app shell
 - `src/services/workouts/helpers.ts` — view options, formatting, URLs, and CSV output
-- `src/lib/jsx/` — server-side JSX runtime (escaping, attributes, components, fragments)
-- `src/lib/datastar.ts` — escaped HTML templates and SSE encoding
-- `public/styles.css` — application styles
+- `src/browser/` — Effect UI app, typed routing, queries, commands, and UI Kit views
+- `public/basecoat-1.3.0.min.css` — self-hosted Basecoat stylesheet; no Basecoat JavaScript
 - `src/services/workouts/` — workout service and typed JSON API
 - `src/db/` — PostgreSQL layers and migrations
 - `scripts/` — migration utility
-- `public/datastar.js` — Datastar 1.0.2, vendored from the template's `datastar-effect` branch
 
 ## Checks
 
 ```sh
 bun run test
 bun check
+bun check --project tsconfig.browser.json
 bun lint
 bun fmt
 bun run build
 ```
+
+`bun run test` runs both suites. UI tests use Effect UI’s `HtmlPlay` with
+Vitest (`bun run test:ui`, Node.js 24 recommended). They run without a browser
+or database. Backend tests run with `bun run test:backend`.
 
 Database integration tests require `TEST_DATABASE_URL` and are skipped when it
 is absent. They apply migrations and clean up only their own fixture rows.

@@ -9,19 +9,7 @@ declare module "*.css" {
   const content: string;
   export default content;
 }
-declare module "*datastar.js" {
-  const content: string;
-  export default content;
-}
-declare module "*dialogs.js" {
-  const content: string;
-  export default content;
-}
-declare module "*charts.js" {
-  const content: string;
-  export default content;
-}
-declare module "*timeline.js" {
+declare module "*.html-template" {
   const content: string;
   export default content;
 }
@@ -42,10 +30,6 @@ declare module "*.png" {
   export default content;
 }
 declare module "*.svg" {
-  const content: string;
-  export default content;
-}
-declare module "*.woff2" {
   const content: string;
   export default content;
 }

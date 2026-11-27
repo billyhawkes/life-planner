@@ -40,6 +40,7 @@ export type DashboardData =
 
 export const loadDashboard = Effect.fn("Planner.loadDashboard")(function* (
   options: ViewOptions,
+  today = dateKey(new Date()),
 ) {
   if (options.view === "menu") {
     const data: DashboardData = { view: "menu" };
@@ -66,13 +67,10 @@ export const loadDashboard = Effect.fn("Planner.loadDashboard")(function* (
   }
   const workouts = yield* Workouts;
   const tracker = yield* Timeline;
-  const timeline =
-    options.view === "calendar"
-      ? undefined
-      : {
-          labels: yield* tracker.listLabels({}),
-          blocks: yield* tracker.listBlocks({}),
-        };
+  const timeline = {
+    labels: yield* tracker.listLabels({}),
+    blocks: options.view === "calendar" ? [] : yield* tracker.listBlocks({}),
+  };
   if (options.view === "stats") {
     const data: DashboardData = {
       view: "stats",
@@ -92,11 +90,15 @@ export const loadDashboard = Effect.fn("Planner.loadDashboard")(function* (
   const habits = yield* Habits;
   const schedule = yield* workouts.schedule({
     month: options.view === "calendar" ? options.month : undefined,
-    week: options.view === "week" ? options.week : undefined,
+    week:
+      options.view === "week"
+        ? options.week
+        : options.view === "today"
+          ? today
+          : undefined,
     search: options.search,
     sort: options.sort,
   });
-  const today = dateKey(new Date());
   const days =
     options.view === "today"
       ? schedule.days.filter((day) => dateKey(day.date) === today)

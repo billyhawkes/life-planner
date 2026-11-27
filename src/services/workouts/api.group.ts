@@ -6,34 +6,28 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-
 import {
+  HealthImportPayload,
   Workout,
   WorkoutIdParams,
+  WorkoutImportResult,
+  WorkoutIndex,
   WorkoutListQuery,
   WorkoutPayload,
   WorkoutSummary,
   WorkoutSummaryQuery,
-  WorkoutFormFields,
-  WorkoutViewQuery,
-  HealthImportPayload,
-  WorkoutIndex,
-  WorkoutImportResult,
 } from "./schema";
 
-const HtmlResponse = Schema.String.pipe(
-  HttpApiSchema.asText({ contentType: "text/html" }),
-);
-const EventStreamResponse = Schema.String.pipe(
-  HttpApiSchema.asText({ contentType: "text/event-stream" }),
-);
-const BrowserResponse = [
-  HtmlResponse,
-  EventStreamResponse,
-  HttpApiSchema.Empty(303),
-];
-
 export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
+  .add(
+    HttpApiEndpoint.post("importArchive", "/api/workouts/archive", {
+      payload: HealthImportPayload.pipe(
+        HttpApiSchema.asMultipart({ maxFileSize: 2 * 1024 ** 3 }),
+      ),
+      success: WorkoutImportResult,
+      error: [HttpApiError.BadRequest, HttpApiError.InternalServerError],
+    }).annotate(OpenApi.Exclude, true),
+  )
   .add(
     HttpApiEndpoint.post("importWorkouts", "/api/workouts/import", {
       payload: WorkoutIndex,
@@ -55,13 +49,6 @@ export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
       success: HttpApiSchema.Empty(204),
       error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
     }).annotate(OpenApi.Summary, "Delete a workout"),
-  )
-  .add(
-    HttpApiEndpoint.post("delete", "/workouts/:id/delete", {
-      params: WorkoutIdParams,
-      payload: WorkoutFormFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
   )
   .add(
     HttpApiEndpoint.get("listWorkouts", "/api/workouts", {
@@ -101,39 +88,5 @@ export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
         OpenApi.Description,
         "Aggregates workout count, duration, distance, active energy, and activity types over a requested number of days.",
       ),
-  )
-  // Browser endpoints share this group but are omitted from JSON API/MCP docs.
-  .add(
-    HttpApiEndpoint.post("import", "/workouts/import", {
-      query: WorkoutViewQuery,
-      payload: HealthImportPayload.pipe(
-        HttpApiSchema.asMultipart({ maxFileSize: 2 * 1024 ** 3 }),
-      ),
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.get("new", "/workouts/new", {
-      query: WorkoutViewQuery,
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.get("page", "/workouts", {
-      query: WorkoutViewQuery,
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.post("create", "/workouts", {
-      payload: WorkoutFormFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.post("update", "/workouts/:id", {
-      params: WorkoutIdParams,
-      payload: WorkoutFormFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: BrowserResponse,
-    }).annotate(OpenApi.Exclude, true),
   );
+// Browser endpoints share this group but are omitted from JSON API/MCP docs.;

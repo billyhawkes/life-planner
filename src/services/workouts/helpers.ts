@@ -1,5 +1,3 @@
-import type { Workout } from "./schema";
-
 export type ViewOptions = {
   readonly view: "dashboard" | "today" | "week" | "calendar" | "stats" | "menu";
   readonly activity: string;
@@ -10,11 +8,6 @@ export type ViewOptions = {
   readonly search: string;
   readonly sort: string;
   readonly page: number;
-};
-
-export type WorkoutsProps = {
-  readonly workouts: ReadonlyArray<Workout>;
-  readonly options: ViewOptions;
 };
 
 export const readOptions = (values: Record<string, string>): ViewOptions => ({
@@ -65,12 +58,6 @@ export const weekStart = (value?: string) => {
 };
 export const localDateTime = (date: Date) =>
   `${dateKey(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-export const formatDate = (value: string) =>
-  new Date(value).toLocaleDateString("en", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
 export const viewUrl = (
   options: ViewOptions,
   changes: Partial<ViewOptions> = {},
@@ -90,14 +77,3 @@ export const viewUrl = (
   const path = view === "dashboard" ? "/" : `/${view}`;
   return query.size ? `${path}?${query}` : path;
 };
-
-// Forms carry view context explicitly; page navigation encodes it in the path.
-export const formUrl = (
-  options: ViewOptions,
-  path: string,
-  values: Record<string, string> = {},
-) =>
-  `${path}?${new URLSearchParams([
-    ...Object.entries(options).map(([key, value]) => [key, String(value)]),
-    ...Object.entries(values),
-  ])}`;

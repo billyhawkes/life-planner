@@ -10,9 +10,7 @@
 ## UI
 
 - Public-facing copy is English-only.
-- Write server-rendered views in TSX using the local JSX runtime in `src/lib/jsx/`.
-- JSX returns escaped `Html` values compatible with `src/lib/datastar.ts`; no React runtime is involved.
-- Use native HTML controls and Datastar attributes for interactions.
+- Build new planner views with `@effect/ui` HTML builders and `@effect/ui-kit`.
 
 ## Architecture
 
@@ -20,9 +18,9 @@ The application is divided into two areas: frontend and backend.
 
 ### Frontend
 
-- Server-rendered HTML and plain CSS, enhanced by Datastar.
-- Server state lives in Effect services; mutations return Datastar SSE patches.
-- Keep forms usable through native POST/redirect as well as Datastar.
+- Bun serves a shell; Effect UI renders the planner in the browser.
+- Declare schema-backed routes, let queries own server data, and use commands for mutations.
+- Use the typed Effect HTTP client rather than returning HTML to the client app.
 
 ### Backend
 
@@ -38,12 +36,10 @@ The application is divided into two areas: frontend and backend.
 - `scripts/` contains build and utility scripts.
 - `tmp/` contains local temporary files that should not be committed.
 - `src/db/` contains SQL client layers and versioned migrations.
-- `src/lib/` contains shared infrastructure and runtime utilities, including API/MCP helpers, Datastar HTML/SSE encoding, and JSX.
+- `src/lib/` contains shared infrastructure and runtime utilities, including API/MCP helpers.
+- `src/browser/` contains Effect UI components, routes, queries, and commands.
 - `src/services/` contains Effect service definitions, API handlers, and schemas.
-- `src/routes/` contains server-rendered TSX page templates and the document shell.
-- `src/services/<name>/components/` contains service-specific TSX components.
 - `src/services/<name>/helpers.ts` contains shared presentation types, formatting, and filtering helpers.
-- `src/lib/jsx/` contains the JSX runtime; `src/lib/datastar.ts` contains escaped HTML templates and SSE encoding.
 - `src/app.ts` composes application routes; `src/server.ts` starts Bun HTTP.
 - `src/api.ts` defines the root Effect API.
 
@@ -67,9 +63,8 @@ A typical service should use this structure:
 
 - `src/services/<name>/schema.ts` defines Effect schemas, payload schemas, route params, and standard schema exports.
 - `src/services/<name>/index.ts` implements the Effect `Context.Service` and exposes production and test layers where needed.
-- `src/services/<name>/api.group.ts` defines JSON API and browser (HTML, forms, SSE, downloads) HttpApiGroup contracts.
-- `src/services/<name>/api.builder.ts` implements those HTTP handlers, rendering page templates and mapping errors.
-- `src/services/<name>/components/` defines reusable UI components for that service; page composition belongs in `src/routes/`.
+- `src/services/<name>/api.group.ts` defines HttpApiGroup contracts.
+- `src/services/<name>/api.builder.ts` implements the HTTP handlers and maps errors.
 
 Service methods should accept object inputs, scope by the current user or tenant where applicable, and avoid exposing cross-tenant data.
 
@@ -83,15 +78,16 @@ Service methods should accept object inputs, scope by the current user or tenant
 
 ## Tooling
 
-- Keep runtime dependencies limited to Bun, Effect, the Effect PostgreSQL adapter, and zip.js for streaming ZIP imports.
-- Datastar is vendored in `public/datastar.js`; do not edit the minified runtime by hand.
+- Keep runtime dependencies limited to Bun, Effect, Effect UI, the Effect PostgreSQL adapter, and zip.js for streaming ZIP imports.
+- Effect UI and UI Kit are pinned to the same published snapshot. Bun builds the browser bundle as part of `bun run build`.
 - The application is a local single-user tool with no authentication layer.
 
 ## Testing
 
-- Use Bun's built-in test runner (`bun test`).
+- Use Effect UI's `HtmlPlay`, `HtmlScene`, or `Story` with Vitest for frontend tests (`bun run test:ui`).
+- Use Bun's built-in test runner for backend tests (`bun run test:backend`).
 - Add tests beside code when practical using `*.test.ts` or `*.test.tsx`.
-- Import `describe`, `expect`, and `it` from `bun:test`.
+- Import test helpers from `@effect/vitest` for UI tests and `bun:test` for backend tests.
 - Run Effect programs with `Effect.runPromise(...)` and provide dependencies with `Effect.provide(...)`.
 - Prefer fresh per-test layers so mutable state does not leak.
 - Use suite-shared layers only for expensive resources and reset state between tests.
@@ -108,6 +104,7 @@ Run checks after code changes when practical:
 
 - `bun run test`
 - `bun check` (Bun 1.4.3)
+- `bun check --project tsconfig.browser.json`
 - `bun lint`
 - `bun fmt`
 

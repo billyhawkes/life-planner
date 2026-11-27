@@ -50,9 +50,6 @@ export const TimeBlock = Schema.Struct({
   id: Schema.String,
   ...BlockPayload.fields,
 }).annotate({ identifier: "TimeBlock" });
-export const TimeFields = Schema.Record(Schema.String, Schema.String).annotate({
-  identifier: "TimeFields",
-});
 export const TimeId = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "TimeId",
 });

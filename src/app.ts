@@ -2,14 +2,16 @@ import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { SqlClient } from "effect/sql";
+import { build } from "bun";
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
 import { AppApi } from "@/api";
 import { DatabaseLive } from "@/db";
 import { mcpLayer } from "@/lib/mcp-handler";
-import { styles, timeline as timelineScript } from "@/lib/static-assets";
 import { Workouts } from "@/services/workouts";
 import { workoutsHandler } from "@/services/workouts/api.builder";
+import { readOptions, viewUrl } from "@/services/workouts/helpers";
 import { Habits } from "@/services/habits";
 import { habitsHandler } from "@/services/habits/api.builder";
 import { Tasks } from "@/services/tasks";
@@ -19,41 +21,48 @@ import { goalsHandler } from "@/services/goals/api.builder";
 import { plannerHandler } from "@/services/planner/api.builder";
 import { Timeline } from "@/services/timeline";
 import { timelineHandler } from "@/services/timeline/api.builder";
-import datastar from "../public/datastar.js" with { type: "text" };
-import openProps from "../public/open-props-1.7.23.min.css" with { type: "text" };
-import dialogs from "../public/dialogs.js" with { type: "text" };
-import charts from "../public/charts.js" with { type: "text" };
+import shell from "../public/index.html-template" with { type: "text" };
+import basecoatStyles from "../public/basecoat-1.3.0.min.css" with { type: "text" };
+import plannerStyles from "../public/planner.css" with { type: "text" };
 import icon180 from "../public/icon-180.png" with { type: "file" };
 import icon192 from "../public/icon-192.png" with { type: "file" };
 import icon512 from "../public/icon-512.png" with { type: "file" };
 import iconSvg from "../public/icon.svg" with { type: "text" };
-import poppins400 from "../public/poppins-latin-400-5.3.0.woff2" with { type: "file" };
-import poppins500 from "../public/poppins-latin-500-5.3.0.woff2" with { type: "file" };
-import poppins600 from "../public/poppins-latin-600-5.3.0.woff2" with { type: "file" };
-import poppins700 from "../public/poppins-latin-700-5.3.0.woff2" with { type: "file" };
 import manifest from "../public/manifest.webmanifest" with { type: "text" };
 import pwa from "../public/pwa.js" with { type: "text" };
 import serviceWorker from "../public/service-worker.js" with { type: "text" };
 
 const readAsset = (path: string) => readFile(new URL(path, import.meta.url));
+const plannerUi = Effect.promise(async () => {
+  // Source runs (including tests) build on demand; deployed builds ship the bundle.
+  if (import.meta.file === "server.js")
+    return HttpServerResponse.text(
+      (await readAsset("./planner-ui.js")).toString("utf8"),
+      {
+        contentType: "text/javascript",
+        headers: { "Cache-Control": "no-cache" },
+      },
+    );
+  const { outputs } = await build({
+    entrypoints: [fileURLToPath(new URL("./browser/main.ts", import.meta.url))],
+    target: "browser",
+    define: { __PLANNER_DEV__: String(process.env.NODE_ENV === "development") },
+    conditions: process.env.NODE_ENV === "production" ? ["production"] : [],
+  });
+  return HttpServerResponse.text(await outputs[0].text(), {
+    contentType: "text/javascript",
+    headers: { "Cache-Control": "no-store" },
+  });
+});
 const [icon180Bytes, icon192Bytes, icon512Bytes] = await Promise.all(
   [icon180, icon192, icon512].map(readAsset),
 );
-const poppinsRoutes = await Promise.all(
-  Object.entries({
-    400: poppins400,
-    500: poppins500,
-    600: poppins600,
-    700: poppins700,
-  }).map(async ([weight, path]) =>
-    HttpRouter.add(
-      "GET",
-      `/poppins-latin-${weight}-5.3.0.woff2`,
-      HttpServerResponse.uint8Array(await readAsset(path), {
-        contentType: "font/woff2",
-        headers: { "Cache-Control": "public, max-age=31536000, immutable" },
-      }),
-    ),
+const page = HttpServerResponse.html(
+  shell.replace(
+    "<!-- pwa -->",
+    process.env.NODE_ENV === "production"
+      ? '<script type="module" src="/pwa.js"></script>'
+      : "",
   ),
 );
 
@@ -85,45 +94,50 @@ export const applicationRoutes = Layer.mergeAll(
   ),
   HttpApiScalar.layer(AppApi, { path: "/api/docs" }),
   mcpLayer,
+  ...(["/", "/today", "/week", "/calendar", "/stats", "/menu"] as const).map(
+    (path) => HttpRouter.add("GET", path, page),
+  ),
   HttpRouter.add(
     "GET",
-    "/styles.css",
-    HttpServerResponse.text(styles, {
+    "/timeline",
+    HttpServerResponse.redirect("/today", { status: 302 }),
+  ),
+  HttpRouter.add("GET", "/workouts", (request) =>
+    Effect.succeed(
+      HttpServerResponse.redirect(
+        viewUrl(
+          readOptions(
+            Object.fromEntries(
+              new URL(request.url, "http://localhost").searchParams,
+            ),
+          ),
+        ),
+        { status: 303 },
+      ),
+    ),
+  ),
+  HttpRouter.add("GET", "/planner-ui.js", plannerUi),
+  HttpRouter.add(
+    "GET",
+    "/planner.css",
+    HttpServerResponse.text(plannerStyles, {
       contentType: "text/css",
-      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+      headers: { "Cache-Control": "no-cache" },
     }),
   ),
   HttpRouter.add(
     "GET",
-    "/datastar.js",
-    HttpServerResponse.text(datastar, { contentType: "text/javascript" }),
-  ),
-  HttpRouter.add(
-    "GET",
-    "/open-props-1.7.23.min.css",
-    HttpServerResponse.text(openProps, { contentType: "text/css" }),
-  ),
-  HttpRouter.add(
-    "GET",
-    "/dialogs.js",
-    HttpServerResponse.text(dialogs, { contentType: "text/javascript" }),
+    "/basecoat-1.3.0.min.css",
+    HttpServerResponse.text(basecoatStyles, {
+      contentType: "text/css",
+      headers: { "Cache-Control": "public, max-age=31536000, immutable" },
+    }),
   ),
   HttpRouter.add("GET", "/api/health", ready),
-  ...poppinsRoutes,
   HttpRouter.add(
     "GET",
     "/icon.svg",
     HttpServerResponse.text(iconSvg, { contentType: "image/svg+xml" }),
-  ),
-  HttpRouter.add(
-    "GET",
-    "/timeline.js",
-    HttpServerResponse.text(timelineScript, { contentType: "text/javascript" }),
-  ),
-  HttpRouter.add(
-    "GET",
-    "/charts.js",
-    HttpServerResponse.text(charts, { contentType: "text/javascript" }),
   ),
   HttpRouter.add(
     "GET",

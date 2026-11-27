@@ -78,10 +78,6 @@ export const HabitCompletion = Schema.Struct({
   date: HabitDate,
   completed: Schema.Boolean,
 }).annotate({ identifier: "HabitCompletion" });
-export const HabitFields = Schema.Record(Schema.String, Schema.String).annotate(
-  { identifier: "HabitFields" },
-);
-
 export const decodeHabitForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(HabitPayload)({
     name: values.name?.trim(),

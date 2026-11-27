@@ -18,9 +18,6 @@ export const TaskIdParams = Schema.Struct({ id: Schema.String }).annotate({
 export const TaskCompletion = Schema.Struct({
   completed: Schema.Boolean,
 }).annotate({ identifier: "TaskCompletion" });
-export const TaskFields = Schema.Record(Schema.String, Schema.String).annotate({
-  identifier: "TaskFields",
-});
 export const decodeTaskForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(TaskPayload)({
     title: values.title?.trim(),

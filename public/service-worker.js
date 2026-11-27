@@ -1,16 +1,10 @@
-const CACHE_NAME = "life-planner-v6";
+const CACHE_NAME = "life-planner-v28";
 const OFFLINE_PAGE = "/";
 const APP_SHELL = [
   OFFLINE_PAGE,
-  "/open-props-1.7.23.min.css",
-  "/styles.css",
-  "/poppins-latin-400-5.3.0.woff2",
-  "/poppins-latin-500-5.3.0.woff2",
-  "/poppins-latin-600-5.3.0.woff2",
-  "/poppins-latin-700-5.3.0.woff2",
-  "/dialogs.js",
-  "/charts.js",
-  "/datastar.js",
+  "/basecoat-1.3.0.min.css",
+  "/planner.css",
+  "/planner-ui.js",
   "/pwa.js",
   "/manifest.webmanifest",
   "/icon.svg",
@@ -54,14 +48,19 @@ self.addEventListener("fetch", (event) => {
 
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  if (request.mode === "navigate") {
+  if (
+    request.mode === "navigate" ||
+    ["/planner-ui.js", "/planner.css"].includes(url.pathname)
+  ) {
     event.respondWith(
       fetch(request)
         .then((response) => cacheResponse(request, response))
         .catch(
           async () =>
             (await caches.match(request)) ??
-            (await caches.match(OFFLINE_PAGE)) ??
+            (request.mode === "navigate"
+              ? await caches.match(OFFLINE_PAGE)
+              : undefined) ??
             new Response("Life Planner is offline.", {
               status: 503,
               headers: { "Content-Type": "text/plain; charset=utf-8" },

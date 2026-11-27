@@ -6,21 +6,7 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import {
-  Habit,
-  HabitCompletion,
-  HabitFields,
-  HabitIdParams,
-  HabitPayload,
-} from "./schema";
-
-const browserResponse = [
-  Schema.String.pipe(HttpApiSchema.asText({ contentType: "text/html" })),
-  Schema.String.pipe(
-    HttpApiSchema.asText({ contentType: "text/event-stream" }),
-  ),
-  HttpApiSchema.Empty(303),
-];
+import { Habit, HabitCompletion, HabitIdParams, HabitPayload } from "./schema";
 
 export const HabitsApiGroup = HttpApiGroup.make("habits")
   .add(
@@ -29,13 +15,6 @@ export const HabitsApiGroup = HttpApiGroup.make("habits")
       success: HttpApiSchema.Empty(204),
       error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
     }).annotate(OpenApi.Summary, "Delete a habit and its completion history"),
-  )
-  .add(
-    HttpApiEndpoint.post("delete", "/habits/:id/delete", {
-      params: HabitIdParams,
-      payload: HabitFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: browserResponse,
-    }).annotate(OpenApi.Exclude, true),
   )
   .add(
     HttpApiEndpoint.get("listHabits", "/api/habits", {
@@ -65,30 +44,4 @@ export const HabitsApiGroup = HttpApiGroup.make("habits")
       success: HabitCompletion,
       error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
     }).annotate(OpenApi.Summary, "Set a habit's completion for a day"),
-  )
-  .add(
-    HttpApiEndpoint.get("new", "/habits/new", {
-      query: HabitFields,
-      success: browserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.post("create", "/habits", {
-      payload: HabitFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: browserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.post("update", "/habits/:id", {
-      params: HabitIdParams,
-      payload: HabitFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: browserResponse,
-    }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.post("complete", "/habits/:id/completion", {
-      params: HabitIdParams,
-      payload: HabitFields.pipe(HttpApiSchema.asFormUrlEncoded()),
-      success: browserResponse,
-    }).annotate(OpenApi.Exclude, true),
   );
