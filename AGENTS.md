@@ -10,6 +10,7 @@
 ## UI
 
 - Public-facing copy is English-only.
+- See `AGENTS.effect-ui.md` in the `@krakstack` reference, or the [shared guide on GitHub](https://github.com/krakcons/krakstack/blob/main/AGENTS.md), for applicable Effect UI HTML patterns. Local rules and the pinned snapshot take precedence; do not change the toolchain or add dependencies just to match the guide.
 - Build new planner views with `@effect/ui` HTML builders and `@effect/ui-kit`.
 
 ## Architecture
