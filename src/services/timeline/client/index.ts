@@ -1,7 +1,12 @@
 import { DateTime, Effect, Schema } from "effect";
 import type { PlannerApi } from "@/lib/api-client";
 import { plannerLocalDateTime, plannerWallTime } from "@/lib/planner-date";
-import { decodeBlockForm, decodeLabelForm, TimelineTimestamp } from "../schema";
+import {
+  decodeBlockForm,
+  decodeLabelForm,
+  TimelineTimestamp,
+  type StartTimerPayload,
+} from "../schema";
 
 export const blockFormInstants = (
   fields: Readonly<Record<string, string>>,
@@ -58,6 +63,12 @@ export const timelineWrites = {
     ),
   removeBlock: (api: PlannerApi["timeline"], id: string) =>
     api.deleteBlock({ params: { id } }),
+  start: (
+    api: PlannerApi["timeline"],
+    payload: typeof StartTimerPayload.Type,
+  ) => api.startTimer({ payload }),
   stop: (api: PlannerApi["timeline"], id: string) =>
     api.stopTimer({ params: { id } }),
+  cancel: (api: PlannerApi["timeline"], id: string) =>
+    api.cancelTimer({ params: { id } }),
 };

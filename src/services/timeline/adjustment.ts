@@ -1,4 +1,5 @@
-export const timelineStep = 15 * 60_000;
+export const timelineStepMinutes = 10;
+export const timelineStep = timelineStepMinutes * 60_000;
 export type EditMode = "move" | "start" | "end";
 
 export const adjustedTimes = (

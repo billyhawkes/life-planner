@@ -287,7 +287,7 @@ it.layer(TestApp("/stats"), { buildPerTest: true })("Stats", (it) => {
   );
 });
 const dialog = (name: string) => HtmlLocator.role("dialog", { name });
-const taskList = Locator.attr("class", "task-list");
+const taskList = Locator.attr("data-slot", "task-list");
 const grid = (day: string) =>
   HtmlLocator.role("region", { name: `Daily time grid for ${day}` });
 
@@ -353,10 +353,10 @@ it.layer(
   ).pipe(Layer.provideMerge(MutationTraffic.layer)),
   { buildPerTest: true },
 )("Planner HTTP commands", (it) => {
-  it("rejects unsupported delete actions at the schema boundary", () => {
-    expect(Schema.is(DeleteTarget)({ kind: "label", id: "focus" })).toBe(false);
+  it("accepts time goal deletes and rejects unsupported kinds", () => {
+    expect(Schema.is(DeleteTarget)({ kind: "label", id: "focus" })).toBe(true);
     expect(
-      Schema.is(Action)({ _tag: "Delete", kind: "label", id: "focus" }),
+      Schema.is(Action)({ _tag: "Delete", kind: "timer", id: "focus" }),
     ).toBe(false);
   });
 
@@ -411,7 +411,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         name: "Complete Read a book",
       });
       yield* play
-        .expect(Locator.inside(Locator.attr("class", "goal-row"), checkbox))
+        .expect(Locator.inside(Locator.attr("data-slot", "goal-row"), checkbox))
         .toExist();
       yield* play.click(button("Read a book"));
       yield* play.expect(dialog("Edit personal goal")).toExist();
@@ -428,35 +428,37 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
     }),
   );
   it.effect(
-    "shows daily and weekly progress inside the editable time goal row",
+    "shows one weekly progress bar and opens the editor from the goal name",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
-        const row = Locator.attr("class", "time-goal-row");
-        for (const period of ["daily", "weekly"]) {
-          yield* play
-            .expect(
-              Locator.inside(
-                row,
-                HtmlLocator.role("progressbar", {
-                  name: `Focus ${period} goal`,
-                }),
-              ),
-            )
-            .toExist();
-        }
-        yield* play.click(Locator.inside(row, button("Focus")));
+        yield* play
+          .expect(
+            HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
+          )
+          .toExist();
+        yield* play
+          .expect(HtmlLocator.role("progressbar", { name: "Focus daily goal" }))
+          .toBeAbsent();
+        yield* play.click(button("Focus"));
         yield* play.expect(dialog("Edit time goal")).toExist();
         yield* play
           .expect(Locator.inside(dialog("Edit time goal"), button("Delete")))
-          .toBeAbsent();
+          .toExist();
       }),
   );
   it.effect("creates, checks off, and deletes a task using the editor", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const { actions } = yield* Fixture;
-      yield* play.expect(button("Add task")).toBeAbsent();
+      yield* play
+        .expect(
+          Locator.inside(
+            HtmlLocator.role("region", { name: "Inbox" }),
+            button("Add task"),
+          ),
+        )
+        .toExist();
       yield* play.expect(button("Start timer")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("searchbox")).toBeAbsent();
       yield* play.click(button("Create"));
@@ -565,7 +567,9 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
         Effect.gen(function* () {
           const play = yield* playApp;
           const day = Locator.attr("data-day", monday);
-          yield* play.expect(Locator.attr("class", "today-plan")).toBeAbsent();
+          yield* play
+            .expect(Locator.attr("data-slot", "today-plan"))
+            .toBeAbsent();
           yield* play
             .expect(
               Locator.inside(
@@ -604,12 +608,9 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
         Effect.gen(function* () {
           const play = yield* playApp;
           const day = Locator.attr("data-day", monday);
-          const row = Locator.inside(
-            day,
-            Locator.attr("class", "habit-control is-complete"),
-          );
+          const row = Locator.inside(day, Locator.attr("data-habit", "Read"));
           const checkbox = Locator.inside(
-            Locator.inside(day, Locator.attr("class", "habit-toggle")),
+            row,
             HtmlLocator.role("checkbox", { name: "Complete Read" }),
           );
           yield* play.expect(checkbox).toBeChecked();
@@ -629,7 +630,7 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
         Effect.gen(function* () {
           const play = yield* playApp;
           const day = Locator.attr("data-day", monday);
-          yield* play.expect(day).toHaveAttribute("class", "today-plan");
+          yield* play.expect(day).toHaveAttribute("data-slot", "today-plan");
           const cards = Locator.inside(
             day,
             Locator.attr("data-slot", "today-records"),
@@ -722,7 +723,7 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
       }),
     );
 
-    it.effect("requests a cross-day move, edge resize, and grid drop", () =>
+    it.effect("requests a cross-day move and an edge resize by keyboard", () =>
       Effect.gen(function* () {
         const play = yield* playApp;
         const { actions } = yield* Fixture;
@@ -733,21 +734,15 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
           button("Adjust block end time: Writing session"),
           "ArrowDown",
         );
-        yield* play.drop(grid(wednesday), {
-          data: { "application/x-life-planner-block": `block:move:${monday}` },
-          y: 90,
-          height: 240,
-        });
         expect(
           (yield* Ref.get(actions)).map((action) =>
-            action._tag === "Save"
-              ? [action.editor.fields.startTime, action.editor.fields.endTime]
+            action._tag === "AdjustBlock"
+              ? [action.payload.startTime, action.payload.endTime]
               : null,
           ),
         ).toEqual([
           [dateTime(tuesday, "10:00"), dateTime(tuesday, "11:00")],
-          [dateTime(monday, "10:00"), dateTime(monday, "11:15")],
-          [dateTime(wednesday, "09:00"), dateTime(wednesday, "10:00")],
+          [dateTime(monday, "10:00"), dateTime(monday, "11:10")],
         ]);
       }),
     );
@@ -757,23 +752,16 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
 it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
   "Week time goals",
   (it) => {
-    it.effect(
-      "shows the selected day's progress without changing the weekly total",
-      () =>
-        Effect.gen(function* () {
-          const play = yield* playApp;
-          yield* play.expect(grid(monday)).toExist();
-          yield* play
-            .expect(
-              HtmlLocator.role("progressbar", { name: "Focus daily goal" }),
-            )
-            .toHaveAttribute("aria-valuenow", "0");
-          yield* play
-            .expect(
-              HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
-            )
-            .toHaveAttribute("aria-valuenow", "60");
-        }),
+    it.effect("counts the whole week when opening a midweek date", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        yield* play.expect(grid(monday)).toExist();
+        yield* play
+          .expect(
+            HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
+          )
+          .toHaveAttribute("aria-valuenow", "60");
+      }),
     );
   },
 );

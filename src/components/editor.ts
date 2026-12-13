@@ -157,17 +157,18 @@ export const modal = <Msg>(
     onEmit: (event) =>
       event._tag === "RequestedClose" ? options.close : undefined,
     view: (dialog) =>
-      dialog
-        .portal(h.div)
-        ?.children(
-          DialogBackdrop(h, dialog),
-          DialogViewport(h, dialog).children(
-            DialogPopup(h, dialog).children(
-              DialogTitle(h, dialog).children(options.title),
-              h.section.class("planner-dialog-body").children(options.body()),
-            ),
+      dialog.portal(h.div)?.children(
+        DialogBackdrop(h, dialog),
+        DialogViewport(h, dialog).children(
+          DialogPopup(h, dialog).children(
+            DialogTitle(h, dialog).children(options.title),
+            // Leave room for focus rings without shifting the form.
+            h.section
+              .class("-m-1.5 min-h-0 overflow-auto p-1.5")
+              .children(options.body()),
           ),
-        ) ?? h.span.attr("hidden", ""),
+        ),
+      ) ?? h.span.attr("hidden", ""),
   });
 
 export const editorForm = <Msg>(
@@ -183,12 +184,13 @@ export const editorForm = <Msg>(
     changeField: (name: string, value: string) => Msg;
     submit: (fields: Record<string, string>) => Msg;
     close: Msg;
+    requestDelete: Msg | undefined;
   },
 ) =>
   Form(h, {
     onEmit: { Submitted: ({ fields }) => props.submit(fields) },
     view: (form) =>
-      FormRoot(h, form, { class: "planner-editor max-w-none" })
+      FormRoot(h, form, { class: "max-w-none" })
         .attr(
           "aria-label",
           `${props.editor.id ? "Edit" : "Add"} ${names[props.editor.kind]} form`,
@@ -351,7 +353,14 @@ export const editorForm = <Msg>(
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(props.error)),
-          h.footer.children(
+          h.footer.class("mt-4 flex items-center justify-end gap-2").children(
+            props.requestDelete !== undefined &&
+              Button(h, {
+                variant: "destructive",
+                class: "me-auto",
+                props: { type: "button", disabled: props.busy },
+                onPress: props.requestDelete,
+              }).children("Delete"),
             Button(h, {
               variant: "outline",
               props: { disabled: props.busy },

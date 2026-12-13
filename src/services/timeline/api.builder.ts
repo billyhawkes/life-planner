@@ -31,6 +31,11 @@ export const timelineHandler = HttpApiBuilder.group(
             .pipe(Effect.mapError(timelineApiError)),
         ),
       )
+      .handle("deleteTimeLabel", ({ params }) =>
+        Effect.flatMap(Timeline, (service) =>
+          service.removeLabel(params).pipe(Effect.mapError(timelineApiError)),
+        ),
+      )
       .handle("deleteBlock", ({ params }) =>
         Effect.flatMap(Timeline, (service) =>
           service.removeBlock(params).pipe(Effect.mapError(timelineApiError)),
@@ -44,6 +49,11 @@ export const timelineHandler = HttpApiBuilder.group(
       .handle("stopTimer", ({ params }) =>
         Effect.flatMap(Timeline, (service) =>
           service.stop(params).pipe(Effect.mapError(timelineApiError)),
+        ),
+      )
+      .handle("cancelTimer", ({ params }) =>
+        Effect.flatMap(Timeline, (service) =>
+          service.cancel(params).pipe(Effect.mapError(timelineApiError)),
         ),
       )
       .handle("listLabels", () =>

@@ -4,18 +4,25 @@ import { cardVariants } from "@/components/effectcn/card";
 
 export const panelClass = cardVariants({
   size: "sm",
-  class: "card min-w-0 gap-3 py-4",
+  class: "min-w-0 gap-3 overflow-visible py-4",
 });
 
 export const panel = <Msg>(
   h: Html.H<Msg>,
   title: string,
   content: View.Content<Msg>,
+  options: { action?: View.Content<Msg>; slot?: string | undefined } = {},
 ) =>
   h.section
     .class(panelClass)
-    .attr("data-size", "sm")
+    .attrs({
+      "aria-label": title,
+      "data-size": "sm",
+      "data-slot": options.slot,
+    })
     .children(
-      h.header.children(h.h2.children(title)),
-      h.section.children(content),
+      h.header
+        .class("flex items-center justify-between gap-2 px-4")
+        .children(h.h2.class("font-semibold").children(title), options.action),
+      h.section.class("px-4").children(content),
     );

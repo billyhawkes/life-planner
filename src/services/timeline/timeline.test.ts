@@ -235,7 +235,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
   "timeline PostgreSQL integration",
   () => {
     it(
-      "persists edits, rejects overlaps, switches timers, and stops idempotently",
+      "persists edits, rejects overlaps, and starts, stops, or cancels timers",
       () =>
         Effect.runPromise(
           Effect.gen(function* () {
@@ -372,6 +372,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             yield* Effect.sleep("10 millis");
             yield* timeline.stop({ id: running.id });
             yield* timeline.stop({ id: running.id });
+            yield* timeline.cancel({ id: running.id });
+            expect(
+              (yield* timeline.listBlocks({})).find(
+                (row) => row.id === running.id,
+              )?.endTime,
+            ).toBeTruthy();
             expect(
               (yield* timeline.listBlocks({})).filter(
                 (row) => row.endTime === null,
@@ -417,10 +423,32 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               ),
             ).toHaveLength(0);
             yield* timeline.start({ labelId: label.id, confirmMaximum: true });
-            const override = (yield* timeline.listBlocks({})).find(
-              (row) => row.endTime === null,
-            )!;
-            yield* timeline.stop({ id: override.id });
+            const [override] = yield* timeline.listBlocks({
+              runningOnly: true,
+            });
+            expect(override?.labelId).toBe(label.id);
+            yield* timeline.cancel({ id: override!.id });
+            expect(
+              (yield* timeline.listBlocks({})).some(
+                (row) => row.id === override!.id,
+              ),
+            ).toBe(false);
+            yield* timeline.removeLabel({ id: label.id });
+            expect(
+              (yield* timeline.listLabels({})).find(
+                (row) => row.id === label.id,
+              )?.archived,
+            ).toBe(true);
+            expect(
+              (yield* timeline.listBlocks({})).some(
+                (row) =>
+                  row.labelId === label.id && row.notes === "Maximum reached",
+              ),
+            ).toBe(true);
+            const archivedStart = yield* timeline
+              .start({ labelId: label.id, confirmMaximum: true })
+              .pipe(Effect.result);
+            expect(archivedStart._tag).toBe("Failure");
             yield* timeline.removeBlock({ id: block.id });
             expect(
               (yield* timeline.listBlocks({})).some(

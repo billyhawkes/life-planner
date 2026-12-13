@@ -44,6 +44,16 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
     ),
   )
   .add(
+    HttpApiEndpoint.delete("deleteTimeLabel", "/api/timeline/labels/:id", {
+      params: TimeId,
+      success: HttpApiSchema.Empty(204),
+      error: mutationErrors,
+    }).annotate(
+      OpenApi.Summary,
+      "Remove a time goal from active tracking without deleting its recorded blocks",
+    ),
+  )
+  .add(
     HttpApiEndpoint.delete("deleteBlock", "/api/timeline/blocks/:id", {
       params: TimeId,
       success: HttpApiSchema.Empty(204),
@@ -66,6 +76,13 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
     }).annotate(OpenApi.Summary, "Stop a running time block"),
+  )
+  .add(
+    HttpApiEndpoint.delete("cancelTimer", "/api/timeline/blocks/:id/timer", {
+      params: TimeId,
+      success: HttpApiSchema.Empty(204),
+      error: mutationErrors,
+    }).annotate(OpenApi.Summary, "Discard a running timer without saving it"),
   )
   .add(
     HttpApiEndpoint.get("listLabels", "/api/timeline/labels", {

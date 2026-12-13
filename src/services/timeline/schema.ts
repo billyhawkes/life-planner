@@ -21,6 +21,7 @@ export const TimeLabel = Schema.Struct({
   id: Schema.String,
   ...LabelPayload.fields,
   goalType: GoalType,
+  archived: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeLabel" });
 export const TimelineTimestamp = Schema.String.check(
   Schema.makeFilter(
@@ -56,6 +57,9 @@ export const TimeId = Schema.Struct({ id: Schema.String }).annotate({
 export const TimelineListRequest = Schema.Struct({}).annotate({
   identifier: "TimelineListRequest",
 });
+export const TimeBlockListRequest = Schema.Struct({
+  runningOnly: Schema.optional(Schema.Boolean),
+}).annotate({ identifier: "TimeBlockListRequest" });
 export const TimelineLabelWrite = Schema.Struct({
   id: Schema.String,
   payload: LabelPayload,

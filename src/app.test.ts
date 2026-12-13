@@ -108,7 +108,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         expect(plannerStyles.headers.get("content-type")).toContain("text/css");
         const css = yield* Effect.promise(() => plannerStyles.text());
         expect(css).toContain(".bg-sidebar");
-        expect(css).toContain(".timeline-grid");
+        expect(css).toMatch(
+          /height:calc\(var\(--timeline-hours\)\s*\*\s*2\.65rem\)/,
+        );
         expect((yield* request("/manifest.webmanifest")).status).toBe(200);
         expect(
           (yield* request("/service-worker.js")).headers.get("cache-control"),

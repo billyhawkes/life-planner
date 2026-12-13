@@ -2,7 +2,17 @@ import type { Html } from "effect/ui/html";
 import type { HabitIcon } from "@/services/habits/schema";
 
 const paths: Record<
-  typeof HabitIcon.Type | "calendar" | "edit" | "previous" | "next" | "plus",
+  | typeof HabitIcon.Type
+  | "calendar"
+  | "clock"
+  | "close"
+  | "edit"
+  | "inbox"
+  | "previous"
+  | "next"
+  | "play"
+  | "stop"
+  | "plus",
   string
 > = {
   edit: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z",
@@ -10,6 +20,11 @@ const paths: Record<
   next: "M5 12h14m-7-7 7 7-7 7",
   plus: "M12 5v14M5 12h14",
   calendar: "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18",
+  clock: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+  close: "m6 6 12 12M18 6 6 18",
+  play: "M8 5l12 7-12 7z",
+  stop: "M6 6h12v12H6z",
+  inbox: "M22 12h-6l-2 3h-4l-2-3H2l3-8h14l3 8v7H2v-7",
   "circle-check": "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 12l2 2 4-4",
   "book-open":
     "M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",

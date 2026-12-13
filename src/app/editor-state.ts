@@ -1,11 +1,18 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
+import { BlockPayload } from "@/services/timeline/schema";
 
-const deletableKinds = ["task", "habit", "goal", "workout", "block"] as const;
-const Kind = Schema.Literals([...deletableKinds, "label"]);
+const Kind = Schema.Literals([
+  "task",
+  "habit",
+  "goal",
+  "workout",
+  "block",
+  "label",
+]);
 
 export const DeleteTarget = Schema.Struct({
-  kind: Schema.Literals(deletableKinds),
+  kind: Kind,
   id: Schema.NonEmptyString,
 }).annotate({ identifier: "PlannerDeleteTarget" });
 export type DeleteTarget = typeof DeleteTarget.Type;
@@ -13,8 +20,7 @@ export type DeleteTarget = typeof DeleteTarget.Type;
 export const deleteTargetFor = ({
   kind,
   id,
-}: Editor): DeleteTarget | undefined =>
-  id && kind !== "label" ? { kind, id } : undefined;
+}: Editor): DeleteTarget | undefined => (id ? { kind, id } : undefined);
 
 export const Editor = Schema.Struct({
   kind: Kind,
@@ -25,6 +31,7 @@ export type Editor = typeof Editor.Type;
 
 export const Action = UiSchema.TaggedEnum({
   Save: { editor: Editor },
+  AdjustBlock: { id: Schema.String, payload: BlockPayload },
   Delete: DeleteTarget.fields,
   CompleteTask: { id: Schema.String, completed: Schema.Boolean },
   CompleteHabit: {
@@ -32,12 +39,14 @@ export const Action = UiSchema.TaggedEnum({
     date: Schema.String,
     completed: Schema.Boolean,
   },
+  Start: { labelId: Schema.String, confirmMaximum: Schema.Boolean },
   Stop: { id: Schema.String },
+  CancelTimer: { id: Schema.String },
   Import: { file: Schema.instanceOf(File) },
 });
 export type Action = typeof Action.Type;
 
 export class PlannerMutationError extends Schema.TaggedError<PlannerMutationError>()(
   "PlannerMutationError",
-  { message: Schema.String },
+  { message: Schema.String, maximumReached: Schema.optional(Schema.Boolean) },
 ) {}

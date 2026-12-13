@@ -2,7 +2,6 @@
 @import "@krak-stack/registry/tailwind.css";
 @import "./tokens.css";
 @import "./themes.css";
-@import "./planner.css";
 
 @custom-variant dark (&:is(.dark *));
 

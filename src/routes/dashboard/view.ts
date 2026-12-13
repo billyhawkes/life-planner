@@ -1,6 +1,10 @@
 import type { Html } from "effect/ui/html";
-import { panel } from "@/components/panel";
-import { goals, tasks, timeGoals, type Options } from "@/components/records";
+import {
+  goals,
+  taskPanel,
+  timeGoals,
+  type Options,
+} from "@/components/records";
 
 export const DashboardView = <Msg>(
   h: Html.H<Msg>,
@@ -8,16 +12,14 @@ export const DashboardView = <Msg>(
   now: number,
   options: Options<Msg>,
 ) =>
-  h.div.class("planner-panels").children(
-    panel(
-      h,
-      "Inbox",
-      tasks(
+  h.div
+    .class("grid grid-cols-1 items-start gap-4 min-[68rem]:grid-cols-3")
+    .children(
+      taskPanel(
         h,
         options.data.tasks.filter((task) => task.date === null),
         options,
       ),
-    ),
-    panel(h, "Personal goals", goals(h, options)),
-    panel(h, "Time goals", timeGoals(h, day, now, options)),
-  );
+      goals(h, options),
+      timeGoals(h, day, now, options),
+    );

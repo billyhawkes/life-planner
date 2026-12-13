@@ -2,7 +2,6 @@ import { DateTime } from "effect";
 import { Component, Mount } from "effect/ui";
 import { Button } from "effect/ui/kit";
 import { panelClass } from "./panel";
-import { buttonVariants } from "@/components/effectcn/button";
 import type { Html } from "effect/ui/html";
 import {
   blockMinutes,
@@ -14,20 +13,18 @@ import type { TimeBlock } from "@/services/timeline/schema";
 import {
   adjustedTimes,
   timelineStep,
+  timelineStepMinutes,
   type EditMode,
 } from "@/services/timeline/adjustment";
 import { plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
 import { Action } from "@/app/editor-state";
-import { createEditor, dayPlan, type Options } from "./records";
-import { TrackTimelineTouch } from "./timeline-touch";
-import {
-  decodeTimelineDrag,
-  encodeTimelineDrag,
-  timelineDragType,
-} from "./timeline-drag";
+import { addRecord, createEditor, dayPlan, type Options } from "./records";
+import { timelineBlockSurface, TrackTimelinePointer } from "./timeline-pointer";
 
 const minute = 60_000;
 const hour = 60 * minute;
+const summaryClass = "text-[0.8rem] text-muted-foreground tabular-nums";
+const insetFocusClass = "focus-visible:-outline-offset-2";
 const editorTimes = (start: string, end: string | null, timeZone: string) => ({
   startTime: plannerLocalDateTime(Date.parse(start), timeZone),
   endTime: end ? plannerLocalDateTime(Date.parse(end), timeZone) : "",
@@ -52,22 +49,37 @@ const persist = <Msg>(
   target: number,
   origin: number,
 ) => {
+  if (!block.endTime) return undefined;
+  const [start, end] = adjustedTimes(
+    Date.parse(block.startTime),
+    Date.parse(block.endTime),
+    mode,
+    target,
+    origin,
+  );
+  return saveRange(options, block, start, end);
+};
+
+const saveRange = <Msg>(
+  options: Options<Msg>,
+  block: TimeBlock,
+  nextStart: number,
+  nextEnd: number,
+) => {
   if (options.busy || !block.endTime) return undefined;
-  const start = Date.parse(block.startTime);
-  const end = Date.parse(block.endTime);
-  const [nextStart, nextEnd] = adjustedTimes(start, end, mode, target, origin);
-  if (nextStart === start && nextEnd === end) return undefined;
+  if (
+    nextStart === Date.parse(block.startTime) &&
+    nextEnd === Date.parse(block.endTime)
+  )
+    return undefined;
   return options.act(
-    Action.Save({
-      editor: {
-        kind: "block",
-        id: block.id,
-        fields: {
-          labelId: block.labelId,
-          notes: block.notes,
-          startTime: new Date(nextStart).toISOString(),
-          endTime: new Date(nextEnd).toISOString(),
-        },
+    Action.AdjustBlock({
+      id: block.id,
+      payload: {
+        labelId: block.labelId,
+        notes: block.notes,
+        startTime: new Date(nextStart).toISOString(),
+        endTime: new Date(nextEnd).toISOString(),
       },
     }),
   );
@@ -76,28 +88,11 @@ const persist = <Msg>(
 const total = <Msg>(day: string, now: number, options: Options<Msg>) =>
   `${duration(options.data.blocks.reduce((sum, block) => sum + blockMinutes(block, day, now, options.timeZone), 0))} tracked`;
 
-const trackTouch = <Msg>(
-  options: Options<Msg>,
-  visibleDays: readonly string[],
-) =>
-  TrackTimelineTouch().pipe(
-    Mount.map(({ id, mode, day, y, height, offset }) => {
+const trackPointer = <Msg>(options: Options<Msg>) =>
+  TrackTimelinePointer({ timeZone: options.timeZone }).pipe(
+    Mount.map(({ id, start, end }) => {
       const block = options.data.blocks.find((item) => item.id === id);
-      if (!block || !visibleDays.includes(day)) return Component.noop;
-      const { start, end } = dayRange(day, options.timeZone);
-      const target = start + ((y - offset) / height) * (end - start);
-      return (
-        persist(
-          options,
-          block,
-          mode,
-          Math.max(
-            start,
-            Math.min(end - (mode === "move" ? timelineStep : 0), target),
-          ),
-          start,
-        ) ?? Component.noop
-      );
+      return (block && saveRange(options, block, start, end)) ?? Component.noop;
     }),
   );
 
@@ -112,6 +107,7 @@ const dayGrid = <Msg>(
   const { timeZone } = options;
   const { start, end } = dayRange(day, timeZone);
   const height = (end - start) / hour;
+  const weekly = visibleDays.length > 1;
   const clock = (time: number) =>
     plannerLocalDateTime(time, timeZone).slice(11);
   const position = (time: number) => ((time - start) / (end - start)) * 100;
@@ -156,49 +152,40 @@ const dayGrid = <Msg>(
       dayRange(targetDay, timeZone).start,
     );
   };
-  const drop = ({ data, y, height }: Html.DropPayload) => {
-    const payload = decodeTimelineDrag(data[timelineDragType]);
-    if (payload._tag === "None" || height <= 0) return undefined;
-    const [id, mode, sourceDay] = payload.value;
-    const block = options.data.blocks.find((item) => item.id === id);
-    if (!block || !visibleDays.includes(sourceDay)) return undefined;
-    if (sourceDay !== day && mode !== "move") return undefined;
-    // The height is the grid's box, not the row or block under the pointer.
-    const target = Math.max(
-      start,
-      Math.min(
-        end - (mode === "move" ? timelineStep : 0),
-        start + (y / height) * (end - start),
-      ),
-    );
-    return persist(options, block, mode, target, start);
-  };
   const labels = options.data.labels;
-  const selected = labels.find(({ id }) => id === labelId) ?? labels[0];
+  const selected =
+    labels.find((label) => label.id === labelId && !label.archived) ??
+    labels.find((label) => !label.archived);
   return h.section
     .key(day)
-    .class("timeline-grid")
+    .class(
+      "relative h-[calc(var(--timeline-hours)*2.65rem)] border-s border-b",
+      weekly ? "ms-[2.45rem]" : "ms-12",
+    )
     .attrs({
       "aria-label": `Daily time grid for ${day}`,
       "data-timeline-day": day,
       style: `--timeline-hours:${height}`,
     })
-    .dropTarget({ accepts: [timelineDragType], dropEffect: "move" })
-    .on("drop", drop)
     .children(
       Array.from({ length: Math.ceil((end - start) / hour) }, (_, index) => {
         const time = start + index * hour;
         const slot = createEditor("block", day, selected?.id);
         return h.div
           .key(`slot-${time}`)
-          .class("timeline-hour")
+          .class(
+            "absolute inset-x-0 top-[var(--slot-start)] h-[var(--slot-height)] border-t",
+          )
           .attr(
             "style",
             `--slot-start:${position(time)}%;--slot-height:${Math.min(position(time + hour), 100) - position(time)}%`,
           )
           .children(
             h.span
-              .class("timeline-hour-label")
+              .class(
+                "absolute top-[0.15rem] text-[0.7rem] text-muted-foreground tabular-nums",
+                weekly ? "start-[-2.35rem]" : "left-[-2.9rem]",
+              )
               .attr("aria-hidden", "true")
               .children(clock(time)),
             selected &&
@@ -216,7 +203,10 @@ const dayGrid = <Msg>(
                   },
                 }),
               })
-                .class("timeline-slot")
+                .class(
+                  insetFocusClass,
+                  "size-full cursor-pointer px-2 text-start text-xs text-transparent hover:bg-muted hover:text-muted-foreground focus-visible:bg-muted focus-visible:text-muted-foreground [@media(hover:none)]:text-muted-foreground",
+                )
                 .attr("aria-label", `Add time at ${clock(time)} on ${day}`)
                 .children("+ Add time"),
           );
@@ -234,30 +224,47 @@ const dayGrid = <Msg>(
             ? label.color
             : "#327b68";
         const range = `${clock(from)} – ${block.endTime ? clock(until) : "now"}`;
-        const detail = `${range} · ${duration(blockMinutes(block, day, now, timeZone))}${block.endTime ? "" : " · Running"}`;
+        const running = block.endTime === null;
+        const length = duration(blockMinutes(block, day, now, timeZone));
+        const detail = `${range}, ${length}${running ? ", running" : ""}`;
         const edit = Button(h, {
           props: { disabled: options.busy },
           onPress: options.edit(editBlock(block, timeZone)),
         })
-          .class("timeline-block-edit")
+          .class(
+            insetFocusClass,
+            "size-full cursor-pointer overflow-hidden rounded-[inherit] px-[0.4rem] py-[0.15rem] text-start data-[time-drag]:touch-none data-[time-drag]:cursor-grab",
+            running ? "block ps-3" : "flex flex-col items-stretch",
+          )
           .attr("aria-label", `Edit ${block.notes || name}: ${detail}`)
           .children(
-            h.strong.children(block.notes || name),
-            h.small.children(block.notes ? `${name} · ${detail}` : detail),
+            h.strong
+              .class("block shrink-0 truncate text-xs leading-3")
+              .children(block.notes || name),
+            !running &&
+              h.small
+                .class(
+                  "flex shrink-0 flex-wrap gap-x-1 text-[11px] leading-3 wrap-anywhere text-muted-foreground",
+                )
+                .children(
+                  h.span.class("whitespace-nowrap").children(range),
+                  h.span.class("whitespace-nowrap").children(length),
+                  block.notes && h.span.class("min-w-0").children(name),
+                ),
           );
         const completed = block.endTime !== null && !options.busy;
         const handle = (mode: "start" | "end") =>
           h.button
-            .class("timeline-resize", `timeline-resize-${mode}`)
+            .class(
+              insetFocusClass,
+              "absolute end-1 h-2 w-7 touch-none cursor-ns-resize rounded-xs bg-[color-mix(in_srgb,var(--block-color)_55%,var(--card))] [@media(hover:none)]:h-3 [@media(hover:none)]:w-10",
+              mode === "start" ? "top-0" : "bottom-0",
+            )
             .attrs({
               type: "button",
               "data-time-drag": mode,
               "aria-label": `Adjust block ${mode} time: ${block.notes || name}`,
-              title:
-                "Drag or use the up and down arrow keys to resize by 15 minutes",
-            })
-            .draggable(encodeTimelineDrag(block.id, mode, day), {
-              effectAllowed: "move",
+              title: `Drag or use the up and down arrow keys to resize by ${timelineStepMinutes} minutes`,
             })
             .on("keydown", (event) => keyboard(block, mode, event), {
               preventDefault: true,
@@ -265,19 +272,24 @@ const dayGrid = <Msg>(
         return [
           h.div
             .key(block.id)
-            .class("timeline-block", !block.endTime && "timeline-running")
+            .class(
+              timelineBlockSurface,
+              "top-[var(--block-start)] h-[var(--block-height)] select-none data-[time-dragging]:opacity-30 data-[time-dragging=pending]:invisible",
+              running
+                ? "z-3 min-h-6 before:pointer-events-none before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[color:var(--block-color)] before:content-['']"
+                : "z-1 min-h-5 border-s-4 border-s-[color:var(--block-color)] hover:z-4 focus-within:z-4",
+            )
             .attrs({
               style: `--block-start:${top}%;--block-height:${bottom - top}%;--block-color:${color}`,
               "data-time-block": block.id,
-              title: `${name}: ${detail}${block.notes ? ` · ${block.notes}` : ""}`,
+              "data-time-start": running ? undefined : String(from),
+              "data-time-end": running ? undefined : String(until),
+              title: `${name}: ${detail}${block.notes ? ` — ${block.notes}` : ""}`,
             })
             .children(
               completed
                 ? edit
                     .attr("data-time-drag", "move")
-                    .draggable(encodeTimelineDrag(block.id, "move", day), {
-                      effectAllowed: "move",
-                    })
                     .on("keydown", (event) => keyboard(block, "move", event), {
                       preventDefault: true,
                     })
@@ -289,13 +301,32 @@ const dayGrid = <Msg>(
       }),
       marker &&
         h.div
-          .class("timeline-now")
+          .class(
+            "pointer-events-none absolute inset-x-0 z-2 h-px bg-destructive",
+          )
           .attrs({
             style: `top:${position(now)}%`,
             "aria-label": `Current time ${clock(now)}`,
           })
-          .children(h.span.children(clock(now))),
+          .children(
+            h.span
+              .class(
+                "absolute end-0 -translate-y-full bg-card px-1 text-[0.7rem] text-destructive",
+              )
+              .children(clock(now)),
+          ),
     );
+};
+
+const addTime = <Msg>(h: Html.H<Msg>, date: string, options: Options<Msg>) => {
+  const label = options.data.labels.find((label) => !label.archived);
+  return addRecord(
+    h,
+    options,
+    createEditor("block", date, label?.id),
+    "Add time",
+    !label,
+  ).attr("title", label ? undefined : "Add a time goal before logging time.");
 };
 
 export const dayTimeline = <Msg>(
@@ -308,13 +339,23 @@ export const dayTimeline = <Msg>(
   h.section
     .class(panelClass)
     .attr("data-size", "sm")
-    .onMount(trackTouch(options, [day]))
+    .attr("data-timeline-busy", options.busy ? "" : undefined)
+    .onMount(trackPointer(options))
     .children(
-      h.header.children(
-        h.h2.children("Daily timeline"),
-        h.p.class("timeline-summary").children(total(day, now, options)),
-      ),
-      h.section.children(dayGrid(h, day, now, options, [day], labelId)),
+      h.header
+        .class("flex items-center justify-between gap-2 px-4")
+        .children(
+          h.div.children(
+            h.h2.class("font-semibold").children("Daily timeline"),
+            h.p
+              .class("text-sm text-muted-foreground tabular-nums")
+              .children(total(day, now, options)),
+          ),
+          addTime(h, day, options),
+        ),
+      h.section
+        .class("px-4")
+        .children(dayGrid(h, day, now, options, [day], labelId)),
     );
 
 export const weekTimeline = <Msg>(
@@ -322,81 +363,88 @@ export const weekTimeline = <Msg>(
   week: string,
   now: number,
   options: Options<Msg>,
-  links: { earlier: string; later: string },
-  labelId?: string,
 ) => {
   const dates = weekDays(week);
   const today = plannerDate(now, options.timeZone);
-  const dateRange = new Intl.DateTimeFormat("en", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  }).formatRange(new Date(`${dates[0]}T12:00`), new Date(`${dates[6]}T12:00`));
-  return h.section
-    .class(panelClass)
-    .attr("data-size", "sm")
-    .onMount(trackTouch(options, dates))
-    .children(
-      h.header.class("week-toolbar").children(
-        h.div.children(h.h2.children("Week timeline"), h.p.children(dateRange)),
-        h.div.class("button-group").children(
-          h.a
-            .class(buttonVariants({ variant: "outline" }))
-            .attr("href", links.earlier)
-            .children("Previous week"),
-          h.a
-            .class(buttonVariants({ variant: "outline" }))
-            .attr("href", links.later)
-            .children("Next week"),
-        ),
-      ),
-      h.section
-        .class("timeline-week-scroll")
-        .attr("tabindex", "0")
-        .attr("aria-label", "Weekly timeline columns")
-        .attr("aria-describedby", "week-timeline-help")
-        .children(
-          h.div.class("timeline-week").children(
-            dates.map((day) => {
-              const plan = options.data.days.find((item) => item.date === day);
-              const date = new Date(`${day}T12:00`);
-              return h.section
-                .key(day)
-                .class("timeline-week-day")
-                .attr("data-day", day)
-                .attr("data-today", day === today ? "" : undefined)
-                .children(
-                  h.div.class("timeline-week-heading").children(
-                    h.header.class("week-day-title").children(
-                      h.time.attr("datetime", day).children(
-                        h.strong.children(
-                          date.toLocaleDateString("en", { weekday: "long" }),
-                        ),
-                        h.span.children(
-                          date.toLocaleDateString("en", {
-                            month: "short",
-                            day: "numeric",
-                          }),
-                        ),
-                      ),
-                    ),
-                    plan && dayPlan(h, plan, options, "week"),
-                    h.p
-                      .class("timeline-summary")
-                      .children(total(day, now, options)),
-                  ),
-                  dayGrid(h, day, now, options, dates, labelId),
-                );
-            }),
-          ),
-        ),
-      h.footer.children(
+  const plans = new Map(options.data.days.map((plan) => [plan.date, plan]));
+  return h.section.class("grid min-w-0 gap-2").children(
+    h.div
+      .class("flex flex-wrap items-center justify-between gap-2")
+      .children(
         h.p
           .attr("id", "week-timeline-help")
-          .class("timeline-summary")
+          .class("text-xs text-muted-foreground")
           .children(
             "Select an hour to add time. Drag a finished block or use Alt + arrow keys to move it.",
           ),
+        addTime(h, dates.includes(today) ? today : week, options),
       ),
-    );
+    h.section
+      .class(
+        insetFocusClass,
+        "overflow-x-auto overscroll-x-contain rounded-lg border bg-card",
+      )
+      .attr("tabindex", "0")
+      .attr("aria-label", "Weekly timeline columns")
+      .attr("aria-describedby", "week-timeline-help")
+      .attr("data-timeline-busy", options.busy ? "" : undefined)
+      .onMount(trackPointer(options))
+      .children(
+        h.div
+          .class(
+            "grid grid-cols-[repeat(7,minmax(10.5rem,1fr))] grid-rows-[auto_1fr]",
+          )
+          .children(
+            dates.map((day) => {
+              const plan = plans.get(day);
+              const date = new Date(`${day}T12:00`);
+              return h.section
+                .key(day)
+                .class(
+                  "row-span-2 grid min-w-0 grid-rows-subgrid border-e last:border-e-0",
+                )
+                .attr("data-day", day)
+                .children(
+                  h.div.class("flex flex-col border-b bg-card").children(
+                    h.header
+                      .class(
+                        "min-h-13 border-b px-2.5 py-2",
+                        day === today
+                          ? "bg-accent text-accent-foreground shadow-[inset_0_2px_var(--primary)]"
+                          : "bg-muted",
+                      )
+                      .children(
+                        h.time
+                          .class("grid leading-[1.2]")
+                          .attrs({
+                            datetime: day,
+                            "aria-current": day === today ? "date" : undefined,
+                          })
+                          .children(
+                            h.strong.children(
+                              date.toLocaleDateString("en", {
+                                weekday: "long",
+                              }),
+                            ),
+                            h.span
+                              .class("text-[0.725rem] text-muted-foreground")
+                              .children(
+                                date.toLocaleDateString("en", {
+                                  month: "short",
+                                  day: "numeric",
+                                }),
+                              ),
+                          ),
+                      ),
+                    plan && dayPlan(h, plan, options, "week"),
+                    h.p
+                      .class(summaryClass, "mt-auto bg-muted px-2.5 py-1")
+                      .children(total(day, now, options)),
+                  ),
+                  dayGrid(h, day, now, options, dates),
+                );
+            }),
+          ),
+      ),
+  );
 };

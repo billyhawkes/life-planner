@@ -1,5 +1,6 @@
 import { Route } from "effect/ui";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
+import { dateKey } from "@/services/workouts/helpers";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
 import { MenuRoute } from "./routes/menu/route";
@@ -31,4 +32,18 @@ export const weekLinks = (day: string) => {
       search: { week: adjacentDay(monday, 7) },
     }),
   };
+};
+
+export const monthLinks = (
+  month: string,
+  search: typeof PlannerRoute.cases.calendar.Type.search,
+) => {
+  const link = (offset: -1 | 1) => {
+    const date = new Date(`${month}-01T12:00`);
+    date.setMonth(date.getMonth() + offset);
+    return PlannerRoute.calendar.href({
+      search: { ...search, month: dateKey(date).slice(0, 7) },
+    });
+  };
+  return { earlier: link(-1), later: link(1) };
 };

@@ -12,6 +12,7 @@ import weeklyTimeGoals from "./007_weekly_time_goals";
 import timeGoalTypes from "./008_time_goal_types";
 import tasks from "./009_tasks";
 import goals from "./010_goals";
+import archiveTimeGoals from "./011_archive_time_goals";
 
 export const migrate = PgMigrator.run({
   loader: Migrator.fromRecord({
@@ -25,5 +26,6 @@ export const migrate = PgMigrator.run({
     "008_time_goal_types": timeGoalTypes,
     "009_tasks": tasks,
     "010_goals": goals,
+    "011_archive_time_goals": archiveTimeGoals,
   }),
 }).pipe(Effect.provide(BunServices.layer));

@@ -6,6 +6,7 @@ import { taskWrites } from "@/services/tasks/client";
 import { timelineWrites } from "@/services/timeline/client";
 import { workoutWrites } from "@/services/workouts/client";
 import { PlannerHttp, type PlannerApi } from "@/lib/api-client";
+import { PlannerFilters } from "@/planner-snapshot";
 import { LoadPlanner } from "./queries";
 import { Action, PlannerMutationError, type Editor } from "./editor-state";
 
@@ -29,9 +30,24 @@ const save = (http: PlannerApi, { kind, id, fields }: Editor) => {
 export class MutatePlanner extends Command.Service<MutatePlanner>()(
   "MutatePlanner",
   {
-    args: { action: Action },
+    args: { action: Action, filters: Schema.optional(PlannerFilters) },
     success: Schema.String,
     error: PlannerMutationError,
+    optimistic: ({ action, filters }) =>
+      action._tag === "AdjustBlock" && filters
+        ? [
+            LoadPlanner.patch(filters, (snapshot) => ({
+              ...snapshot,
+              blocks: snapshot.blocks.map((block) =>
+                block.id === action.id
+                  ? { ...block, ...action.payload }
+                  : block,
+              ),
+            })),
+          ]
+        : [],
+    invalidates: ({ action }) =>
+      action._tag === "AdjustBlock" ? [LoadPlanner] : [],
   },
 ) {
   static readonly live = this.toLayer(
@@ -43,6 +59,12 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
             switch (action._tag) {
               case "Save":
                 yield* save(http, action.editor);
+                break;
+              case "AdjustBlock":
+                yield* http.timeline.updateTimeBlock({
+                  params: { id: action.id },
+                  payload: action.payload,
+                });
                 break;
               case "Delete": {
                 const { id } = action;
@@ -62,6 +84,9 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                   case "block":
                     yield* timelineWrites.removeBlock(http.timeline, id);
                     break;
+                  case "label":
+                    yield* http.timeline.deleteTimeLabel({ params: { id } });
+                    break;
                 }
                 break;
               }
@@ -80,8 +105,17 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                   action.completed,
                 );
                 break;
+              case "Start":
+                yield* timelineWrites.start(http.timeline, {
+                  labelId: action.labelId,
+                  confirmMaximum: action.confirmMaximum,
+                });
+                break;
               case "Stop":
                 yield* timelineWrites.stop(http.timeline, action.id);
+                break;
+              case "CancelTimer":
+                yield* timelineWrites.cancel(http.timeline, action.id);
                 break;
               case "Import": {
                 const result = yield* workoutWrites.importArchive(
@@ -96,6 +130,9 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
             Effect.mapError(
               (error) =>
                 new PlannerMutationError({
+                  maximumReached:
+                    error._tag === "TimelineError" &&
+                    error.maximumReached === true,
                   message:
                     error._tag === "TimelineError"
                       ? error.message
@@ -107,7 +144,11 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                           : "The change could not be saved. Please try again.",
                 }),
             ),
-            Effect.tap(() => LoadPlanner.invalidate()),
+            Effect.tap(() =>
+              action._tag === "AdjustBlock"
+                ? Effect.void
+                : LoadPlanner.invalidate(),
+            ),
           ),
     ),
   );

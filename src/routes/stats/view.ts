@@ -90,9 +90,11 @@ const Chart = Html.component({
         ? [first]
         : Array.from({ length: 5 }, (_, i) => first + ((last - first) * i) / 4);
     return h.div.children(
-      h.div.class("training-chart-scroll").children(
+      h.div.class("overflow-x-auto p-[0.2rem]").children(
         h.svg
-          .class("training-chart")
+          .class(
+            "block w-full min-w-[30rem] focus-visible:outline-offset-[-2px]",
+          )
           .attrs({
             viewBox: "0 0 880 320",
             tabindex: "0",
@@ -116,13 +118,14 @@ const Chart = Html.component({
             Array.from({ length: 5 }, (_, i) => {
               const value = low + ((high - low) * i) / 4;
               return h.g.key(`value-${i}`).children(
-                h.line.class("training-gridline").attrs({
+                h.line.class("stroke-border").attrs({
                   x1: "80",
                   x2: "840",
                   y1: String(y(value)),
                   y2: String(y(value)),
                 }),
                 h.svgText
+                  .class("fill-muted-foreground text-xs")
                   .attrs({
                     x: "68",
                     y: String(y(value) + 4),
@@ -134,6 +137,7 @@ const Chart = Html.component({
             dateTicks.map((time) =>
               h.svgText
                 .key(`date-${time}`)
+                .class("fill-muted-foreground text-xs")
                 .attrs({
                   x: String(x(time)),
                   y: "303",
@@ -151,14 +155,14 @@ const Chart = Html.component({
                       }),
                 ),
             ),
-            h.polyline.class("training-series").attrs({
+            h.polyline.class("stroke-primary stroke-[2.5]").attrs({
               fill: "none",
               points: points.map((p) => `${p.x},${p.y}`).join(" "),
             }),
             points.map((p, i) =>
               h.circle
                 .key(workouts[i].id)
-                .class("training-point")
+                .class("fill-primary stroke-card stroke-[1.5]")
                 .attrs({
                   cx: String(p.x),
                   cy: String(p.y),
@@ -166,14 +170,14 @@ const Chart = Html.component({
                 }),
             ),
             point &&
-              h.g.class("training-selection").children(
-                h.line.class("training-gridline").attrs({
+              h.g.children(
+                h.line.class("stroke-border").attrs({
                   x1: String(point.x),
                   x2: String(point.x),
                   y1: "30",
                   y2: "270",
                 }),
-                h.circle.class("training-point").attrs({
+                h.circle.class("fill-primary stroke-card stroke-[1.5]").attrs({
                   cx: String(point.x),
                   cy: String(point.y),
                   r: "6",
@@ -198,7 +202,7 @@ const Chart = Html.component({
           ),
       ),
       h.p
-        .class("training-detail")
+        .class("min-h-[1.5em] px-[0.4rem] text-[0.8rem] text-muted-foreground")
         .attr("role", "status")
         .children(
           selected && active !== null
@@ -236,79 +240,87 @@ export const StatsView = <Msg>(
   const workouts = overview.trends.filter(
     (workout) => (workout.distanceKilometres ?? 0) > 0,
   );
-  return h.div.class("item-group").children(
+  return h.div.class("grid min-w-0 gap-4").children(
     h.section.children(
-      h.h2.class("stats-title").children("Workout overview"),
-      h.div.class("stats-overview").children(
-        [
+      h.h2.class("mb-[0.65rem] font-[650]").children("Workout overview"),
+      h.div
+        .class(
+          "grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4",
+        )
+        .children(
           [
-            "Workouts this week",
-            formatNumber(overview.completedCount),
-            "Completed sessions",
-          ],
-          [
-            "Distance this week",
-            `${formatNumber(overview.distanceKilometres)} km`,
-            "Running and cycling",
-          ],
-          [
-            "Current running pace",
-            overview.currentPace === null
-              ? "—"
-              : formatPace(overview.currentPace),
-            "Minutes per kilometre",
-          ],
-        ].map(([title, value, description]) =>
-          StatsCard(h, {
-            key: title,
-            props: { title, value, description, size: "sm" },
-          }),
+            [
+              "Workouts this week",
+              formatNumber(overview.completedCount),
+              "Completed sessions",
+            ],
+            [
+              "Distance this week",
+              `${formatNumber(overview.distanceKilometres)} km`,
+              "Running and cycling",
+            ],
+            [
+              "Current running pace",
+              overview.currentPace === null
+                ? "—"
+                : formatPace(overview.currentPace),
+              "Minutes per kilometre",
+            ],
+          ].map(([title, value, description]) =>
+            StatsCard(h, {
+              key: title,
+              props: { title, value, description, size: "sm" },
+            }),
+          ),
         ),
-      ),
     ),
     h.section
       .class(panelClass)
       .attr("data-size", "sm")
       .children(
-        h.header.class("training-heading").children(
-          h.h2.children("Training trends"),
-          h.p.children(
-            `${workouts.length} completed ${cycling ? "rides" : "runs"} · ${range === "all" ? "All time" : `Last ${range} days`} · ${distance ? "Distance per session" : "Lower pace is faster"}`,
-          ),
-          h.div.class("planner-actions").children(
-            Select(h, {
-              props: {
-                value: range,
-                items: ranges,
-                open: rangePopup.open,
-                alignItemWithTrigger: false,
-              },
-              onEmit: {
-                RequestedOpen: () => rangePopup.opened,
-                RequestedClose: () => rangePopup.closed,
-                Picked: ({ value }) => changeSearch({ range: value }),
-                Settled: () => undefined,
-              },
-              view: (select) =>
-                h.div.children(
-                  SelectTrigger(h, select, { size: "sm" })
-                    .attr("aria-label", "Chart time range")
-                    .children(SelectValue(h, select), SelectIcon(h, select)),
-                  SelectPositioner(h, select)?.children(
-                    SelectPopup(h, select, { size: "sm" }).children(
-                      ranges.map(({ value, label }) =>
-                        SelectItem(h, select, { value }).children(
-                          SelectItemText(h, select).children(label),
-                          SelectItemIndicator(h, select, { value }),
+        h.header.class("px-4").children(
+          h.h2.class("font-semibold").children("Training trends"),
+          h.p
+            .class("text-sm text-muted-foreground")
+            .children(
+              `${workouts.length} completed ${cycling ? "rides" : "runs"} · ${range === "all" ? "All time" : `Last ${range} days`} · ${distance ? "Distance per session" : "Lower pace is faster"}`,
+            ),
+          h.div
+            .class("mt-2 flex flex-wrap items-center gap-[0.65rem]")
+            .children(
+              Select(h, {
+                props: {
+                  value: range,
+                  items: ranges,
+                  open: rangePopup.open,
+                  alignItemWithTrigger: false,
+                },
+                onEmit: {
+                  RequestedOpen: () => rangePopup.opened,
+                  RequestedClose: () => rangePopup.closed,
+                  Picked: ({ value }) => changeSearch({ range: value }),
+                  Settled: () => undefined,
+                },
+                view: (select) =>
+                  h.div.children(
+                    SelectTrigger(h, select, { size: "sm" })
+                      .attr("aria-label", "Chart time range")
+                      .children(SelectValue(h, select), SelectIcon(h, select)),
+                    SelectPositioner(h, select)?.children(
+                      SelectPopup(h, select, { size: "sm" }).children(
+                        ranges.map(({ value, label }) =>
+                          SelectItem(h, select, { value }).children(
+                            SelectItemText(h, select).children(label),
+                            SelectItemIndicator(h, select, { value }),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            }),
-          ),
+              }),
+            ),
         ),
-        h.section.children(
+        h.section.class("px-4").children(
           Tabs(h, {
             key: "activity",
             props: {

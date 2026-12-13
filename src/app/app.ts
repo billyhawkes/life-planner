@@ -19,13 +19,19 @@ import {
   AlertDialogTitle,
   AlertDialogViewport,
 } from "@/components/effectcn/alert-dialog";
-import { Button, type ButtonVariant } from "@/components/effectcn/button";
+import {
+  Button,
+  buttonVariants,
+  type ButtonVariant,
+} from "@/components/effectcn/button";
 import { editorForm, modal, names } from "@/components/editor";
+import { RecordIcon } from "@/components/record-icon";
 import { CreateMenu } from "@/components/records";
 import { plannerDate } from "@/lib/planner-date";
 import { blockFormInstants } from "@/services/timeline/client";
-import { PlannerSnapshot } from "@/planner-snapshot";
-import { PlannerRoute } from "@/router";
+import { weekDays } from "@/services/timeline/helpers";
+import { PlannerFilters, PlannerSnapshot } from "@/planner-snapshot";
+import { monthLinks, PlannerRoute, weekLinks } from "@/router";
 import { CalendarView } from "@/routes/calendar/view";
 import { DashboardView } from "@/routes/dashboard/view";
 import { MenuView } from "@/routes/menu/view";
@@ -50,12 +56,19 @@ const Message = UiSchema.TaggedEnum({
   Acted: { action: Action },
   Confirmed: {},
   DeleteRequested: { target: DeleteTarget },
+  TimerCancelRequested: { id: Schema.String },
+  TimerLimitReached: { labelId: Schema.String, message: Schema.String },
   Saved: { notice: Schema.String },
   SaveFailed: { message: Schema.String },
   Tick: { now: Schema.Number },
   ChangedTheme: { theme: PlannerTheme },
   RequestedOpenPlannerMenu: { key: Schema.String },
   RequestedClosePlannerMenu: { key: Schema.String },
+});
+
+const TimerPrompt = UiSchema.TaggedEnum({
+  Discard: { id: Schema.String },
+  Limit: { labelId: Schema.String, message: Schema.String },
 });
 
 const labels = {
@@ -105,6 +118,61 @@ const descriptions = {
   stats: "See how your training is trending.",
   menu: "Import and manage your workout data.",
 };
+const dayTitle = (day: string, today: string) => {
+  const date = new Date(`${day}T12:00`).toLocaleDateString("en", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  return day === today ? `Today: ${date}` : date;
+};
+const weekTitle = (day: string) => {
+  const dates = weekDays(day);
+  return `Week: ${new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).formatRange(
+    new Date(`${dates[0]}T12:00`),
+    new Date(`${dates[6]}T12:00`),
+  )}`;
+};
+const monthTitle = (month: string) =>
+  new Date(`${month}-01T12:00`).toLocaleDateString("en", {
+    month: "long",
+    year: "numeric",
+  });
+const periodNavigation = <Msg>(
+  h: Html.H<Msg>,
+  unit: "week" | "month",
+  links: { earlier: string; later: string },
+) =>
+  h.nav
+    .attr(
+      "aria-label",
+      unit === "week" ? "Week navigation" : "Month navigation",
+    )
+    .class("flex shrink-0 items-center gap-2")
+    .children(
+      (["previous", "next"] as const).map((direction) => {
+        const previous = direction === "previous";
+        return h.a
+          .key(direction)
+          .class(
+            buttonVariants({
+              variant: "outline",
+              size: "icon",
+              class: "size-11",
+            }),
+          )
+          .attrs({
+            href: previous ? links.earlier : links.later,
+            "aria-label": `${previous ? "Previous" : "Next"} ${unit}`,
+          })
+          .children(RecordIcon(h, direction));
+      }),
+    );
 const empty: PlannerSnapshot = {
   days: [],
   tasks: [],
@@ -123,11 +191,14 @@ const button = <Msg>(
 ) =>
   Button(h, { variant, props: { disabled }, onPress: message }).children(title);
 
-const mutate = (action: Action) =>
-  MutatePlanner.make({ action }).pipe(
+const mutate = (action: Action, filters?: typeof PlannerFilters.Type) =>
+  MutatePlanner.make({ action, filters }).pipe(
     Command.match({
       onSuccess: (notice) => Message.Saved({ notice }),
-      onFailure: ({ message }) => Message.SaveFailed({ message }),
+      onFailure: ({ message, maximumReached }) =>
+        action._tag === "Start" && !action.confirmMaximum && maximumReached
+          ? Message.TimerLimitReached({ labelId: action.labelId, message })
+          : Message.SaveFailed({ message }),
     }),
   );
 
@@ -144,6 +215,7 @@ export const App = Html.component({
     route: PlannerRoute,
     editor: Schema.NullOr(Editor),
     deleteTarget: Schema.NullOr(DeleteTarget),
+    timerPrompt: Schema.NullOr(TimerPrompt),
     busy: Schema.Boolean,
     error: Schema.String,
     notice: Schema.String,
@@ -167,6 +239,7 @@ export const App = Html.component({
     route: props.route,
     editor: null,
     deleteTarget: null,
+    timerPrompt: null,
     busy: false,
     error: "",
     notice: "",
@@ -202,6 +275,7 @@ export const App = Html.component({
         route,
         editor: null,
         deleteTarget: null,
+        timerPrompt: null,
         error: "",
         openMenu: null,
       }),
@@ -231,7 +305,11 @@ export const App = Html.component({
         ? $.model
         : $.evolve({
             deleteTarget: null,
-            editor: $.model.deleteTarget ? $.model.editor : null,
+            timerPrompt: null,
+            editor:
+              $.model.deleteTarget || $.model.timerPrompt
+                ? $.model.editor
+                : null,
             openMenu: null,
             error: "",
           }),
@@ -243,23 +321,54 @@ export const App = Html.component({
             openMenu: null,
             error: "",
             notice: "",
-          }).run(mutate(action)),
+          }).run(
+            mutate(
+              action,
+              action._tag === "AdjustBlock"
+                ? queryFiltersFor(
+                    $.model.route,
+                    plannerDate($.model.now, $.model.timeZone),
+                  )
+                : undefined,
+            ),
+          ),
     DeleteRequested: ($, { target }) =>
       $.model.busy
         ? $.model
         : $.evolve({ deleteTarget: target, openMenu: null, error: "" }),
+    TimerCancelRequested: ($, { id }) =>
+      $.model.busy
+        ? $.model
+        : $.evolve({
+            timerPrompt: TimerPrompt.Discard({ id }),
+            openMenu: null,
+            error: "",
+          }),
+    TimerLimitReached: ($, { labelId, message }) =>
+      $.evolve({
+        busy: false,
+        timerPrompt: TimerPrompt.Limit({ labelId, message }),
+      }),
     Confirmed: ($) => {
-      const target = $.model.deleteTarget;
+      const { deleteTarget, timerPrompt } = $.model;
+      const target =
+        timerPrompt?._tag === "Discard"
+          ? Action.CancelTimer({ id: timerPrompt.id })
+          : timerPrompt?._tag === "Limit"
+            ? Action.Start({
+                labelId: timerPrompt.labelId,
+                confirmMaximum: true,
+              })
+            : deleteTarget && Action.Delete(deleteTarget);
       if ($.model.busy || !target) return $.model;
-      return $.evolve({ busy: true, error: "" }).run(
-        mutate(Action.Delete(target)),
-      );
+      return $.evolve({ busy: true, error: "" }).run(mutate(target));
     },
     Saved: ($, { notice }) =>
       $.evolve({
         busy: false,
         editor: null,
         deleteTarget: null,
+        timerPrompt: null,
         error: "",
         notice,
       }),
@@ -297,15 +406,36 @@ export const App = Html.component({
     const patch = (search: typeof StatsSearch.Type) =>
       Message.ChangedStatsFilter({ search });
     const session = data.blocks.find((block) => block.endTime === null);
+    const trackingLabel =
+      data.labels.find((label) => label.id === session?.labelId)?.name ??
+      "Time tracking";
     const elapsed = session
       ? Math.max(
           0,
           Math.floor((model.now - Date.parse(session.startTime)) / 1000),
         )
       : 0;
+    const timerPrompt = model.timerPrompt;
+    const confirming = model.deleteTarget !== null || timerPrompt !== null;
     const weekDay = filter.week || today;
     const weekSelectedDay =
       model.route._tag === "week" ? (model.route.search.week ?? today) : today;
+    const period =
+      model.route._tag === "week"
+        ? {
+            title: weekTitle(weekDay),
+            navigation: periodNavigation(h, "week", weekLinks(weekDay)),
+          }
+        : model.route._tag === "calendar"
+          ? {
+              title: monthTitle(filter.month),
+              navigation: periodNavigation(
+                h,
+                "month",
+                monthLinks(filter.month, model.route.search),
+              ),
+            }
+          : undefined;
     const createDay =
       view === "week"
         ? weekSelectedDay
@@ -315,10 +445,9 @@ export const App = Html.component({
     const page = () =>
       PlannerRoute.match(model.route, {
         dashboard: () => DashboardView(h, day, model.now, opts),
-        week: () => WeekView(h, weekDay, weekSelectedDay, model.now, opts),
+        week: () => WeekView(h, weekDay, model.now, opts),
         today: () => TodayView(h, day, model.now, opts),
-        calendar: (route) =>
-          CalendarView(h, filter.month, today, opts, route.search),
+        calendar: () => CalendarView(h, filter.month, today, opts),
         stats: (route) =>
           StatsView(h, data.overview, route.search, patch, {
             open: model.openMenu === "stats-range",
@@ -334,7 +463,8 @@ export const App = Html.component({
     return SidebarLayout(h, {
       props: {
         currentPath: PlannerRoute.print(model.route),
-        contentClassName: "planner-content",
+        contentClassName:
+          "mx-auto grid w-full max-w-[92rem] min-w-0 content-start gap-4 p-[clamp(1rem,3vw,2.25rem)]",
         groups: [
           {
             label: "Planner views",
@@ -364,14 +494,62 @@ export const App = Html.component({
             }),
           ),
         headerActions: h.div
-          .class("flex items-center gap-2")
+          .class("flex min-w-0 items-center gap-1 sm:gap-2")
           .onMount(ApplyTheme({ theme: model.theme }))
           .children(
+            session &&
+              h.div
+                .class(
+                  "flex h-8.5 min-w-0 items-center gap-1 rounded-md bg-muted/70 pe-1 ps-2 sm:gap-2 sm:ps-3",
+                )
+                .attr("role", "group")
+                .attr("aria-label", "Running timer")
+                .children(
+                  h.span
+                    .class(
+                      "max-w-12 truncate text-xs font-semibold min-[390px]:max-w-24 sm:max-w-48 sm:text-sm",
+                    )
+                    .attr("title", trackingLabel)
+                    .children(trackingLabel),
+                  h.span
+                    .class(
+                      "shrink-0 text-sm text-muted-foreground tabular-nums",
+                    )
+                    .attr("role", "timer")
+                    .children(
+                      `${Math.floor(elapsed / 3600)}:${String(Math.floor(elapsed / 60) % 60).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`,
+                    ),
+                  h.div.class("flex shrink-0 items-center").children(
+                    Button(h, {
+                      variant: "ghost",
+                      size: "icon-sm",
+                      props: { disabled: model.busy },
+                      onPress: opts.act(Action.Stop({ id: session.id })),
+                    })
+                      .attrs({
+                        "aria-label": "Stop and save timer",
+                        title: "Stop and save",
+                      })
+                      .children(RecordIcon(h, "stop")),
+                    Button(h, {
+                      variant: "ghost",
+                      size: "icon-sm",
+                      props: { disabled: model.busy },
+                      onPress: Message.TimerCancelRequested({ id: session.id }),
+                    })
+                      .attrs({
+                        "aria-label": "Cancel timer",
+                        title: "Cancel timer",
+                      })
+                      .children(RecordIcon(h, "close")),
+                  ),
+                ),
             result._tag === "Success" &&
               view !== "menu" &&
               view !== "stats" &&
               CreateMenu(h, opts, createDay, {
                 dashboard: view === "dashboard",
+                compact: session !== undefined,
               }),
             ThemeSwitcher(h, {
               props: { value: model.theme },
@@ -383,30 +561,26 @@ export const App = Html.component({
           ),
         content: [
           SidebarPageHeader(h, {
-            props: { title: labels[view], description: descriptions[view] },
+            props: {
+              title:
+                period?.title ??
+                (view === "today" ? dayTitle(day, today) : labels[view]),
+              description: descriptions[view],
+            },
             slots: {
-              actions: [
-                session &&
-                  button(
-                    h,
-                    `Stop timer · ${Math.floor(elapsed / 3600)}:${String(Math.floor(elapsed / 60) % 60).padStart(2, "0")}:${String(elapsed % 60).padStart(2, "0")}`,
-                    opts.act(Action.Stop({ id: session.id })),
-                    model.busy,
-                    "outline",
-                  ),
-              ],
+              actions: period?.navigation,
             },
           }),
           model.notice && h.p.attr("role", "status").children(model.notice),
           model.error &&
             !model.editor &&
-            !model.deleteTarget &&
+            !confirming &&
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(model.error)),
           result._tag === "Failure"
             ? h.div
-                .class("planner-actions")
+                .class("flex flex-wrap items-center gap-[0.65rem]")
                 .children(
                   h.p
                     .attr("role", "alert")
@@ -430,49 +604,48 @@ export const App = Html.component({
             close: Message.Closed(),
             busy: model.busy,
             body: () =>
-              h.div.children(
-                editor &&
-                  editorForm(h, {
-                    editor,
-                    labels: data.labels,
-                    busy: model.busy,
-                    error: model.deleteTarget ? "" : model.error,
-                    openMenu: model.openMenu,
-                    menuOpened: opts.menuOpened,
-                    menuClosed: opts.menuClosed,
-                    changeField: (name, value) =>
-                      Message.ChangedEditorField({ name, value }),
-                    submit: (fields) =>
-                      opts.act(
-                        Action.Save({
-                          editor: {
-                            ...editor,
-                            fields:
-                              editor.kind === "block"
-                                ? blockFormInstants(
-                                    fields,
-                                    editor.fields,
-                                    model.timeZone,
-                                  )
-                                : fields,
-                          },
-                        }),
-                      ),
-                    close: Message.Closed(),
-                  }),
-                deletableEditor &&
-                  button(
-                    h,
-                    "Delete",
-                    Message.DeleteRequested({ target: deletableEditor }),
-                    model.busy,
-                    "destructive",
+              editor &&
+              editorForm(h, {
+                editor,
+                labels: data.labels.filter(
+                  (label) =>
+                    !label.archived ||
+                    (editor.kind === "block" &&
+                      editor.id &&
+                      label.id === editor.fields.labelId),
+                ),
+                busy: model.busy,
+                error: confirming ? "" : model.error,
+                openMenu: model.openMenu,
+                menuOpened: opts.menuOpened,
+                menuClosed: opts.menuClosed,
+                changeField: (name, value) =>
+                  Message.ChangedEditorField({ name, value }),
+                submit: (fields) =>
+                  opts.act(
+                    Action.Save({
+                      editor: {
+                        ...editor,
+                        fields:
+                          editor.kind === "block"
+                            ? blockFormInstants(
+                                fields,
+                                editor.fields,
+                                model.timeZone,
+                              )
+                            : fields,
+                      },
+                    }),
                   ),
-              ),
+                close: Message.Closed(),
+                requestDelete: deletableEditor
+                  ? Message.DeleteRequested({ target: deletableEditor })
+                  : undefined,
+              }),
           }),
           AlertDialog(h, {
             key: "delete-confirmation",
-            props: { open: model.deleteTarget !== null },
+            props: { open: confirming },
             onEmit: (event) =>
               event._tag === "RequestedClose" ? Message.Closed() : undefined,
             view: (dialog) =>
@@ -481,12 +654,26 @@ export const App = Html.component({
                 AlertDialogViewport(h, dialog).children(
                   AlertDialogPopup(h, dialog).children(
                     AlertDialogHeader(h).children(
-                      AlertDialogTitle(h, dialog).children("Delete this item?"),
+                      AlertDialogTitle(h, dialog).children(
+                        timerPrompt?._tag === "Discard"
+                          ? "Cancel this timer?"
+                          : timerPrompt?._tag === "Limit"
+                            ? "Time limit reached"
+                            : model.deleteTarget?.kind === "label"
+                              ? "Delete this time goal?"
+                              : "Delete this item?",
+                      ),
                       AlertDialogDescription(h, dialog).children(
-                        "This action cannot be undone.",
+                        timerPrompt?._tag === "Discard"
+                          ? "The time tracked in this session won’t be saved."
+                          : timerPrompt?._tag === "Limit"
+                            ? timerPrompt.message
+                            : model.deleteTarget?.kind === "label"
+                              ? "This removes the goal from active tracking. Its recorded time stays on the timeline."
+                              : "This action cannot be undone.",
                       ),
                     ),
-                    model.deleteTarget &&
+                    confirming &&
                       model.error &&
                       Alert(h, { variant: "destructive" })
                         .attr("role", "alert")
@@ -501,11 +688,26 @@ export const App = Html.component({
                         ),
                       ),
                       Button(h, {
-                        variant: "destructive",
+                        variant:
+                          timerPrompt?._tag === "Limit"
+                            ? "default"
+                            : "destructive",
                         loading: model.busy,
                         onPress: Message.Confirmed(),
                       }).children(
-                        model.busy ? "Deleting…" : "Delete permanently",
+                        timerPrompt?._tag === "Discard"
+                          ? model.busy
+                            ? "Discarding…"
+                            : "Discard timer"
+                          : timerPrompt?._tag === "Limit"
+                            ? model.busy
+                              ? "Starting…"
+                              : "Start anyway"
+                            : model.busy
+                              ? "Deleting…"
+                              : model.deleteTarget?.kind === "label"
+                                ? "Delete time goal"
+                                : "Delete permanently",
                       ),
                     ),
                   ),

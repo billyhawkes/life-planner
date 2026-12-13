@@ -1,5 +1,5 @@
 import type { Html } from "effect/ui/html";
-import { todayPlans, type Options } from "@/components/records";
+import { todayPlan, type Options } from "@/components/records";
 import { dayTimeline } from "@/components/timeline";
 
 export const TodayView = <Msg>(
@@ -9,8 +9,10 @@ export const TodayView = <Msg>(
   options: Options<Msg>,
 ) =>
   h.div
-    .class("planner-today")
+    .class(
+      "grid grid-cols-1 items-start gap-4 min-[68rem]:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]",
+    )
     .children(
-      todayPlans(h, options.data.days, options),
+      todayPlan(h, day, options),
       dayTimeline(h, day, now, options, options.data.labels[0]?.id),
     );

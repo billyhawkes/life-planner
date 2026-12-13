@@ -28,7 +28,7 @@ type TimelineData = {
   readonly blocks: readonly TimeBlock[];
 };
 type DashboardData =
-  | { readonly view: "menu"; readonly timeline?: undefined }
+  | { readonly view: "menu"; readonly timeline: TimelineData }
   | {
       readonly view: "dashboard";
       readonly tasks: ReadonlyArray<Task>;
@@ -50,12 +50,15 @@ const loadDashboard = Effect.fn("Planner.loadSnapshot")(function* (
   options: ViewOptions,
   today: string,
 ) {
-  if (options.view === "menu") return { view: "menu" } satisfies DashboardData;
   const tracker = yield* Timeline;
   const timeline = {
     labels: yield* tracker.listLabels({}),
-    blocks: options.view === "calendar" ? [] : yield* tracker.listBlocks({}),
+    blocks: yield* tracker.listBlocks({
+      runningOnly: options.view === "calendar" || options.view === "menu",
+    }),
   };
+  if (options.view === "menu")
+    return { view: "menu", timeline } satisfies DashboardData;
   if (options.view === "stats") {
     const workouts = yield* Workouts;
     return {

@@ -1,101 +1,84 @@
 import type { Html } from "effect/ui/html";
-import { buttonVariants } from "@/components/effectcn/button";
 import { adjacentDay } from "@/services/timeline/helpers";
-import { dateKey } from "@/services/workouts/helpers";
-import { RecordIcon } from "@/components/record-icon";
 import { dayPlan, type Options } from "@/components/records";
-import { PlannerRoute } from "@/router";
 
 export const CalendarView = <Msg>(
   h: Html.H<Msg>,
   month: string,
   today: string,
   options: Options<Msg>,
-  search: typeof PlannerRoute.cases.calendar.Type.search,
 ) => {
   const first = new Date(`${month}-01T12:00`);
   const firstDay = adjacentDay(`${month}-01`, -((first.getDay() + 6) % 7));
   const days = new Map(options.data.days.map((day) => [day.date, day]));
-  const monthLink = (offset: -1 | 1) => {
-    const previous = offset < 0;
-    const date = new Date(first);
-    date.setMonth(date.getMonth() + offset);
-    return h.a
-      .class(buttonVariants({ variant: "outline", size: "sm" }))
-      .attrs({
-        href: PlannerRoute.calendar.href({
-          search: { ...search, month: dateKey(date).slice(0, 7) },
-        }),
-        "aria-label": previous ? "Previous month" : "Next month",
-      })
+  return h.section.attr("aria-label", "Month calendar").children(
+    h.div
+      .class("overflow-x-auto [@media(max-width:768px)]:overflow-visible")
       .children(
-        previous && RecordIcon(h, "previous"),
-        previous ? "Previous" : "Next",
-        !previous && RecordIcon(h, "next"),
-      );
-  };
-  return h.section
-    .class("calendar-panel")
-    .attr("aria-label", "Month calendar")
-    .children(
-      h.header
-        .class("calendar-toolbar")
-        .children(
-          monthLink(-1),
-          h.h2.children(
-            first.toLocaleDateString("en", { month: "long", year: "numeric" }),
-          ),
-          monthLink(1),
-        ),
-      h.div.class("calendar-scroll").children(
-        h.div.class("planner-calendar").children(
-          ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) =>
-            h.strong.key(weekday).class("calendar-weekday").children(weekday),
-          ),
-          Array.from({ length: 42 }, (_, index) => {
-            const key = adjacentDay(firstDay, index);
-            const date = new Date(`${key}T12:00`);
-            const plan = days.get(key);
-            return h.section
-              .key(key)
-              .class("calendar-day")
-              .attrs({
-                "data-day": key,
-                "data-outside": key.startsWith(month) ? undefined : "",
-              })
-              .children(
-                h.header.class("calendar-day-heading").children(
-                  h.time
-                    .attrs({
-                      datetime: key,
-                      "aria-current": key === today ? "date" : undefined,
-                      "aria-label": date.toLocaleDateString("en", {
-                        weekday: "long",
-                        month: "long",
-                        day: "numeric",
-                      }),
-                    })
+        h.div
+          .class(
+            "grid grid-cols-[repeat(7,minmax(120px,1fr))] grid-rows-[auto_repeat(6,minmax(140px,1fr))] gap-px overflow-hidden rounded-md border bg-border [@media(max-width:768px)]:grid-cols-1 [@media(max-width:768px)]:grid-rows-none",
+          )
+          .children(
+            ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) =>
+              h.strong
+                .key(weekday)
+                .class(
+                  "bg-background p-3 text-center text-[11px] tracking-[0.06em] text-muted-foreground uppercase [@media(max-width:768px)]:hidden",
+                )
+                .children(weekday),
+            ),
+            Array.from({ length: 42 }, (_, index) => {
+              const key = adjacentDay(firstDay, index);
+              const date = new Date(`${key}T12:00`);
+              const plan = days.get(key);
+              return h.section
+                .key(key)
+                .class(
+                  "min-w-0 bg-card p-2 data-[outside]:bg-background [@media(max-width:768px)]:p-3 [@media(max-width:768px)]:data-[outside]:hidden",
+                )
+                .attrs({
+                  "data-day": key,
+                  "data-outside": key.startsWith(month) ? undefined : "",
+                })
+                .children(
+                  h.header
+                    .class("flex items-center justify-between gap-1")
                     .children(
-                      h.span
-                        .class("calendar-day-number")
-                        .attr("aria-hidden", "true")
-                        .children(String(date.getDate())),
-                      h.span
-                        .class("calendar-day-label")
-                        .attr("aria-hidden", "true")
-                        .children(
-                          date.toLocaleDateString("en", {
+                      h.time
+                        .class(
+                          "grid size-7 place-items-center text-sm font-medium aria-[current=date]:rounded-full aria-[current=date]:bg-primary aria-[current=date]:text-primary-foreground [@media(max-width:768px)]:size-auto [@media(max-width:768px)]:aria-[current=date]:px-2 [@media(max-width:768px)]:aria-[current=date]:py-1",
+                        )
+                        .attrs({
+                          datetime: key,
+                          "aria-current": key === today ? "date" : undefined,
+                          "aria-label": date.toLocaleDateString("en", {
                             weekday: "long",
-                            month: "short",
+                            month: "long",
                             day: "numeric",
                           }),
+                        })
+                        .children(
+                          h.span
+                            .class("[@media(max-width:768px)]:hidden")
+                            .attr("aria-hidden", "true")
+                            .children(String(date.getDate())),
+                          h.span
+                            .class("hidden [@media(max-width:768px)]:inline")
+                            .attr("aria-hidden", "true")
+                            .children(
+                              date.toLocaleDateString("en", {
+                                weekday: "long",
+                                month: "short",
+                                day: "numeric",
+                              }),
+                            ),
                         ),
                     ),
-                ),
-                plan && dayPlan(h, plan, options, "calendar"),
-              );
-          }),
-        ),
+                  plan && dayPlan(h, plan, options, "calendar"),
+                );
+            }),
+          ),
       ),
-    );
+  );
 };
