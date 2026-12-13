@@ -6,6 +6,28 @@
     <meta name="theme-color" content="#f8faf9" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Life Planner" />
+    <style>
+      html.dark {
+        color-scheme: dark;
+        background: var(--background, #0c0c0d);
+      }
+    </style>
+    <script>
+      // Apply the same preference as src/app/theme.ts before the app loads.
+      (() => {
+        let theme;
+        try {
+          theme = localStorage.getItem("life-planner-theme");
+        } catch {
+          // Storage may be unavailable; fall back to the system preference.
+        }
+        document.documentElement.classList.toggle(
+          "dark",
+          theme === "dark" ||
+            (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches),
+        );
+      })();
+    </script>
     <title>Life Planner</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />

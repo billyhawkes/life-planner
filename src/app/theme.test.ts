@@ -1,0 +1,47 @@
+import { describe, expect, it } from "@effect/vitest";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const head = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
+  .split('<script type="module"')[0];
+const bootstrap = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+
+describe("theme before the app loads", () => {
+  it.each([
+    { saved: "dark", systemDark: false, expected: true },
+    { saved: "light", systemDark: true, expected: false },
+    { saved: "system", systemDark: true, expected: true },
+    { saved: null, systemDark: false, expected: false },
+    { saved: "invalid", systemDark: true, expected: true },
+    { saved: undefined, systemDark: true, expected: true },
+  ])("applies dark=$expected for $saved (system dark=$systemDark)", ({
+    saved,
+    systemDark,
+    expected,
+  }) => {
+    expect(bootstrap).toBeDefined();
+    const classes = new Set<string>();
+    runInNewContext(bootstrap ?? "", {
+      localStorage: {
+        getItem: (key: string) => {
+          expect(key).toBe("life-planner-theme");
+          if (saved === undefined) throw new Error("Storage unavailable");
+          return saved;
+        },
+      },
+      matchMedia: (query: string) => {
+        expect(query).toBe("(prefers-color-scheme: dark)");
+        return { matches: systemDark };
+      },
+      document: {
+        documentElement: {
+          classList: {
+            toggle: (name: string, enabled: boolean) =>
+              enabled ? classes.add(name) : classes.delete(name),
+          },
+        },
+      },
+    });
+    expect(classes.has("dark")).toBe(expected);
+  });
+});

@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-planner-v30";
+const CACHE_NAME = "life-planner-v31";
 const OFFLINE_PAGE = "/";
 const APP_SHELL = [
   OFFLINE_PAGE,
