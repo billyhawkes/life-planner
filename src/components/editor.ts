@@ -1,6 +1,7 @@
 import { Dialog, Field, Form, NumberField, Select } from "effect/ui/kit";
 import { ColorInput } from "@krak-stack/registry/color-input/html";
 import { DateInput } from "@krak-stack/registry/date-input/html";
+import { IconInput } from "@krak-stack/registry/icon-input/html";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import { Button } from "@/components/effectcn/button";
 import {
@@ -35,7 +36,7 @@ import {
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { goalStatuses } from "@/services/goals/schema";
-import { HABIT_ICON_LABELS } from "@/services/habits/schema";
+import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import type { Editor } from "@/app/editor-state";
 
@@ -88,10 +89,7 @@ const formFields = (
       return [
         field("name", "Name", "text", 100),
         field("startDate", "Start date", "date"),
-        select("icon", "Icon", [
-          ...Object.entries(HABIT_ICON_LABELS),
-          ["activity", "Activity"],
-        ]),
+        field("icon", "Icon", "icon"),
         notes,
       ];
     case "goal":
@@ -206,6 +204,32 @@ export const editorForm = <Msg>(
             .children(
               formFields(props.editor.kind, props.labels).map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
+                const id = `planner-editor-${spec.name}`;
+                if (spec.type === "icon") {
+                  const icon = value || DEFAULT_HABIT_ICON;
+                  return h.div.class("grid gap-1.5").children(
+                    h.label
+                      .class("text-sm font-medium")
+                      .attr("for", id)
+                      .children(spec.title),
+                    IconInput(h, {
+                      key: spec.name,
+                      props: {
+                        id,
+                        value: icon,
+                        collection: "lucide",
+                        disabled: props.busy,
+                        messages: { en: { select: "Choose habit icon" } },
+                      },
+                      onEmit: ({ value }) => props.changeField(spec.name, value),
+                    }),
+                    h.input.attrs({
+                      type: "hidden",
+                      name: spec.name,
+                      value: icon,
+                    }),
+                  );
+                }
                 if (spec.choices) {
                   const items = spec.choices.map(([value, label]) => ({
                     value,
@@ -272,7 +296,6 @@ export const editorForm = <Msg>(
                     },
                   });
                 }
-                const id = `planner-editor-${spec.name}`;
                 if (spec.type === "number") {
                   const number = Number(value);
                   return NumberField(h, {

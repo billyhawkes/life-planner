@@ -325,7 +325,7 @@ const addTime = <Msg>(h: Html.H<Msg>, date: string, options: Options<Msg>) => {
     options,
     createEditor("block", date, label?.id),
     "Add time",
-    !label,
+    { unavailable: !label },
   ).attr("title", label ? undefined : "Add a time goal before logging time.");
 };
 

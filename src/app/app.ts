@@ -5,6 +5,14 @@ import { Clock, Schema, Stream } from "effect";
 import { AppBrand } from "@krak-stack/registry/app-brand/html";
 import { Loading } from "@krak-stack/registry/loading/html";
 import {
+  CalendarDays,
+  CalendarRange,
+  ChartColumn,
+  LayoutGrid,
+  Menu,
+  Sun,
+} from "@krak-stack/registry/lucide-effect";
+import {
   SidebarLayout,
   SidebarPageHeader,
 } from "@krak-stack/registry/sidebar-layout/html";
@@ -22,7 +30,6 @@ import {
 import {
   Button,
   buttonVariants,
-  type ButtonVariant,
 } from "@/components/effectcn/button";
 import { editorForm, modal, names } from "@/components/editor";
 import { RecordIcon } from "@/components/record-icon";
@@ -90,28 +97,14 @@ const links = [
   PlannerRoute.stats(),
   PlannerRoute.menu(),
 ];
-const icons = {
-  dashboard: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
-  today:
-    "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0",
-  week: "M3 4h18v16H3zM3 9h18m-12 0v11m6-11v11",
-  calendar: "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18m-14 5h2m6 0h2",
-  stats: "M3 3v18h18M7 16v-4m5 4V7m5 9v-6",
-  menu: "M4 6h16M4 12h16M4 18h16",
+const navIcons = {
+  dashboard: LayoutGrid,
+  today: Sun,
+  week: CalendarRange,
+  calendar: CalendarDays,
+  stats: ChartColumn,
+  menu: Menu,
 };
-const icon = <Msg>(h: Html.H<Msg>, name: keyof typeof icons) =>
-  h.svg
-    .attrs({
-      class: "size-4 shrink-0",
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "1.7",
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-    })
-    .children(h.path.attr("d", icons[name]));
 
 const descriptions = {
   dashboard: "Manage your inbox, personal goals, and time targets.",
@@ -184,15 +177,6 @@ const empty: PlannerSnapshot = {
   blocks: [],
   overview: null,
 };
-
-const button = <Msg>(
-  h: Html.H<Msg>,
-  title: string,
-  message: Msg,
-  disabled = false,
-  variant: ButtonVariant = "default",
-) =>
-  Button(h, { variant, props: { disabled }, onPress: message }).children(title);
 
 const mutate = (action: Action, filters?: typeof PlannerFilters.Type) =>
   MutatePlanner.make({ action, filters }).pipe(
@@ -502,7 +486,12 @@ export const App = Html.component({
               label: labels[route._tag],
               href: PlannerRoute.print(route),
               exact: true,
-              icon: (builder) => icon(builder, route._tag),
+              icon: (builder) =>
+                navIcons[route._tag](builder, {
+                  size: 16,
+                  strokeWidth: 1.7,
+                  className: "shrink-0",
+                }),
             })),
           },
         ],
@@ -530,7 +519,7 @@ export const App = Html.component({
             session &&
               h.div
                 .class(
-                  "flex h-8.5 min-w-0 items-center gap-1 rounded-md bg-muted/70 pe-1 ps-2 sm:gap-2 sm:ps-3",
+                  "flex h-8.5 min-w-0 items-center gap-1 rounded-md bg-brand-wash pe-1 ps-2 sm:gap-2 sm:ps-3",
                 )
                 .attr("role", "group")
                 .attr("aria-label", "Running timer")
@@ -543,7 +532,7 @@ export const App = Html.component({
                     .children(trackingLabel),
                   h.span
                     .class(
-                      "shrink-0 text-sm text-muted-foreground tabular-nums",
+                      "shrink-0 text-sm font-medium text-brand tabular-nums",
                     )
                     .attr("role", "timer")
                     .children(
@@ -615,12 +604,8 @@ export const App = Html.component({
                   h.p
                     .attr("role", "alert")
                     .children("Could not load the planner."),
-                  button(
-                    h,
+                  Button(h, { onPress: Message.RequestedRetry() }).children(
                     "Try again",
-                    Message.RequestedRetry(),
-                    false,
-                    "outline",
                   ),
                 )
             : result._tag !== "Success" &&

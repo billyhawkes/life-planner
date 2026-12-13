@@ -5,6 +5,7 @@ import {
   Menu,
   Progress,
 } from "effect/ui/kit";
+import { Trash2 } from "@krak-stack/registry/lucide-effect";
 import { Button } from "@/components/effectcn/button";
 import {
   CheckboxIndicator,
@@ -43,7 +44,8 @@ import {
   type DeleteTarget,
   type Editor,
 } from "@/app/editor-state";
-import { RecordIcon } from "./record-icon";
+import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
+import { HabitIconView, RecordIcon } from "./record-icon";
 import { panel } from "./panel";
 
 type Day = PlannerSnapshot["days"][number];
@@ -68,7 +70,7 @@ export const createEditor = (
   id: null,
   fields: {
     task: { title: "", date: day },
-    habit: { icon: "circle-check", startDate: day },
+    habit: { icon: DEFAULT_HABIT_ICON, startDate: day },
     goal: { status: "planned" },
     workout: {
       activityType: "Running",
@@ -144,6 +146,7 @@ export const CreateMenu = <Msg>(
     view: (menu) =>
       h.div.children(
         MenuTrigger(h, menu, {
+          variant: "default",
           class: compact ? "max-[399px]:w-8.5 max-[399px]:px-0" : undefined,
         }).children(
           RecordIcon(h, "plus"),
@@ -194,23 +197,7 @@ const recordDelete = <Msg>(
     .attrs({
       "aria-label": `Delete ${editor.kind}: ${editor.fields.title}`,
     })
-    .children(
-      h.svg
-        .attrs({
-          viewBox: "0 0 24 24",
-          width: "16",
-          height: "16",
-          fill: "none",
-          stroke: "currentColor",
-          "stroke-width": "1.7",
-          "stroke-linecap": "round",
-          "stroke-linejoin": "round",
-          "aria-hidden": "true",
-        })
-        .children(
-          h.path.attr("d", "M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6m4-6v6"),
-        ),
-    );
+    .children(Trash2(h, { size: 16, strokeWidth: 1.7 }));
 };
 
 const completionCheckbox = <Msg>(
@@ -341,7 +328,7 @@ const emptyRecords = <Msg>(
     .children(
       h.span
         .class(
-          "grid size-9 place-items-center rounded-md bg-muted text-muted-foreground",
+          "grid size-9 place-items-center rounded-lg bg-brand-wash text-brand",
         )
         .children(RecordIcon(h, icon)),
       h.div
@@ -358,23 +345,24 @@ export const addRecord = <Msg>(
   options: Options<Msg>,
   editor: Editor,
   label: string,
-  unavailable = false,
+  { unavailable = false, primary = false } = {},
 ) =>
   Button(h, {
-    variant: "outline",
+    variant: primary ? "default" : "outline",
     size: "sm",
     props: { disabled: options.busy || unavailable },
     onPress: options.edit(editor),
   }).children(RecordIcon(h, "plus"), label);
 
 export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
+  const empty = options.data.goals.length === 0;
   const add = addRecord(
     h,
     options,
     createEditor("goal", ""),
     "Add personal goal",
+    { primary: empty },
   );
-  const empty = options.data.goals.length === 0;
   return panel(
     h,
     "Personal goals",
@@ -471,6 +459,7 @@ export const taskPanel = <Msg>(
     options,
     createEditor("task", date ?? ""),
     "Add task",
+    { primary: items.length === 0 },
   );
   return panel(
     h,
@@ -514,6 +503,7 @@ export const dayPlan = <Msg>(
       options,
       createEditor(kind, item.date),
       habit ? "Add habit" : "Add workout",
+      { primary: !hasItems },
     );
     return panel(
       h,
@@ -617,7 +607,7 @@ export const dayPlan = <Msg>(
                                 !(compact && completed) &&
                                   "text-muted-foreground",
                               )
-                              .children(RecordIcon(h, habit.icon)),
+                               .children(HabitIconView(h, habit.icon)),
                             h.span
                               .class(
                                 today
@@ -783,6 +773,7 @@ export const timeGoals = <Msg>(
     options,
     createEditor("label", day),
     "Add time goal",
+    { primary: labels.length === 0 },
   );
   return panel(
     h,

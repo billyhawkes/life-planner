@@ -643,6 +643,26 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
       }),
     );
 
+    it.effect("opens the searchable habit icon picker with a default icon", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        yield* play.click(button("Add habit"));
+        const editor = dialog("Add habit");
+        yield* play
+          .expect(Locator.inside(editor, Locator.attr("name", "icon")))
+          .toHaveAttribute("value", "circle-check");
+        yield* play.click(
+          Locator.inside(
+            editor,
+            HtmlLocator.role("combobox", { name: "Choose habit icon" }),
+          ),
+        );
+        yield* play
+          .expect(Locator.attr("placeholder", "Search icons"))
+          .toExist();
+      }),
+    );
+
     it.effect(
       "keeps habit editing in the context menu and completion in the row",
       () =>

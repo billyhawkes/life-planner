@@ -1,45 +1,11 @@
 import { Schema } from "effect";
 
-export const HABIT_ICON_KEYS = [
-  "circle-check",
-  "book-open",
-  "droplet",
-  "person-standing",
-  "footprints",
-  "music",
-  "dumbbell",
-  "salad",
-  "pill",
-  "pencil",
-  "sprout",
-  "sun",
-] as const;
+export const DEFAULT_HABIT_ICON = "circle-check";
 
-export const HABIT_ICON_LABELS: Record<
-  (typeof HABIT_ICON_KEYS)[number],
-  string
-> = {
-  "circle-check": "Check",
-  "book-open": "Reading",
-  droplet: "Water",
-  "person-standing": "Mindfulness",
-  footprints: "Walking",
-  music: "Music",
-  dumbbell: "Strength",
-  salad: "Nutrition",
-  pill: "Medication",
-  pencil: "Writing",
-  sprout: "Growth",
-  sun: "Sun",
-};
-
-export const HabitIcon = Schema.Literals([
-  ...HABIT_ICON_KEYS,
-  // Kept for habits saved before the activity icon left the picker.
-  "activity",
-]).annotate({
-  identifier: "HabitIcon",
-});
+export const HabitIcon = Schema.String.check(
+  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  Schema.isMaxLength(100),
+).annotate({ identifier: "HabitIcon" });
 
 export const HabitDate = Schema.String.check(
   Schema.makeFilter((value) => {
@@ -81,7 +47,7 @@ export const HabitCompletion = Schema.Struct({
 export const decodeHabitForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(HabitPayload)({
     name: values.name?.trim(),
-    icon: values.icon ?? HABIT_ICON_KEYS[0],
+    icon: values.icon ?? DEFAULT_HABIT_ICON,
     startDate: values.startDate,
     notes: values.notes?.trim() ?? "",
   });

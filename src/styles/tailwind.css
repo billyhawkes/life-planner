@@ -14,7 +14,7 @@
   --color-sidebar-foreground: var(--foreground);
   --color-sidebar-border: var(--border);
   --color-sidebar-ring: var(--ring);
-  --color-sidebar-accent: var(--accent);
+  --color-sidebar-accent: var(--brand-wash);
   --color-sidebar-accent-foreground: var(--accent-foreground);
   --color-sidebar-primary: var(--primary);
   --color-sidebar-primary-foreground: var(--primary-foreground);
