@@ -149,7 +149,7 @@ export const modal = <Msg>(
     open: boolean;
     close: Msg;
     busy: boolean;
-    body: () => View.Content<Msg>;
+    body: () => View.Content<Msg> | null;
   },
 ) =>
   Dialog(h, {

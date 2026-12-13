@@ -11,7 +11,10 @@ export const panel = <Msg>(
   h: Html.H<Msg>,
   title: string,
   content: View.Content<Msg>,
-  options: { action?: View.Content<Msg>; slot?: string | undefined } = {},
+  options: {
+    action?: View.Content<Msg> | undefined;
+    slot?: string | undefined;
+  } = {},
 ) =>
   h.section
     .class(panelClass)

@@ -454,7 +454,7 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
               );
           }),
         ),
-    { action: !empty && add },
+    { action: empty ? undefined : add },
   );
 };
 
@@ -486,7 +486,7 @@ export const taskPanel = <Msg>(
           action: add,
         }),
     {
-      action: items.length > 0 && add,
+      action: items.length > 0 ? add : undefined,
       slot: inbox ? undefined : "today-records",
     },
   );
@@ -528,7 +528,7 @@ export const dayPlan = <Msg>(
               : "Plan a workout for this day.",
             action: add,
           }),
-      { action: hasItems && add, slot: "today-records" },
+      { action: hasItems ? add : undefined, slot: "today-records" },
     );
   };
   return h.div
@@ -903,6 +903,6 @@ export const timeGoals = <Msg>(
               );
           }),
         ),
-    { action: labels.length > 0 && add },
+    { action: labels.length > 0 ? add : undefined },
   );
 };
