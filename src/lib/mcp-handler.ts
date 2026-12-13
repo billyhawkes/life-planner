@@ -6,11 +6,41 @@ import { makeHttpApiToolkit } from "@krak-stack/registry/httpapi/toolkit";
 
 import { AppApi } from "@/api";
 
+const exposedOperations = new Set([
+  "habits.completeHabit",
+  "habits.createHabit",
+  "habits.deleteHabit",
+  "habits.listHabits",
+  "habits.updateHabit",
+  "tasks.completeTask",
+  "tasks.createTask",
+  "tasks.deleteTask",
+  "tasks.listTasks",
+  "tasks.updateTask",
+  "timeline.createBlock",
+  "timeline.createLabel",
+  "timeline.deleteBlock",
+  "timeline.listBlocks",
+  "timeline.listLabels",
+  "timeline.startTimer",
+  "timeline.stopTimer",
+  "timeline.updateTimeBlock",
+  "timeline.updateTimeLabel",
+  "workouts.createWorkout",
+  "workouts.deleteWorkout",
+  "workouts.importWorkouts",
+  "workouts.listWorkouts",
+  "workouts.summarizeWorkouts",
+  "workouts.updateWorkout",
+]);
+
 const adapterLayer = HttpApiAdapter.layer({
   api: AppApi,
   baseUrl:
     process.env.SITE_URL ?? `http://localhost:${process.env.PORT ?? 3000}`,
-  methods: ["get", "post", "put", "patch", "delete"],
+  include: ({ operation }) =>
+    operation.operationId !== undefined &&
+    exposedOperations.has(operation.operationId),
 }).pipe(Layer.provide(FetchHttpClient.layer));
 
 export const mcpLayer = Layer.effectDiscard(

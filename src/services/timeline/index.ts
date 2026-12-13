@@ -1,19 +1,26 @@
 import { SecureRandom } from "effect/crypto";
-import { Context, Effect, Layer, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseLive, DatabaseTest } from "@/db";
 import { maximumWarning } from "./helpers";
 import {
   BlockPayload,
   LabelPayload,
+  RunningBlockStart,
   TimeBlock,
+  TimeId,
   TimeLabel,
+  TimelineBlockWrite,
   TimelineError,
+  TimelineLabelWrite,
+  TimelineListRequest,
 } from "./schema";
 
 export class Timeline extends Context.Service<Timeline>()("Timeline", {
   make: Effect.gen(function* () {
-    const random = yield* SecureRandom.SecureRandom.pipe(Effect.provide(SecureRandom.layerWebCrypto));
+    const random = yield* SecureRandom.SecureRandom.pipe(
+      Effect.provide(SecureRandom.layerWebCrypto),
+    );
     const sql = yield* SqlClient.SqlClient;
     const fail = (message: string) => new TimelineError({ message });
     const protect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -27,20 +34,58 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               }),
         ),
       );
-    const listLabels = Effect.fn("Timeline.listLabels")((_input: {}) =>
-      protect(
-        sql`SELECT id, name, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color FROM time_labels ORDER BY created_at, id`.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(TimeLabel))),
-        ),
-      ),
-    );
-    const listBlocks = Effect.fn("Timeline.listBlocks")((_input: {}) =>
-      protect(
-        sql`SELECT id, label_id AS "labelId", to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime", to_char(end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "endTime", notes FROM time_blocks ORDER BY start_time`.pipe(
-          Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(TimeBlock))),
-        ),
-      ),
-    );
+    const labelList = SqlSchema.findAll({
+      Request: TimelineListRequest,
+      Result: TimeLabel,
+      execute: () =>
+        sql`SELECT id, name, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color FROM time_labels ORDER BY created_at, id`,
+    });
+    const blockList = SqlSchema.findAll({
+      Request: TimelineListRequest,
+      Result: TimeBlock,
+      execute: () =>
+        sql`SELECT id, label_id AS "labelId", to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime", to_char(end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "endTime", notes FROM time_blocks ORDER BY start_time`,
+    });
+    const labelById = SqlSchema.findOneOption({
+      Request: TimeId,
+      Result: TimeLabel,
+      execute: ({ id }) =>
+        sql`SELECT id, name, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color FROM time_labels WHERE id = ${id}`,
+    });
+    const updateLabel = SqlSchema.findOneOption({
+      Request: TimelineLabelWrite,
+      Result: TimeId,
+      execute: ({ id, payload }) =>
+        sql`UPDATE time_labels SET name = ${payload.name}, goal_type = ${payload.goalType ?? "minimum"}, goal_minutes = ${payload.goalMinutes}, weekly_goal_minutes = ${payload.weeklyGoalMinutes}, color = ${payload.color} WHERE id = ${id} RETURNING id`,
+    });
+    const overlappingBlock = SqlSchema.findOneOption({
+      Request: TimelineBlockWrite,
+      Result: TimeId,
+      execute: ({ id, payload }) =>
+        sql`SELECT id FROM time_blocks WHERE id <> ${id} AND start_time < coalesce(${payload.endTime}::timestamptz, 'infinity'::timestamptz) AND coalesce(end_time, 'infinity'::timestamptz) > ${payload.startTime}::timestamptz LIMIT 1`,
+    });
+    const updateBlock = SqlSchema.findOneOption({
+      Request: TimelineBlockWrite,
+      Result: TimeId,
+      execute: ({ id, payload }) =>
+        sql`UPDATE time_blocks SET label_id = ${payload.labelId}, start_time = ${payload.startTime}::timestamptz, end_time = ${payload.endTime}::timestamptz, notes = ${payload.notes} WHERE id = ${id} RETURNING id`,
+    });
+    const runningBlockStart = SqlSchema.findOneOption({
+      Request: TimelineListRequest,
+      Result: RunningBlockStart,
+      execute: () =>
+        sql`SELECT to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime" FROM time_blocks WHERE end_time IS NULL`,
+    });
+    const deleteBlock = SqlSchema.findOneOption({
+      Request: TimeId,
+      Result: TimeId,
+      execute: ({ id }) =>
+        sql`DELETE FROM time_blocks WHERE id = ${id} RETURNING id`,
+    });
+    const listLabels = (input: typeof TimelineListRequest.Type) =>
+      protect(labelList(input));
+    const listBlocks = (input: typeof TimelineListRequest.Type) =>
+      protect(blockList(input));
     const saveLabel = Effect.fn("Timeline.saveLabel")(function* (input: {
       id?: string;
       payload: LabelPayload;
@@ -49,9 +94,8 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         input.payload,
       );
       if (input.id) {
-        const rows =
-          yield* sql`UPDATE time_labels SET name = ${payload.name}, goal_type = ${payload.goalType ?? "minimum"}, goal_minutes = ${payload.goalMinutes}, weekly_goal_minutes = ${payload.weeklyGoalMinutes}, color = ${payload.color} WHERE id = ${input.id} RETURNING id`;
-        if (!rows.length) return yield* fail("Label not found.");
+        const updated = yield* updateLabel({ id: input.id, payload });
+        if (Option.isNone(updated)) return yield* fail("Label not found.");
       } else
         yield* sql`INSERT INTO time_labels (id, name, goal_type, goal_minutes, weekly_goal_minutes, color) VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.goalType ?? "minimum"}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color})`;
     }, protect);
@@ -75,20 +119,21 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                     : new Date(decoded.endTime).toISOString(),
               };
               yield* lock;
-              const labels =
-                yield* sql`SELECT id FROM time_labels WHERE id = ${payload.labelId}`;
-              if (!labels.length)
+              const label = yield* labelById({ id: payload.labelId });
+              if (Option.isNone(label))
                 return yield* fail("Choose an existing label.");
-              const overlapping =
-                yield* sql`SELECT id FROM time_blocks WHERE id <> ${input.id ?? ""} AND start_time < coalesce(${payload.endTime}::timestamptz, 'infinity'::timestamptz) AND coalesce(end_time, 'infinity'::timestamptz) > ${payload.startTime}::timestamptz`;
-              if (overlapping.length)
+              const overlapping = yield* overlappingBlock({
+                id: input.id ?? "",
+                payload,
+              });
+              if (Option.isSome(overlapping))
                 return yield* fail(
                   "This block overlaps another block. Adjust its start or end time.",
                 );
               if (input.id) {
-                const rows =
-                  yield* sql`UPDATE time_blocks SET label_id = ${payload.labelId}, start_time = ${payload.startTime}::timestamptz, end_time = ${payload.endTime}::timestamptz, notes = ${payload.notes} WHERE id = ${input.id} RETURNING id`;
-                if (!rows.length) return yield* fail("Time block not found.");
+                const updated = yield* updateBlock({ id: input.id, payload });
+                if (Option.isNone(updated))
+                  return yield* fail("Time block not found.");
               } else
                 yield* sql`INSERT INTO time_blocks (id, label_id, start_time, end_time, notes) VALUES (${yield* random.uuidV7()}, ${payload.labelId}, ${payload.startTime}::timestamptz, ${payload.endTime}::timestamptz, ${payload.notes})`;
             }),
@@ -101,25 +146,27 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
           sql.withTransaction(
             Effect.gen(function* () {
               yield* lock;
-              const label = (yield* listLabels({})).find(
-                (label) => label.id === input.labelId,
-              );
-              if (!label) return yield* fail("Choose an existing label.");
+              const label = yield* labelById({ id: input.labelId });
+              if (Option.isNone(label))
+                return yield* fail("Choose an existing label.");
               if (!input.confirmMaximum) {
-                const warning = maximumWarning(label, yield* listBlocks({}));
+                const warning = maximumWarning(
+                  label.value,
+                  yield* listBlocks({}),
+                );
                 if (warning)
                   return yield* new TimelineError({
                     message: warning,
                     maximumReached: true,
                   });
               }
-              const running = yield* sql<{
-                startTime: string;
-              }>`SELECT to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime" FROM time_blocks WHERE end_time IS NULL`;
+              const running = yield* runningBlockStart({});
               const now = new Date(
                 Math.max(
-                  Date.now(),
-                  running[0] ? Date.parse(running[0].startTime) + 1 : 0,
+                  yield* Clock.currentTimeMillis,
+                  Option.isSome(running)
+                    ? Date.parse(running.value.startTime) + 1
+                    : 0,
                 ),
               ).toISOString();
               yield* sql`UPDATE time_blocks SET end_time = ${now}::timestamptz WHERE end_time IS NULL`;
@@ -144,9 +191,9 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
           sql.withTransaction(
             Effect.gen(function* () {
               yield* lock;
-              const rows =
-                yield* sql`DELETE FROM time_blocks WHERE id = ${input.id} RETURNING id`;
-              if (!rows.length) return yield* fail("Time block not found.");
+              const removed = yield* deleteBlock(input);
+              if (Option.isNone(removed))
+                return yield* fail("Time block not found.");
             }),
           ),
         ),

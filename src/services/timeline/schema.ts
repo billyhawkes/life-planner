@@ -22,7 +22,7 @@ export const TimeLabel = Schema.Struct({
   ...LabelPayload.fields,
   goalType: GoalType,
 }).annotate({ identifier: "TimeLabel" });
-const timestamp = Schema.String.check(
+export const TimelineTimestamp = Schema.String.check(
   Schema.makeFilter(
     (value) =>
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(
@@ -34,8 +34,8 @@ const timestamp = Schema.String.check(
 ).annotate({ identifier: "TimeTimestamp" });
 export const BlockPayload = Schema.Struct({
   labelId: Schema.String.check(Schema.isMinLength(1)),
-  startTime: timestamp,
-  endTime: Schema.NullOr(timestamp),
+  startTime: TimelineTimestamp,
+  endTime: Schema.NullOr(TimelineTimestamp),
   notes: Schema.String.check(Schema.isMaxLength(2000)),
 })
   .check(
@@ -53,6 +53,20 @@ export const TimeBlock = Schema.Struct({
 export const TimeId = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "TimeId",
 });
+export const TimelineListRequest = Schema.Struct({}).annotate({
+  identifier: "TimelineListRequest",
+});
+export const TimelineLabelWrite = Schema.Struct({
+  id: Schema.String,
+  payload: LabelPayload,
+}).annotate({ identifier: "TimelineLabelWrite" });
+export const TimelineBlockWrite = Schema.Struct({
+  id: Schema.String,
+  payload: BlockPayload,
+}).annotate({ identifier: "TimelineBlockWrite" });
+export const RunningBlockStart = Schema.Struct({
+  startTime: TimelineTimestamp,
+}).annotate({ identifier: "RunningBlockStart" });
 export const StartTimerPayload = Schema.Struct({
   labelId: Schema.String.check(Schema.isMinLength(1)),
   confirmMaximum: Schema.optional(Schema.Boolean),

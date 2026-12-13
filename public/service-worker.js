@@ -1,8 +1,7 @@
-const CACHE_NAME = "life-planner-v28";
+const CACHE_NAME = "life-planner-v29";
 const OFFLINE_PAGE = "/";
 const APP_SHELL = [
   OFFLINE_PAGE,
-  "/basecoat-1.3.0.min.css",
   "/planner.css",
   "/planner-ui.js",
   "/pwa.js",

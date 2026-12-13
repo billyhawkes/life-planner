@@ -3,35 +3,44 @@
   "private": true,
   "type": "module",
   "imports": {
+    "#lib/*": "./src/lib/*.ts",
     "@/*": "./src/*"
   },
   "scripts": {
-    "dev": "NODE_ENV=development PORT=3010 SITE_URL=http://localhost:3010 bun --watch src/server.ts",
-    "build": "bun build src/browser/main.ts --target=browser --production --define __PLANNER_DEV__=false --outfile=dist/planner-ui.js && bun build src/server.ts --target=bun --outdir=dist",
-    "start": "NODE_ENV=production bun src/server.ts",
+    "dev": "bun ./node_modules/vite/bin/vite.js dev",
+    "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
+    "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --outdir=dist",
+    "start": "bun run build:css && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
     "lint": "oxlint",
     "test": "bun run test:backend && bun run test:ui",
-    "test:backend": "bun test src/app.test.ts src/lib src/services",
-    "test:ui": "vitest run"
+    "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
+    "test:ui": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:install": "playwright install chromium"
   },
   "dependencies": {
-    "@effect/platform-bun": "4.1.6",
-    "@effect/sql-pg": "4.1.6",
-    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@092046a",
-    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@092046a",
-    "@krak-stack/registry": "0.10.18",
+    "@effect/platform-bun": "4.2.1",
+    "@effect/sql-pg": "4.2.1",
+    "@krak-stack/registry": "0.11.21",
     "@zip.js/zip.js": "2.8.34",
-    "effect": "4.1.6"
+    "effect": "4.2.1",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@effect/ui-devtools": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-devtools@092046a",
-    "@effect/vitest": "4.1.6",
+    "@effect/platform-node": "4.2.1",
+    "@effect/ui-devtools": "4.2.1",
+    "@effect/vitest": "4.2.1",
+    "@playwright/test": "1.63.0",
+    "@tailwindcss/cli": "4.3.5",
+    "@tailwindcss/vite": "4.3.5",
     "@types/bun": "^1.4.2",
     "@types/node": "^26.6.2",
     "oxlint": "^1.83.0",
+    "tailwindcss": "4.3.5",
     "typescript": "^7.0.2",
+    "vite": "8.4.0",
     "vitest": "5.1.1"
   },
   "engines": {

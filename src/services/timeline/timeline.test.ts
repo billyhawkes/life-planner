@@ -154,6 +154,31 @@ describe("Time validation", () => {
     expect(dayRange("2026-01-01").end).toBe(dayRange("2026-01-02").start);
   });
 
+  it("clips blocks in the configured timezone and handles daylight saving", () => {
+    const timeZone = "America/New_York";
+    const startTime = "2026-09-01T00:30:00.000Z";
+    const endTime = "2026-09-01T01:00:00.000Z";
+    const block = {
+      id: "block",
+      labelId: "work",
+      startTime,
+      endTime,
+      notes: "",
+    };
+    expect(
+      blockMinutes(block, "2026-08-31", Date.parse(endTime), timeZone),
+    ).toBe(30);
+    expect(
+      blockMinutes(block, "2026-09-01", Date.parse(endTime), timeZone),
+    ).toBe(0);
+    const hours = (date: string) => {
+      const { start, end } = dayRange(date, timeZone);
+      return (end - start) / 3_600_000;
+    };
+    expect(hours("2026-03-08")).toBe(23);
+    expect(hours("2026-11-01")).toBe(25);
+  });
+
   it("validates weekly targets and clips totals at Monday week boundaries", async () => {
     const work = await Effect.runPromise(
       decodeLabelForm({

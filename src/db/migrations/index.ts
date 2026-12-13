@@ -1,0 +1,29 @@
+import { BunServices } from "@effect/platform-bun";
+import { PgMigrator } from "@effect/sql-pg";
+import { Effect } from "effect";
+import { Migrator } from "effect/sql";
+import workouts from "./001_workouts";
+import habits from "./002_habits";
+import habitIcons from "./003_habit_icons";
+import lucideHabitIcons from "./004_lucide_habit_icons";
+import removeSparklesHabitIcon from "./005_remove_sparkles_habit_icon";
+import timeline from "./006_timeline";
+import weeklyTimeGoals from "./007_weekly_time_goals";
+import timeGoalTypes from "./008_time_goal_types";
+import tasks from "./009_tasks";
+import goals from "./010_goals";
+
+export const migrate = PgMigrator.run({
+  loader: Migrator.fromRecord({
+    "001_workouts": workouts,
+    "002_habits": habits,
+    "003_habit_icons": habitIcons,
+    "004_lucide_habit_icons": lucideHabitIcons,
+    "005_remove_sparkles_habit_icon": removeSparklesHabitIcon,
+    "006_timeline": timeline,
+    "007_weekly_time_goals": weeklyTimeGoals,
+    "008_time_goal_types": timeGoalTypes,
+    "009_tasks": tasks,
+    "010_goals": goals,
+  }),
+}).pipe(Effect.provide(BunServices.layer));

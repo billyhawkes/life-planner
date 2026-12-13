@@ -88,15 +88,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           const html = yield* Effect.promise(() => page.text());
           expect(html).toContain('id="planner-app"');
           expect(html).toContain('src="/planner-ui.js"');
-          expect(html).toContain('href="/basecoat-1.3.0.min.css"');
-          expect(html.indexOf('href="/planner.css"')).toBeGreaterThan(
-            html.indexOf('href="/basecoat-1.3.0.min.css"'),
-          );
+          expect(html).toContain('href="/planner.css"');
         }
-        const timelineRedirect = yield* request("/timeline");
-        expect(timelineRedirect.status).toBe(302);
-        expect(timelineRedirect.headers.get("location")).toBe("/today");
         for (const route of [
+          "/timeline",
+          "/workouts",
           "/dialogs.js",
           "/charts.js",
           "/timeline.js",
@@ -105,19 +101,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           expect((yield* request(route)).status).toBe(404);
         }
         expect(
-          (yield* request("/workouts?view=week&week=2025-12-29")).headers.get(
-            "location",
-          ),
-        ).toBe("/week?week=2025-12-29");
-        expect(
           (yield* request("/planner-ui.js")).headers.get("content-type"),
         ).toContain("text/javascript");
         const plannerStyles = yield* request("/planner.css");
         expect(plannerStyles.status).toBe(200);
         expect(plannerStyles.headers.get("content-type")).toContain("text/css");
-        const basecoat = yield* request("/basecoat-1.3.0.min.css");
-        expect(basecoat.headers.get("content-type")).toContain("text/css");
-        expect(basecoat.headers.get("cache-control")).toContain("immutable");
+        const css = yield* Effect.promise(() => plannerStyles.text());
+        expect(css).toContain(".bg-sidebar");
+        expect(css).toContain(".timeline-grid");
         expect((yield* request("/manifest.webmanifest")).status).toBe(200);
         expect(
           (yield* request("/service-worker.js")).headers.get("cache-control"),

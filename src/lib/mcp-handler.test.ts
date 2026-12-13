@@ -6,7 +6,7 @@ import { HttpRouter } from "effect/http";
 import { mcpLayer } from "./mcp-handler";
 
 describe("application MCP access", () => {
-  it("exposes every domain action while omitting browser-only routes", async () => {
+  it("exposes only the allowed operations and labels their write capabilities", async () => {
     const tools = await Effect.runPromise(
       Effect.gen(function* () {
         const server = yield* McpServer.McpServer;

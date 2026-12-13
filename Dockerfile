@@ -2,8 +2,9 @@ FROM oven/bun:1.4.0 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY tsconfig.json ./
+COPY tsconfig.json index.html ./
 COPY src ./src
+COPY scripts/build-browser.ts ./scripts/build-browser.ts
 COPY public ./public
 RUN bun run build
 

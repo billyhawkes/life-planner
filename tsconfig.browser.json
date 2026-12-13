@@ -3,8 +3,14 @@
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": []
+    "types": ["vite/client"]
   },
-  "include": ["src/browser/**/*.ts"],
+  "include": [
+    "src/app/**/*.ts",
+    "src/routes/**/*.ts",
+    "src/components/**/*.ts",
+    "src/services/*/client/**/*.ts",
+    "src/router.test.ts"
+  ],
   "exclude": []
 }

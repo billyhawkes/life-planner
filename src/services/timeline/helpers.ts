@@ -1,11 +1,19 @@
 import { dateKey } from "@/services/workouts/helpers";
 import { HabitDate } from "@/services/habits/schema";
-import { Schema } from "effect";
+import { DateTime, Schema } from "effect";
 import type { TimeBlock, TimeLabel } from "./schema";
 
-export const selectedDay = (value?: string) =>
-  Schema.is(HabitDate)(value) ? value : dateKey(new Date());
-export const dayRange = (day: string) => {
+export const selectedDay = (value?: string, today = dateKey(new Date())) =>
+  Schema.is(HabitDate)(value) ? value : today;
+export const dayRange = (day: string, timeZone?: string) => {
+  if (timeZone !== undefined) {
+    const midnight = (date: string) =>
+      DateTime.makeZonedUnsafe(`${date}T00:00`, {
+        timeZone,
+        adjustForTimeZone: true,
+      }).epochMilliseconds;
+    return { start: midnight(day), end: midnight(adjacentDay(day, 1)) };
+  }
   const start = new Date(`${day}T00:00:00`);
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
@@ -15,8 +23,9 @@ export const blockMinutes = (
   block: TimeBlock,
   day: string,
   now = Date.now(),
+  timeZone?: string,
 ) => {
-  const range = dayRange(day);
+  const range = dayRange(day, timeZone);
   return (
     Math.max(
       0,
@@ -49,12 +58,13 @@ export const weeklyMinutes = (
   blocks: readonly TimeBlock[],
   day: string,
   now = Date.now(),
+  timeZone?: string,
 ) =>
   weekDays(day).reduce(
     (sum, date) =>
       sum +
       blocks.reduce(
-        (total, block) => total + blockMinutes(block, date, now),
+        (total, block) => total + blockMinutes(block, date, now, timeZone),
         0,
       ),
     0,
