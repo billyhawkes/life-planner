@@ -52,7 +52,10 @@ const Message = UiSchema.TaggedEnum({
   },
   Edit: { editor: Editor },
   ChangedEditorField: { name: Schema.String, value: Schema.String },
-  Closed: {},
+  CloseEditor: {},
+  EditorExited: {},
+  CloseConfirmation: {},
+  ConfirmationExited: {},
   Acted: { action: Action },
   Confirmed: {},
   DeleteRequested: { target: DeleteTarget },
@@ -214,8 +217,10 @@ export const App = Html.component({
   model: Schema.Struct({
     route: PlannerRoute,
     editor: Schema.NullOr(Editor),
+    editorClosing: Schema.Boolean,
     deleteTarget: Schema.NullOr(DeleteTarget),
     timerPrompt: Schema.NullOr(TimerPrompt),
+    confirmationClosing: Schema.Boolean,
     busy: Schema.Boolean,
     error: Schema.String,
     notice: Schema.String,
@@ -238,8 +243,10 @@ export const App = Html.component({
   init: ({ props }) => ({
     route: props.route,
     editor: null,
+    editorClosing: false,
     deleteTarget: null,
     timerPrompt: null,
+    confirmationClosing: false,
     busy: false,
     error: "",
     notice: "",
@@ -273,9 +280,8 @@ export const App = Html.component({
     Routed: ($, { route }) =>
       $.evolve({
         route,
-        editor: null,
-        deleteTarget: null,
-        timerPrompt: null,
+        editorClosing: $.model.editor !== null,
+        confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         openMenu: null,
       }),
@@ -290,9 +296,15 @@ export const App = Html.component({
     Edit: ($, { editor }) =>
       $.model.busy
         ? $.model
-        : $.evolve({ editor, openMenu: null, error: "", notice: "" }),
+        : $.evolve({
+            editor,
+            editorClosing: false,
+            openMenu: null,
+            error: "",
+            notice: "",
+          }),
     ChangedEditorField: ($, { name, value }) =>
-      $.model.editor && !$.model.busy
+      $.model.editor && !$.model.editorClosing && !$.model.busy
         ? $.evolve({
             editor: {
               ...$.model.editor,
@@ -300,19 +312,27 @@ export const App = Html.component({
             },
           })
         : $.model,
-    Closed: ($) =>
-      $.model.busy
+    CloseEditor: ($) =>
+      $.model.busy || !$.model.editor || $.model.editorClosing
         ? $.model
-        : $.evolve({
+        : $.evolve({ editorClosing: true, openMenu: null, error: "" }),
+    // Closing only changes `open`; keep the dialog's payload until it exits.
+    EditorExited: ($) =>
+      $.model.editorClosing
+        ? $.evolve({ editor: null, editorClosing: false })
+        : $.model,
+    CloseConfirmation: ($) =>
+      $.model.busy || $.model.confirmationClosing
+        ? $.model
+        : $.evolve({ confirmationClosing: true, openMenu: null, error: "" }),
+    ConfirmationExited: ($) =>
+      $.model.confirmationClosing
+        ? $.evolve({
             deleteTarget: null,
             timerPrompt: null,
-            editor:
-              $.model.deleteTarget || $.model.timerPrompt
-                ? $.model.editor
-                : null,
-            openMenu: null,
-            error: "",
-          }),
+            confirmationClosing: false,
+          })
+        : $.model,
     Acted: ($, { action }) =>
       $.model.busy
         ? $.model
@@ -335,19 +355,29 @@ export const App = Html.component({
     DeleteRequested: ($, { target }) =>
       $.model.busy
         ? $.model
-        : $.evolve({ deleteTarget: target, openMenu: null, error: "" }),
+        : $.evolve({
+            deleteTarget: target,
+            timerPrompt: null,
+            confirmationClosing: false,
+            openMenu: null,
+            error: "",
+          }),
     TimerCancelRequested: ($, { id }) =>
       $.model.busy
         ? $.model
         : $.evolve({
+            deleteTarget: null,
             timerPrompt: TimerPrompt.Discard({ id }),
+            confirmationClosing: false,
             openMenu: null,
             error: "",
           }),
     TimerLimitReached: ($, { labelId, message }) =>
       $.evolve({
         busy: false,
+        deleteTarget: null,
         timerPrompt: TimerPrompt.Limit({ labelId, message }),
+        confirmationClosing: false,
       }),
     Confirmed: ($) => {
       const { deleteTarget, timerPrompt } = $.model;
@@ -360,15 +390,15 @@ export const App = Html.component({
                 confirmMaximum: true,
               })
             : deleteTarget && Action.Delete(deleteTarget);
-      if ($.model.busy || !target) return $.model;
+      if ($.model.busy || $.model.confirmationClosing || !target)
+        return $.model;
       return $.evolve({ busy: true, error: "" }).run(mutate(target));
     },
     Saved: ($, { notice }) =>
       $.evolve({
         busy: false,
-        editor: null,
-        deleteTarget: null,
-        timerPrompt: null,
+        editorClosing: $.model.editor !== null,
+        confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         notice,
       }),
@@ -597,11 +627,12 @@ export const App = Html.component({
               Loading(h, { props: { variant: "inline", label: "Loading…" } }),
           result._tag === "Success" && page(),
           modal(h, {
-            open: editor !== null,
+             open: editor !== null && !model.editorClosing,
             title: editor
               ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}`
               : "",
-            close: Message.Closed(),
+             close: Message.CloseEditor(),
+             exited: Message.EditorExited(),
             busy: model.busy,
             body: () =>
               editor &&
@@ -637,7 +668,7 @@ export const App = Html.component({
                       },
                     }),
                   ),
-                close: Message.Closed(),
+                 close: Message.CloseEditor(),
                 requestDelete: deletableEditor
                   ? Message.DeleteRequested({ target: deletableEditor })
                   : undefined,
@@ -645,9 +676,13 @@ export const App = Html.component({
           }),
           AlertDialog(h, {
             key: "delete-confirmation",
-            props: { open: confirming },
-            onEmit: (event) =>
-              event._tag === "RequestedClose" ? Message.Closed() : undefined,
+             props: { open: confirming && !model.confirmationClosing },
+             onEmit: {
+               RequestedOpen: () => undefined,
+               RequestedClose: () => Message.CloseConfirmation(),
+               Settled: ({ open }) =>
+                 open ? undefined : Message.ConfirmationExited(),
+             },
             view: (dialog) =>
               dialog.portal(h.div)?.children(
                 AlertDialogBackdrop(h, dialog),

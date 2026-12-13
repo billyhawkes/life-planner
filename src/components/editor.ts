@@ -148,14 +148,18 @@ export const modal = <Msg>(
     title: string;
     open: boolean;
     close: Msg;
+    exited: Msg;
     busy: boolean;
     body: () => View.Content<Msg> | null;
   },
 ) =>
   Dialog(h, {
     props: { open: options.open, disablePointerDismissal: options.busy },
-    onEmit: (event) =>
-      event._tag === "RequestedClose" ? options.close : undefined,
+    onEmit: {
+      RequestedOpen: () => undefined,
+      RequestedClose: () => options.close,
+      Settled: ({ open }) => (open ? undefined : options.exited),
+    },
     view: (dialog) =>
       dialog.portal(h.div)?.children(
         DialogBackdrop(h, dialog),
