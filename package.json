@@ -16,9 +16,7 @@
     "lint": "oxlint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
-    "test:ui": "vitest run",
-    "test:e2e": "playwright test",
-    "test:e2e:install": "playwright install chromium"
+    "test:ui": "vitest run"
   },
   "dependencies": {
     "@effect/platform-bun": "4.2.1",
@@ -32,7 +30,6 @@
     "@effect/platform-node": "4.2.1",
     "@effect/ui-devtools": "4.2.1",
     "@effect/vitest": "4.2.1",
-    "@playwright/test": "1.63.0",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "^1.4.2",

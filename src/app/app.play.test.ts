@@ -205,11 +205,20 @@ const TestServices = Layer.merge(
                     : day,
                 ),
               }));
-            if (action._tag === "Delete" && action.kind === "task")
+            if (action._tag === "Delete" && action.kind === "task") {
+              const history = yield* Ref.get(actions);
+              if (
+                history.filter((previous) => previous._tag === "Delete")
+                  .length === 1
+              )
+                return yield* new PlannerMutationError({
+                  message: "Could not delete the task. Please try again.",
+                });
               yield* Ref.update(state, (data) => ({
                 ...data,
                 tasks: data.tasks.filter(({ id }) => id !== action.id),
               }));
+            }
             yield* LoadPlanner.invalidate();
             return "";
           }),
@@ -451,19 +460,17 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
     Effect.gen(function* () {
       const play = yield* playApp;
       const { actions } = yield* Fixture;
-      yield* play
-        .expect(
-          Locator.inside(
-            HtmlLocator.role("region", { name: "Inbox" }),
-            button("Add task"),
-          ),
-        )
-        .toExist();
+      yield* play.expect(Locator.text("Your inbox is empty")).toExist();
       yield* play.expect(button("Start timer")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("searchbox")).toBeAbsent();
-      yield* play.click(button("Create"));
-      yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
+      yield* play.click(
+        Locator.inside(
+          HtmlLocator.role("region", { name: "Inbox" }),
+          button("Add task"),
+        ),
+      );
       yield* play.expect(dialog("Add task")).toExist();
+      yield* play.expect(HtmlLocator.label("Scheduled date")).toHaveValue("");
       // HtmlPlay supplies the native submit payload explicitly.
       yield* play.fire(
         HtmlLocator.role("form", { name: "Add task form" }),
@@ -507,10 +514,28 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         Action.CompleteTask({ id: "task", completed: true }),
       );
       yield* play.click(button("Delete task: Draft agenda"));
+      const confirmation = HtmlLocator.role("alertdialog", {
+        name: "Delete this item?",
+      });
+      yield* play.expect(confirmation).toExist();
+      yield* play.click(Locator.inside(confirmation, button("Cancel")));
+      yield* play.expect(confirmation).toBeAbsent();
+      expect(
+        (yield* Ref.get(actions)).some(({ _tag }) => _tag === "Delete"),
+      ).toBe(false);
+
+      yield* play.click(edit);
+      yield* play.click(Locator.inside(dialog("Edit task"), button("Delete")));
+      const confirm = Locator.inside(
+        confirmation,
+        button("Delete permanently"),
+      );
+      yield* play.click(confirm);
       yield* play
-        .expect(HtmlLocator.role("alertdialog", { name: "Delete this item?" }))
-        .toExist();
-      yield* play.click(button("Delete permanently"));
+        .expect(Locator.inside(confirmation, HtmlLocator.role("alert")))
+        .toHaveText(/Please try again/);
+      yield* play.click(confirm);
+      yield* play.expect(confirmation).toBeAbsent();
       yield* play.expect(button("Draft agenda")).toBeAbsent();
     }),
   );
@@ -602,6 +627,22 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
 it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
   "Today tasks and habits",
   (it) => {
+    it.effect("prefills habit and workout dates from the viewed day", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        for (const [name, field, value] of [
+          ["Add habit", "Start date", monday],
+          ["Add workout", "Start", `${monday}T08:00`],
+        ]) {
+          yield* play.click(button(name));
+          yield* play
+            .expect(Locator.inside(dialog(name), HtmlLocator.label(field)))
+            .toHaveValue(value);
+          yield* play.click(Locator.inside(dialog(name), button("Cancel")));
+        }
+      }),
+    );
+
     it.effect(
       "keeps habit editing in the context menu and completion in the row",
       () =>

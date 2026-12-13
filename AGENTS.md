@@ -5,3 +5,4 @@ Read `AGENTS.md` and `AGENTS.effect-ui.md` in the `@krakstack` reference. If the
 ## Local rules
 
 - Public-facing copy is English-only
+- Use Effect UI `HtmlPlay` for mounted UI flows and `HtmlScene` for component interactions. Run `bun run test:ui`; this app does not use Playwright.
