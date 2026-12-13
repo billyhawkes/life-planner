@@ -1,6 +1,7 @@
 import { DateTime } from "effect";
 import { Component, Mount } from "effect/ui";
 import { Button } from "effect/ui/kit";
+import { panelClass } from "./panel";
 import { buttonVariants } from "@/components/effectcn/button";
 import type { Html } from "effect/ui/html";
 import {
@@ -17,7 +18,7 @@ import {
 } from "@/services/timeline/adjustment";
 import { plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
 import { Action } from "@/app/editor-state";
-import { CreateMenu, createEditor, dayPlan, type Options } from "./records";
+import { createEditor, dayPlan, type Options } from "./records";
 import { TrackTimelineTouch } from "./timeline-touch";
 import {
   decodeTimelineDrag,
@@ -305,7 +306,7 @@ export const dayTimeline = <Msg>(
   labelId?: string,
 ) =>
   h.section
-    .class("card")
+    .class(panelClass)
     .attr("data-size", "sm")
     .onMount(trackTouch(options, [day]))
     .children(
@@ -332,7 +333,7 @@ export const weekTimeline = <Msg>(
     year: "numeric",
   }).formatRange(new Date(`${dates[0]}T12:00`), new Date(`${dates[6]}T12:00`));
   return h.section
-    .class("card")
+    .class(panelClass)
     .attr("data-size", "sm")
     .onMount(trackTouch(options, dates))
     .children(
@@ -378,10 +379,6 @@ export const weekTimeline = <Msg>(
                           }),
                         ),
                       ),
-                      CreateMenu(h, options, day, {
-                        scope: `week:${day}`,
-                        compact: true,
-                      }),
                     ),
                     plan && dayPlan(h, plan, options, "week"),
                     h.p

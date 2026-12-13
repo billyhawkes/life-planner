@@ -3,7 +3,7 @@ import { buttonVariants } from "@/components/effectcn/button";
 import { adjacentDay } from "@/services/timeline/helpers";
 import { dateKey } from "@/services/workouts/helpers";
 import { RecordIcon } from "@/components/record-icon";
-import { CreateMenu, dayPlan, type Options } from "@/components/records";
+import { dayPlan, type Options } from "@/components/records";
 import { PlannerRoute } from "@/router";
 
 export const CalendarView = <Msg>(
@@ -91,10 +91,6 @@ export const CalendarView = <Msg>(
                           }),
                         ),
                     ),
-                  CreateMenu(h, options, key, {
-                    scope: `calendar:${key}`,
-                    compact: true,
-                  }),
                 ),
                 plan && dayPlan(h, plan, options, "calendar"),
               );

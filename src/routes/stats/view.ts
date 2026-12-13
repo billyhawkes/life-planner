@@ -1,7 +1,18 @@
+import { StatsCard } from "@krak-stack/registry/stats-card/html";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Tabs } from "effect/ui/kit";
-import { inputVariants } from "@/components/effectcn/input";
+import { Select, Tabs } from "effect/ui/kit";
+import {
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectPopup,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/effectcn/select";
+import { panelClass } from "@/components/panel";
 import {
   TabsList,
   TabsPanel,
@@ -199,12 +210,19 @@ const Chart = Html.component({
 });
 
 type Search = typeof StatsSearch.Type;
+const ranges = [
+  { value: "30", label: "30 days" },
+  { value: "90", label: "90 days" },
+  { value: "365", label: "1 year" },
+  { value: "all", label: "All time" },
+];
 
 export const StatsView = <Msg>(
   h: Html.H<Msg>,
   overview: PlannerSnapshot["overview"],
   search: Search,
   change: (search: Search) => Msg,
+  rangePopup: { open: boolean; opened: Msg; closed: Msg },
 ) => {
   if (!overview) return h.p.children("No workout data.");
   const cycling = search.activity === "cycling";
@@ -241,22 +259,15 @@ export const StatsView = <Msg>(
             "Minutes per kilometre",
           ],
         ].map(([title, value, description]) =>
-          h.article
-            .key(title)
-            .class("card stats-metric")
-            .attr("data-size", "sm")
-            .children(
-              h.header.children(h.h3.children(title)),
-              h.section.children(
-                h.strong.children(value),
-                h.p.children(description),
-              ),
-            ),
+          StatsCard(h, {
+            key: title,
+            props: { title, value, description, size: "sm" },
+          }),
         ),
       ),
     ),
     h.section
-      .class("card")
+      .class(panelClass)
       .attr("data-size", "sm")
       .children(
         h.header.class("training-heading").children(
@@ -265,26 +276,36 @@ export const StatsView = <Msg>(
             `${workouts.length} completed ${cycling ? "rides" : "runs"} · ${range === "all" ? "All time" : `Last ${range} days`} · ${distance ? "Distance per session" : "Lower pace is faster"}`,
           ),
           h.div.class("planner-actions").children(
-            h.select
-              .class(inputVariants({ size: "sm", class: "w-auto" }))
-              .attr("aria-label", "Chart time range")
-              .on("change", ({ value }) => changeSearch({ range: value }))
-              .children(
-                [
-                  ["30", "30 days"],
-                  ["90", "90 days"],
-                  ["365", "1 year"],
-                  ["all", "All time"],
-                ].map(([value, name]) =>
-                  h.option
-                    .key(value)
-                    .attrs({
-                      value,
-                      selected: range === value ? "" : undefined,
-                    })
-                    .children(name),
+            Select(h, {
+              props: {
+                value: range,
+                items: ranges,
+                open: rangePopup.open,
+                alignItemWithTrigger: false,
+              },
+              onEmit: {
+                RequestedOpen: () => rangePopup.opened,
+                RequestedClose: () => rangePopup.closed,
+                Picked: ({ value }) => changeSearch({ range: value }),
+                Settled: () => undefined,
+              },
+              view: (select) =>
+                h.div.children(
+                  SelectTrigger(h, select, { size: "sm" })
+                    .attr("aria-label", "Chart time range")
+                    .children(SelectValue(h, select), SelectIcon(h, select)),
+                  SelectPositioner(h, select)?.children(
+                    SelectPopup(h, select, { size: "sm" }).children(
+                      ranges.map(({ value, label }) =>
+                        SelectItem(h, select, { value }).children(
+                          SelectItemText(h, select).children(label),
+                          SelectItemIndicator(h, select, { value }),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+            }),
           ),
         ),
         h.section.children(

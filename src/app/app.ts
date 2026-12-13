@@ -1,12 +1,24 @@
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { AlertDialog } from "effect/ui/kit";
 import { Clock, Schema, Stream } from "effect";
 import { AppBrand } from "@krak-stack/registry/app-brand/html";
+import { Loading } from "@krak-stack/registry/loading/html";
 import {
   SidebarLayout,
   SidebarPageHeader,
 } from "@krak-stack/registry/sidebar-layout/html";
 import { ThemeSwitcher } from "@krak-stack/registry/theme-switcher/html";
+import { Alert, AlertTitle } from "@/components/effectcn/alert";
+import {
+  AlertDialogBackdrop,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  AlertDialogViewport,
+} from "@/components/effectcn/alert-dialog";
 import { Button, type ButtonVariant } from "@/components/effectcn/button";
 import { editorForm, modal, names } from "@/components/editor";
 import { CreateMenu } from "@/components/records";
@@ -33,6 +45,7 @@ const Message = UiSchema.TaggedEnum({
     search: StatsSearch,
   },
   Edit: { editor: Editor },
+  ChangedEditorField: { name: Schema.String, value: Schema.String },
   Closed: {},
   Acted: { action: Action },
   Confirmed: {},
@@ -40,7 +53,6 @@ const Message = UiSchema.TaggedEnum({
   Saved: { notice: Schema.String },
   SaveFailed: { message: Schema.String },
   Tick: { now: Schema.Number },
-  FileRejected: {},
   ChangedTheme: { theme: PlannerTheme },
   RequestedOpenPlannerMenu: { key: Schema.String },
   RequestedClosePlannerMenu: { key: Schema.String },
@@ -205,12 +217,22 @@ export const App = Html.component({
       $.model.busy
         ? $.model
         : $.evolve({ editor, openMenu: null, error: "", notice: "" }),
+    ChangedEditorField: ($, { name, value }) =>
+      $.model.editor && !$.model.busy
+        ? $.evolve({
+            editor: {
+              ...$.model.editor,
+              fields: { ...$.model.editor.fields, [name]: value },
+            },
+          })
+        : $.model,
     Closed: ($) =>
       $.model.busy
         ? $.model
         : $.evolve({
             deleteTarget: null,
             editor: $.model.deleteTarget ? $.model.editor : null,
+            openMenu: null,
             error: "",
           }),
     Acted: ($, { action }) =>
@@ -218,6 +240,7 @@ export const App = Html.component({
         ? $.model
         : $.evolve({
             busy: true,
+            openMenu: null,
             error: "",
             notice: "",
           }).run(mutate(action)),
@@ -246,8 +269,6 @@ export const App = Html.component({
         error: message,
       }),
     Tick: ($, { now }) => $.evolve({ now }),
-    FileRejected: ($) =>
-      $.evolve({ error: "Choose one Apple Health ZIP archive." }),
     ChangedTheme: ($, { theme }) => $.evolve({ theme }),
     RequestedOpenPlannerMenu: ($, { key }) => $.evolve({ openMenu: key }),
     RequestedClosePlannerMenu: ($, { key }) =>
@@ -285,6 +306,12 @@ export const App = Html.component({
     const weekDay = filter.week || today;
     const weekSelectedDay =
       model.route._tag === "week" ? (model.route.search.week ?? today) : today;
+    const createDay =
+      view === "week"
+        ? weekSelectedDay
+        : view === "calendar" && filter.month && !today.startsWith(filter.month)
+          ? `${filter.month}-01`
+          : day;
     const page = () =>
       PlannerRoute.match(model.route, {
         dashboard: () => DashboardView(h, day, model.now, opts),
@@ -292,12 +319,16 @@ export const App = Html.component({
         today: () => TodayView(h, day, model.now, opts),
         calendar: (route) =>
           CalendarView(h, filter.month, today, opts, route.search),
-        stats: (route) => StatsView(h, data.overview, route.search, patch),
+        stats: (route) =>
+          StatsView(h, data.overview, route.search, patch, {
+            open: model.openMenu === "stats-range",
+            opened: opts.menuOpened("stats-range"),
+            closed: opts.menuClosed("stats-range"),
+          }),
         menu: () =>
           MenuView(h, {
             busy: model.busy,
             onImport: (file) => opts.act(Action.Import({ file })),
-            onRejected: Message.FileRejected,
           }),
       });
     return SidebarLayout(h, {
@@ -333,8 +364,15 @@ export const App = Html.component({
             }),
           ),
         headerActions: h.div
+          .class("flex items-center gap-2")
           .onMount(ApplyTheme({ theme: model.theme }))
           .children(
+            result._tag === "Success" &&
+              view !== "menu" &&
+              view !== "stats" &&
+              CreateMenu(h, opts, createDay, {
+                dashboard: view === "dashboard",
+              }),
             ThemeSwitcher(h, {
               props: { value: model.theme },
               onEmit: {
@@ -356,13 +394,6 @@ export const App = Html.component({
                     model.busy,
                     "outline",
                   ),
-                result._tag === "Success" &&
-                  view !== "menu" &&
-                  view !== "stats" &&
-                  CreateMenu(h, opts, view === "week" ? weekSelectedDay : day, {
-                    scope: "header",
-                    dashboard: view === "dashboard",
-                  }),
               ],
             },
           }),
@@ -370,11 +401,9 @@ export const App = Html.component({
           model.error &&
             !model.editor &&
             !model.deleteTarget &&
-            h.p
+            Alert(h, { variant: "destructive" })
               .attr("role", "alert")
-              .class("alert")
-              .attr("data-variant", "destructive")
-              .children(model.error),
+              .children(AlertTitle(h).children(model.error)),
           result._tag === "Failure"
             ? h.div
                 .class("planner-actions")
@@ -391,74 +420,97 @@ export const App = Html.component({
                   ),
                 )
             : result._tag !== "Success" &&
-              h.p.attr("role", "status").children("Loading…"),
+              Loading(h, { props: { variant: "inline", label: "Loading…" } }),
           result._tag === "Success" && page(),
           modal(h, {
-            open: editor !== null || model.deleteTarget !== null,
-            title: model.deleteTarget
-              ? "Delete this item?"
-              : editor
-                ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}`
-                : "",
+            open: editor !== null,
+            title: editor
+              ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}`
+              : "",
             close: Message.Closed(),
             busy: model.busy,
             body: () =>
-              model.deleteTarget
-                ? h.div.children(
-                    h.p.children(
-                      model.error || "This action cannot be undone.",
-                    ),
-                    h.div.children(
-                      button(
-                        h,
-                        "Cancel",
-                        Message.Closed(),
-                        model.busy,
-                        "outline",
+              h.div.children(
+                editor &&
+                  editorForm(h, {
+                    editor,
+                    labels: data.labels,
+                    busy: model.busy,
+                    error: model.deleteTarget ? "" : model.error,
+                    openMenu: model.openMenu,
+                    menuOpened: opts.menuOpened,
+                    menuClosed: opts.menuClosed,
+                    changeField: (name, value) =>
+                      Message.ChangedEditorField({ name, value }),
+                    submit: (fields) =>
+                      opts.act(
+                        Action.Save({
+                          editor: {
+                            ...editor,
+                            fields:
+                              editor.kind === "block"
+                                ? blockFormInstants(
+                                    fields,
+                                    editor.fields,
+                                    model.timeZone,
+                                  )
+                                : fields,
+                          },
+                        }),
                       ),
-                      button(
-                        h,
-                        "Delete permanently",
-                        Message.Confirmed(),
-                        model.busy,
-                        "destructive",
-                      ),
-                    ),
-                  )
-                : h.div.children(
-                    editor &&
-                      editorForm(h, {
-                        editor,
-                        labels: data.labels,
-                        busy: model.busy,
-                        error: model.error,
-                        submit: (fields) =>
-                          opts.act(
-                            Action.Save({
-                              editor: {
-                                ...editor,
-                                fields:
-                                  editor.kind === "block"
-                                    ? blockFormInstants(
-                                        fields,
-                                        editor.fields,
-                                        model.timeZone,
-                                      )
-                                    : fields,
-                              },
-                            }),
-                          ),
-                        close: Message.Closed(),
-                      }),
-                    deletableEditor &&
-                      button(
-                        h,
-                        "Delete",
-                        Message.DeleteRequested({ target: deletableEditor }),
-                        model.busy,
-                        "destructive",
-                      ),
+                    close: Message.Closed(),
+                  }),
+                deletableEditor &&
+                  button(
+                    h,
+                    "Delete",
+                    Message.DeleteRequested({ target: deletableEditor }),
+                    model.busy,
+                    "destructive",
                   ),
+              ),
+          }),
+          AlertDialog(h, {
+            key: "delete-confirmation",
+            props: { open: model.deleteTarget !== null },
+            onEmit: (event) =>
+              event._tag === "RequestedClose" ? Message.Closed() : undefined,
+            view: (dialog) =>
+              dialog.portal(h.div)?.children(
+                AlertDialogBackdrop(h, dialog),
+                AlertDialogViewport(h, dialog).children(
+                  AlertDialogPopup(h, dialog).children(
+                    AlertDialogHeader(h).children(
+                      AlertDialogTitle(h, dialog).children("Delete this item?"),
+                      AlertDialogDescription(h, dialog).children(
+                        "This action cannot be undone.",
+                      ),
+                    ),
+                    model.deleteTarget &&
+                      model.error &&
+                      Alert(h, { variant: "destructive" })
+                        .attr("role", "alert")
+                        .children(AlertTitle(h).children(model.error)),
+                    AlertDialogFooter(h).children(
+                      dialog.initialFocus(
+                        dialog.close(
+                          Button(h, {
+                            variant: "outline",
+                            props: { disabled: model.busy },
+                          }).children("Cancel"),
+                        ),
+                      ),
+                      Button(h, {
+                        variant: "destructive",
+                        loading: model.busy,
+                        onPress: Message.Confirmed(),
+                      }).children(
+                        model.busy ? "Deleting…" : "Delete permanently",
+                      ),
+                    ),
+                  ),
+                ),
+              ) ?? h.span.attr("hidden", ""),
           }),
         ],
       },

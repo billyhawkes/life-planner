@@ -1,38 +1,32 @@
+import { Redacted } from "effect";
 import type { Html } from "effect/ui/html";
-import { FileDrop } from "effect/ui/kit";
-import {
-  FileDropHint,
-  FileDropTitle,
-  FileDropTrigger,
-  FileDropZone,
-} from "@/components/effectcn/file-drop";
+import { FileInput } from "@krak-stack/registry/file-input/html";
+import { Loading } from "@krak-stack/registry/loading/html";
 
 export const MenuView = <Msg>(
   h: Html.H<Msg>,
-  {
-    busy,
-    onImport,
-    onRejected,
-  }: {
-    busy: boolean;
-    onImport: (file: File) => Msg;
-    onRejected: () => Msg;
-  },
+  { busy, onImport }: { busy: boolean; onImport: (file: File) => Msg },
 ) =>
-  FileDrop(h, {
-    props: { accept: [".zip"], disabled: busy },
-    onEmit: {
-      Picked: ({ files }) => (files[0] ? onImport(files[0]) : onRejected()),
-      Rejected: onRejected,
-    },
-    view: (fileDrop) =>
-      FileDropZone(h, fileDrop, { class: "planner-drop" }).children(
-        FileDropTitle(h).children("Import Apple Health"),
-        FileDropHint(h).children(
-          "Drop an Apple Health export ZIP here or choose a file.",
-        ),
-        FileDropTrigger(h, fileDrop).children(
-          busy ? "Importing…" : "Choose ZIP",
-        ),
-      ),
-  });
+  h.section.class("grid gap-2").children(
+    h.h2.children("Import Apple Health"),
+    busy
+      ? Loading(h, { props: { variant: "inline", label: "Importing…" } })
+      : FileInput(h, {
+          props: {
+            id: "health-archive",
+            name: "archive",
+            title: "Apple Health archive",
+            accept: ".zip",
+            messages: {
+              en: {
+                chooseFile: "Choose ZIP",
+                unsupportedType: "Choose an Apple Health export ZIP.",
+              },
+            },
+          },
+          onEmit: (event) =>
+            event._tag === "Change"
+              ? onImport(Redacted.value(event.file))
+              : undefined,
+        }),
+  );

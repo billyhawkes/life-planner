@@ -1,5 +1,15 @@
-import { Button as KitButton, ContextMenu, Menu } from "effect/ui/kit";
+import {
+  Button as KitButton,
+  Checkbox,
+  ContextMenu,
+  Menu,
+  Progress,
+} from "effect/ui/kit";
 import { Button } from "@/components/effectcn/button";
+import {
+  CheckboxIndicator,
+  CheckboxRoot,
+} from "@/components/effectcn/checkbox";
 import {
   ContextMenuItem,
   ContextMenuPopup,
@@ -11,6 +21,11 @@ import {
   MenuPositioner,
   MenuTrigger,
 } from "@/components/effectcn/menu";
+import {
+  ProgressIndicator,
+  ProgressRoot,
+  ProgressTrack,
+} from "@/components/effectcn/progress";
 import type { Html } from "effect/ui/html";
 import { goalStatuses } from "@/services/goals/schema";
 import type { PlannerSnapshot } from "@/planner-snapshot";
@@ -27,6 +42,7 @@ import {
   type Editor,
 } from "@/app/editor-state";
 import { RecordIcon } from "./record-icon";
+import { panelClass } from "./panel";
 
 type Day = PlannerSnapshot["days"][number];
 export type Options<Msg> = {
@@ -83,17 +99,9 @@ export const CreateMenu = <Msg>(
   h: Html.H<Msg>,
   options: Options<Msg>,
   day: string,
-  {
-    scope,
-    compact = false,
-    dashboard = false,
-  }: {
-    scope: string;
-    compact?: boolean;
-    dashboard?: boolean;
-  },
+  { dashboard = false }: { dashboard?: boolean } = {},
 ) => {
-  const key = `create:${scope}`;
+  const key = "create:header";
   const items = createItems
     .filter(({ value }) => value !== "goal" || dashboard)
     .map((item) => ({
@@ -129,15 +137,10 @@ export const CreateMenu = <Msg>(
     },
     view: (menu) =>
       h.div.class("create-menu").children(
-        MenuTrigger(h, menu, {
-          size: compact ? "icon-sm" : "sm",
-          variant: compact ? "ghost" : "default",
-        })
-          .attr("aria-label", compact ? `Create on ${day}` : "Create")
-          .children(compact ? "+" : "+ Create ▾"),
+        MenuTrigger(h, menu).children(RecordIcon(h, "plus"), "Create"),
         MenuPositioner(h, menu).children(
           MenuPopup(h, menu)
-            .attr("aria-label", compact ? `Create on ${day}` : "Create an item")
+            .attr("aria-label", "Create an item")
             .children(
               items.map(({ value, label }) =>
                 MenuItem(h, menu, { value }).key(value).children(label),
@@ -186,20 +189,21 @@ const recordDelete = <Msg>(
 
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
+  key: string,
   label: string,
   checked: boolean,
   disabled: boolean,
   change: (checked: boolean) => Msg,
 ) =>
-  h.input
-    .class("input size-4 shrink-0 accent-primary")
-    .attrs({
-      type: "checkbox",
-      "aria-label": label,
-      disabled: disabled ? "" : undefined,
-    })
-    .checked(checked)
-    .on("change", (event) => change(event.checked));
+  Checkbox(h, {
+    key,
+    props: { checked, disabled },
+    onEmit: { Toggled: ({ checked }) => change(checked) },
+    view: (checkbox) =>
+      CheckboxRoot(h, checkbox)
+        .attr("aria-label", label)
+        .children(CheckboxIndicator(h, checkbox)),
+  });
 
 export const tasks = <Msg>(
   h: Html.H<Msg>,
@@ -228,6 +232,7 @@ export const tasks = <Msg>(
             .children(
               completionCheckbox(
                 h,
+                `task-${task.id}`,
                 `Complete ${task.title}`,
                 task.completed,
                 options.busy,
@@ -289,6 +294,7 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) =>
               h.label.class("task-toggle").children(
                 completionCheckbox(
                   h,
+                  `goal-${goal.id}`,
                   `Complete ${goal.title}`,
                   goal.status === "achieved",
                   options.busy,
@@ -343,94 +349,99 @@ export const dayPlan = <Msg>(
     item.tasks.length > 0 &&
       (today
         ? h.section
-            .class("card today-records")
+            .class(panelClass, "today-records")
+            .attr("data-slot", "today-records")
             .children(h.h3.children("Tasks"), tasks(h, item.tasks, options))
         : tasks(h, item.tasks, options, compact)),
     item.habits.length > 0 &&
-      h.section.class(today && "card today-records").children(
-        today && h.h3.children("Habits"),
-        h.ul.class(today ? "today-habit-list" : "habit-controls").children(
-          item.habits.map(({ habit, date, completed }) => {
-            const key = `habit:${habit.id}:${date}`;
-            const editor: Editor = {
-              kind: "habit",
-              id: habit.id,
-              fields: {
-                name: habit.name,
-                startDate: habit.startDate,
-                icon: habit.icon,
-                notes: habit.notes,
-              },
-            };
-            const actions = [
-              { value: "edit", label: "Edit" },
-              { value: "delete", label: "Delete" },
-            ];
-            return h.li.key(habit.id).children(
-              ContextMenu(h, {
-                key,
-                props: { open: options.openMenu === key, items: actions },
-                onEmit: {
-                  Highlighted: () => undefined,
-                  Settled: () => undefined,
-                  RequestedOpen: () => options.menuOpened(key),
-                  RequestedClose: () => options.menuClosed(key),
-                  Picked: ({ value }) => {
-                    if (value === "edit") return options.edit(editor);
-                    const target = deleteTargetFor(editor);
-                    return target && options.remove(target);
-                  },
+      h.section
+        .class(today && panelClass, today && "today-records")
+        .attr("data-slot", today ? "today-records" : undefined)
+        .children(
+          today && h.h3.children("Habits"),
+          h.ul.class(today ? "today-habit-list" : "habit-controls").children(
+            item.habits.map(({ habit, date, completed }) => {
+              const key = `habit:${habit.id}:${date}`;
+              const editor: Editor = {
+                kind: "habit",
+                id: habit.id,
+                fields: {
+                  name: habit.name,
+                  startDate: habit.startDate,
+                  icon: habit.icon,
+                  notes: habit.notes,
                 },
-                view: (contextMenu) =>
-                  contextMenu
-                    .trigger(
-                      h.div.class(
-                        "habit-control",
-                        !today && "compact",
-                        completed && "is-complete",
-                      ),
-                    )
-                    .children(
-                      h.label
-                        .class("habit-toggle")
-                        .attr("title", habit.name)
-                        .children(
-                          completionCheckbox(
-                            h,
-                            `Complete ${habit.name}`,
-                            completed,
-                            options.busy,
-                            (checked) =>
-                              options.act(
-                                Action.CompleteHabit({
-                                  id: habit.id,
-                                  date,
-                                  completed: checked,
-                                }),
-                              ),
-                          ),
-                          h.span
-                            .class("habit-symbol")
-                            .children(RecordIcon(h, habit.icon)),
-                          h.span.class("habit-name").children(habit.name),
+              };
+              const actions = [
+                { value: "edit", label: "Edit" },
+                { value: "delete", label: "Delete" },
+              ];
+              return h.li.key(habit.id).children(
+                ContextMenu(h, {
+                  key,
+                  props: { open: options.openMenu === key, items: actions },
+                  onEmit: {
+                    Highlighted: () => undefined,
+                    Settled: () => undefined,
+                    RequestedOpen: () => options.menuOpened(key),
+                    RequestedClose: () => options.menuClosed(key),
+                    Picked: ({ value }) => {
+                      if (value === "edit") return options.edit(editor);
+                      const target = deleteTargetFor(editor);
+                      return target && options.remove(target);
+                    },
+                  },
+                  view: (contextMenu) =>
+                    contextMenu
+                      .trigger(
+                        h.div.class(
+                          "habit-control",
+                          !today && "compact",
+                          completed && "is-complete",
                         ),
-                      ContextMenuPositioner(h, contextMenu).children(
-                        ContextMenuPopup(h, contextMenu)
-                          .attr("aria-label", `Actions for ${habit.name}`)
+                      )
+                      .children(
+                        h.label
+                          .class("habit-toggle")
+                          .attr("title", habit.name)
                           .children(
-                            actions.map(({ value, label }) =>
-                              ContextMenuItem(h, contextMenu, { value })
-                                .key(value)
-                                .children(label),
+                            completionCheckbox(
+                              h,
+                              `habit-${habit.id}-${date}`,
+                              `Complete ${habit.name}`,
+                              completed,
+                              options.busy,
+                              (checked) =>
+                                options.act(
+                                  Action.CompleteHabit({
+                                    id: habit.id,
+                                    date,
+                                    completed: checked,
+                                  }),
+                                ),
                             ),
+                            h.span
+                              .class("habit-symbol")
+                              .children(RecordIcon(h, habit.icon)),
+                            h.span.class("habit-name").children(habit.name),
                           ),
+                        ContextMenuPositioner(h, contextMenu).children(
+                          ContextMenuPopup(h, contextMenu)
+                            .attr("aria-label", `Actions for ${habit.name}`)
+                            .children(
+                              actions.map(({ value, label }) =>
+                                ContextMenuItem(h, contextMenu, { value })
+                                  .key(value)
+                                  .children(label),
+                              ),
+                            ),
+                        ),
                       ),
-                    ),
-              }),
-            );
-          }),
+                }),
+              );
+            }),
+          ),
         ),
-      ),
     item.workouts.length > 0 &&
       h.ul
         .class(calendar ? "calendar-workouts" : "item-group planner-records")
@@ -580,11 +591,26 @@ export const timeGoals = <Msg>(
           .children(
             h.span.children(name),
             target > 0 &&
-              h.progress.attrs({
-                max: String(target),
-                value: String(Math.min(minutes, target)),
-                "aria-label": `${label.name} ${name === "Today" ? "daily" : "weekly"} goal`,
-                "aria-valuetext": `${duration(minutes)} tracked of ${duration(target)} ${label.goalType}`,
+              Progress(h, {
+                key: `${label.id}-${name}`,
+                props: {
+                  max: target,
+                  value: minutes,
+                  valueText: `${duration(minutes)} tracked of ${duration(target)} ${label.goalType}`,
+                },
+                view: (progress) =>
+                  ProgressRoot(h, progress, {
+                    size: "sm",
+                    class: "min-w-0 flex-1",
+                  })
+                    .attrs({
+                      "aria-label": `${label.name} ${name === "Today" ? "daily" : "weekly"} goal`,
+                    })
+                    .children(
+                      ProgressTrack(h, progress).children(
+                        ProgressIndicator(h, progress),
+                      ),
+                    ),
               }),
             h.span.children(
               `${duration(minutes)}${target > 0 ? ` / ${duration(target)}` : ""}`,

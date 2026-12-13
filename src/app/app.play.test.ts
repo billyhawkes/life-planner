@@ -241,15 +241,9 @@ it.layer(TestApp("/stats"), { buildPerTest: true })("Stats", (it) => {
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "Workouts this week" }))
-          .toExist();
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "Distance this week" }))
-          .toExist();
-        yield* play
-          .expect(HtmlLocator.role("heading", { name: "Current running pace" }))
-          .toExist();
+        yield* play.expect(Locator.text("Workouts this week")).toExist();
+        yield* play.expect(Locator.text("Distance this week")).toExist();
+        yield* play.expect(Locator.text("Current running pace")).toExist();
         yield* play
           .expect(HtmlLocator.role("tab", { name: "Running" }))
           .toHaveAttribute("aria-selected", "true");
@@ -271,10 +265,10 @@ it.layer(TestApp("/stats"), { buildPerTest: true })("Stats", (it) => {
             HtmlLocator.role("group", { name: "Distance across 2 sessions" }),
           )
           .toExist();
-        yield* play.change(
+        yield* play.click(
           HtmlLocator.role("combobox", { name: "Chart time range" }),
-          "90",
         );
+        yield* play.click(HtmlLocator.role("option", { name: "90 days" }));
         expect(router.location().url).toContain("range=90");
         yield* play
           .expect(HtmlLocator.role("tab", { name: "Distance" }))
@@ -371,7 +365,7 @@ it.layer(
       const play = yield* playApp;
       const traffic = yield* MutationTraffic;
       const submit = play.fire(
-        Locator.attr("class", "planner-editor"),
+        HtmlLocator.role("form", { name: "Add task form" }),
         "submit",
         {
           fields: { title: "Draft agenda", notes: "", date: "" },
@@ -468,15 +462,19 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.click(button("Create"));
       yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
       yield* play.expect(dialog("Add task")).toExist();
-      // These inputs are uncontrolled; simulate the host's native submit payload.
-      yield* play.fire(Locator.attr("class", "planner-editor"), "submit", {
-        fields: { title: "Draft agenda", notes: "", date: "" },
-        entries: [
-          ["title", "Draft agenda"],
-          ["notes", ""],
-          ["date", ""],
-        ],
-      });
+      // HtmlPlay supplies the native submit payload explicitly.
+      yield* play.fire(
+        HtmlLocator.role("form", { name: "Add task form" }),
+        "submit",
+        {
+          fields: { title: "Draft agenda", notes: "", date: "" },
+          entries: [
+            ["title", "Draft agenda"],
+            ["notes", ""],
+            ["date", ""],
+          ],
+        },
+      );
       yield* play.expect(dialog("Add task")).toBeAbsent();
       yield* play.expect(button("Draft agenda")).toExist();
       expect((yield* Ref.get(actions)).at(-1)).toMatchObject({
@@ -493,7 +491,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         taskList,
         button("Delete task: Draft agenda"),
       );
-      yield* play.expect(checkbox).toHaveAttribute("type", "checkbox");
+      yield* play.expect(checkbox).toHaveAttribute("aria-checked", "false");
       yield* play.expect(remove).toExist();
       yield* play.click(edit);
       yield* play.expect(dialog("Edit task")).toExist();
@@ -501,13 +499,15 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.click(checkbox);
       yield* play
         .expect(HtmlLocator.role("checkbox", { name: "Complete Draft agenda" }))
-        .toBeChecked();
+        .toHaveAttribute("aria-checked", "true");
       yield* play.expect(dialog("Edit task")).toBeAbsent();
       expect((yield* Ref.get(actions)).at(-1)).toEqual(
         Action.CompleteTask({ id: "task", completed: true }),
       );
       yield* play.click(button("Delete task: Draft agenda"));
-      yield* play.expect(dialog("Delete this item?")).toExist();
+      yield* play
+        .expect(HtmlLocator.role("alertdialog", { name: "Delete this item?" }))
+        .toExist();
       yield* play.click(button("Delete permanently"));
       yield* play.expect(button("Draft agenda")).toBeAbsent();
     }),
@@ -560,7 +560,7 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
   "Calendar",
   (it) => {
     it.effect(
-      "shows interactive day plans and creates items for the chosen date",
+      "shows interactive day plans and creates items from the header",
       () =>
         Effect.gen(function* () {
           const play = yield* playApp;
@@ -577,19 +577,19 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
           yield* play.click(Locator.inside(day, button("Plan the week")));
           yield* play.expect(dialog("Edit task")).toExist();
           yield* play.click(button("Cancel"));
-          yield* play.click(button(`Create on ${tuesday}`));
+          yield* play.click(button("Create"));
           yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
           yield* play.expect(dialog("Add task")).toExist();
           yield* play
             .expect(HtmlLocator.label("Scheduled date"))
-            .toHaveValue(tuesday);
+            .toHaveValue("2026-08-01");
           yield* play.click(button("Cancel"));
-          yield* play.click(button(`Create on ${tuesday}`));
+          yield* play.click(button("Create"));
           yield* play.click(HtmlLocator.role("menuitem", { name: "Time" }));
           yield* play.expect(dialog("Add time block")).toExist();
           yield* play
             .expect(HtmlLocator.label("Start"))
-            .toHaveValue(`${tuesday}T09:00`);
+            .toHaveValue("2026-08-01T09:00");
         }),
     );
   },
@@ -632,7 +632,7 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
           yield* play.expect(day).toHaveAttribute("class", "today-plan");
           const cards = Locator.inside(
             day,
-            Locator.attr("class", "card today-records"),
+            Locator.attr("data-slot", "today-records"),
           );
           for (const name of ["Tasks", "Habits"]) {
             yield* play
@@ -767,12 +767,12 @@ it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
             .expect(
               HtmlLocator.role("progressbar", { name: "Focus daily goal" }),
             )
-            .toHaveAttribute("value", "0");
+            .toHaveAttribute("aria-valuenow", "0");
           yield* play
             .expect(
               HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
             )
-            .toHaveAttribute("value", "60");
+            .toHaveAttribute("aria-valuenow", "60");
         }),
     );
   },
@@ -784,16 +784,11 @@ it.layer(TestApp("/menu"), { buildPerTest: true })(
     it.effect("shows the import error returned for a dropped archive", () =>
       Effect.gen(function* () {
         const play = yield* playApp;
-        yield* play.drop(
-          Locator.text(
-            "Drop an Apple Health export ZIP here or choose a file.",
-          ),
-          {
-            files: [
-              new File(["invalid"], "export.zip", { type: "application/zip" }),
-            ],
-          },
-        );
+        yield* play.drop(HtmlLocator.label("Choose ZIP"), {
+          files: [
+            new File(["invalid"], "export.zip", { type: "application/zip" }),
+          ],
+        });
         yield* play
           .expect(HtmlLocator.role("alert"))
           .toHaveText("Choose a valid Apple Health ZIP archive.");

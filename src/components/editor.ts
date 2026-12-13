@@ -1,4 +1,7 @@
-import { Dialog, Field, Form } from "effect/ui/kit";
+import { Dialog, Field, Form, NumberField, Select } from "effect/ui/kit";
+import { ColorInput } from "@krak-stack/registry/color-input/html";
+import { DateInput } from "@krak-stack/registry/date-input/html";
+import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import { Button } from "@/components/effectcn/button";
 import {
   DialogBackdrop,
@@ -7,7 +10,28 @@ import {
   DialogViewport,
 } from "@/components/effectcn/dialog";
 import { FieldLabel, FieldRoot } from "@/components/effectcn/field";
-import { inputVariants } from "@/components/effectcn/input";
+import { FormRoot } from "@/components/effectcn/form";
+import { Input, inputVariants } from "@/components/effectcn/input";
+import {
+  NumberFieldDecrement,
+  NumberFieldGroup,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldLabel,
+  NumberFieldRoot,
+} from "@/components/effectcn/number-field";
+import { Textarea } from "@/components/effectcn/textarea";
+import {
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectLabel,
+  SelectPopup,
+  SelectPositioner,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/effectcn/select";
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { goalStatuses } from "@/services/goals/schema";
@@ -153,6 +177,10 @@ export const editorForm = <Msg>(
     labels: PlannerSnapshot["labels"];
     busy: boolean;
     error: string;
+    openMenu: string | null;
+    menuOpened: (key: string) => Msg;
+    menuClosed: (key: string) => Msg;
+    changeField: (name: string, value: string) => Msg;
     submit: (fields: Record<string, string>) => Msg;
     close: Msg;
   },
@@ -160,9 +188,11 @@ export const editorForm = <Msg>(
   Form(h, {
     onEmit: { Submitted: ({ fields }) => props.submit(fields) },
     view: (form) =>
-      form
-        .root(h.form)
-        .class("planner-editor")
+      FormRoot(h, form, { class: "planner-editor max-w-none" })
+        .attr(
+          "aria-label",
+          `${props.editor.id ? "Edit" : "Add"} ${names[props.editor.kind]} form`,
+        )
         .children(
           h.fieldset
             .class("grid min-w-0 gap-3 disabled:opacity-60")
@@ -170,64 +200,157 @@ export const editorForm = <Msg>(
             .children(
               formFields(props.editor.kind, props.labels).map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
+                if (spec.choices) {
+                  const items = spec.choices.map(([value, label]) => ({
+                    value,
+                    label,
+                  }));
+                  const menuKey = `editor-${spec.name}`;
+                  return Select(h, {
+                    key: spec.name,
+                    props: {
+                      name: spec.name,
+                      items,
+                      value:
+                        items.find((item) => item.value === value)?.value ??
+                        items[0]?.value ??
+                        null,
+                      open: props.openMenu === menuKey,
+                      disabled: props.busy || items.length === 0,
+                      placeholder: "No options",
+                      alignItemWithTrigger: false,
+                    },
+                    onEmit: {
+                      RequestedOpen: () => props.menuOpened(menuKey),
+                      RequestedClose: () => props.menuClosed(menuKey),
+                      Picked: ({ value }) =>
+                        typeof value === "string"
+                          ? props.changeField(spec.name, value)
+                          : undefined,
+                      Settled: () => undefined,
+                    },
+                    view: (select) =>
+                      h.div.children(
+                        SelectLabel(h, select).children(spec.title),
+                        SelectTrigger(h, select, {
+                          class: "w-full min-w-0",
+                        }).children(
+                          SelectValue(h, select),
+                          SelectIcon(h, select),
+                        ),
+                        SelectPositioner(h, select)?.children(
+                          SelectPopup(h, select).children(
+                            items.map(({ value, label }) =>
+                              SelectItem(h, select, { value }).children(
+                                SelectItemText(h, select).children(label),
+                                SelectItemIndicator(h, select, { value }),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  });
+                }
+                if (spec.type === "date") {
+                  return DateInput(h, {
+                    key: spec.name,
+                    props: {
+                      label: spec.title,
+                      name: spec.name,
+                      value,
+                      disabled: props.busy,
+                    },
+                    onEmit: {
+                      ValueChanged: ({ value }) =>
+                        props.changeField(spec.name, value),
+                    },
+                  });
+                }
+                const id = `planner-editor-${spec.name}`;
+                if (spec.type === "number") {
+                  const number = Number(value);
+                  return NumberField(h, {
+                    key: spec.name,
+                    props: {
+                      name: spec.name,
+                      value: value && Number.isFinite(number) ? number : null,
+                      disabled: props.busy,
+                      step: "any",
+                      format: { maximumFractionDigits: 20, useGrouping: false },
+                    },
+                    onEmit: {
+                      Updated: ({ value }) =>
+                        props.changeField(
+                          spec.name,
+                          value === null ? "" : String(value),
+                        ),
+                      Committed: () => undefined,
+                    },
+                    view: (numberField) =>
+                      NumberFieldRoot(h, numberField).children(
+                        NumberFieldLabel(h, numberField)
+                          .attr("for", id)
+                          .children(spec.title),
+                        NumberFieldGroup(h, numberField, {
+                          class: "w-full",
+                        }).children(
+                          NumberFieldDecrement(h, numberField),
+                          NumberFieldInput(h, numberField, {
+                            class: "flex-1 text-start",
+                          }).attr("id", id),
+                          NumberFieldIncrement(h, numberField),
+                        ),
+                      ),
+                  });
+                }
                 return Field(h, {
                   key: spec.name,
+                  props: { id },
                   view: (field) =>
                     FieldRoot(h, field).children(
                       FieldLabel(h, field).children(spec.title),
-                      field.control(
-                        spec.choices
-                          ? h.select
-                              .class(inputVariants())
-                              .attr("name", spec.name)
-                              .children(
-                                spec.choices.map(([key, label]) =>
-                                  h.option
-                                    .key(key)
-                                    .attr("value", key)
-                                    .attr(
-                                      "selected",
-                                      key === value ? "" : undefined,
-                                    )
-                                    .children(label),
-                                ),
-                              )
-                          : spec.type === "textarea"
-                            ? h.textarea
-                                .class(
-                                  inputVariants({
-                                    class: "h-auto min-h-20 py-2",
+                      spec.type === "color"
+                        ? ColorInput(h, {
+                            props: {
+                              id,
+                              name: spec.name,
+                              defaultValue: value,
+                              disabled: props.busy,
+                              "aria-label": spec.title,
+                            },
+                          })
+                        : field.control(
+                            spec.type === "textarea"
+                              ? Textarea(h, { class: "min-h-20" })
+                                  .attr("name", spec.name)
+                                  .attr("maxlength", String(spec.limit ?? 2000))
+                                  .prop("defaultValue", value)
+                              : spec.type === "datetime-local"
+                                ? h.input.class(inputVariants()).attrs({
+                                    name: spec.name,
+                                    type: "datetime-local",
+                                    value,
+                                  })
+                                : Input(h, {
+                                    props: { value, disabled: props.busy },
+                                    onUpdate: ({ value }) =>
+                                      props.changeField(spec.name, value),
+                                  }).attrs({
+                                    name: spec.name,
+                                    maxlength:
+                                      spec.limit === undefined
+                                        ? undefined
+                                        : String(spec.limit),
                                   }),
-                                )
-                                .attr("name", spec.name)
-                                .attr("maxlength", String(spec.limit ?? 2000))
-                                .prop("defaultValue", value)
-                            : h.input
-                                .class(inputVariants())
-                                .attr("name", spec.name)
-                                .attr("value", value)
-                                .attr("type", spec.type ?? "text")
-                                .attr(
-                                  "step",
-                                  spec.type === "number" ? "any" : undefined,
-                                )
-                                .attr(
-                                  "maxlength",
-                                  spec.limit === undefined
-                                    ? undefined
-                                    : String(spec.limit),
-                                ),
-                      ),
+                          ),
                     ),
                 });
               }),
             ),
           props.error &&
-            h.p
+            Alert(h, { variant: "destructive" })
               .attr("role", "alert")
-              .class("alert")
-              .attr("data-variant", "destructive")
-              .children(props.error),
+              .children(AlertTitle(h).children(props.error)),
           h.footer.children(
             Button(h, {
               variant: "outline",
