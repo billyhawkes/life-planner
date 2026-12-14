@@ -4,7 +4,7 @@ import { Story } from "effect/ui/testing";
 import { App } from "./app";
 
 const app = Story.make(App, {
-  route: { _tag: "today", params: {}, search: {} },
+  route: { _tag: "day", params: {}, search: {} },
   now: Date.parse("2026-08-17T12:00:00Z"),
   timeZone: "America/New_York",
 }).pipe(Effect.map((story) => story.keepPending("planner")));

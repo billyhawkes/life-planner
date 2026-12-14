@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 import { adjacentDay } from "@/services/timeline/helpers";
-import { dayPlan, type Options } from "@/components/records";
+import { dayPlan, taskDropDay, type Options } from "@/components/records";
 
 export const CalendarView = <Msg>(
   h: Html.H<Msg>,
@@ -17,7 +17,7 @@ export const CalendarView = <Msg>(
       .children(
         h.div
           .class(
-            "grid grid-cols-[repeat(7,minmax(120px,1fr))] grid-rows-[auto_repeat(6,minmax(140px,1fr))] gap-px overflow-hidden rounded-md border bg-border [@media(max-width:768px)]:grid-cols-1 [@media(max-width:768px)]:grid-rows-none",
+            "grid grid-cols-[repeat(7,minmax(120px,1fr))] grid-rows-[auto_repeat(6,minmax(140px,1fr))] gap-px overflow-hidden rounded-t-md border bg-border [@media(max-width:768px)]:grid-cols-1 [@media(max-width:768px)]:grid-rows-none [@media(max-width:768px)]:rounded-none",
           )
           .children(
             ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) =>
@@ -32,18 +32,15 @@ export const CalendarView = <Msg>(
               const key = adjacentDay(firstDay, index);
               const date = new Date(`${key}T12:00`);
               const plan = days.get(key);
-              return h.section
+              return taskDropDay(h, key, options)
                 .key(key)
                 .class(
-                  "min-w-0 bg-card p-2 data-[outside]:bg-background [@media(max-width:768px)]:p-3 [@media(max-width:768px)]:data-[outside]:hidden",
+                  "flex min-w-0 flex-col bg-card data-[outside]:bg-background [@media(max-width:768px)]:data-[outside]:hidden",
                 )
-                .attrs({
-                  "data-day": key,
-                  "data-outside": key.startsWith(month) ? undefined : "",
-                })
+                .attr("data-outside", key.startsWith(month) ? undefined : "")
                 .children(
                   h.header
-                    .class("flex items-center justify-between gap-1")
+                    .class("p-2 [@media(max-width:768px)]:p-3")
                     .children(
                       h.time
                         .class(

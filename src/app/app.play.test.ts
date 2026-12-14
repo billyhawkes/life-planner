@@ -3,9 +3,11 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, Layer, Ref, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AppApi } from "@/api";
+import { taskDragType } from "@/components/records";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { App } from "./app";
@@ -16,8 +18,11 @@ import { LoadPlanner } from "./queries";
 import { Action, DeleteTarget, PlannerMutationError } from "./editor-state";
 
 const monday = "2026-08-17";
+const mondayNoon = Date.parse(`${monday}T12:00:00Z`);
 const tuesday = adjacentDay(monday, 1);
 const wednesday = adjacentDay(monday, 2);
+const scheduledTaskDrag = { data: { [taskDragType]: "scheduled-task" } };
+const taskZone = (date: string) => Locator.attr("data-day", date);
 const dateTime = (day: string, time: string) =>
   new Date(`${day}T${time}-04:00`).toISOString();
 
@@ -149,20 +154,38 @@ const TestServices = Layer.merge(
                 message: "Choose a valid Apple Health ZIP archive.",
               });
             if (action._tag === "Save" && action.editor.kind === "task") {
-              const { fields } = action.editor;
-              yield* Ref.update(state, (data) => ({
-                ...data,
-                tasks: [
-                  ...data.tasks,
-                  {
-                    id: "task",
-                    title: fields.title ?? "",
-                    notes: fields.notes ?? "",
-                    date: null,
-                    completed: false,
-                  },
-                ],
-              }));
+              const { fields, id } = action.editor;
+              const date = fields.date || null;
+              yield* Ref.update(state, (data) => {
+                const previous = data.tasks
+                  .concat(data.days.flatMap((day) => day.tasks))
+                  .find((task) => task.id === id);
+                const task = {
+                  id: id ?? "task",
+                  title: fields.title ?? "",
+                  notes: fields.notes ?? "",
+                  date,
+                  completed: previous?.completed ?? false,
+                };
+                const days =
+                  date && !data.days.some((day) => day.date === date)
+                    ? [...data.days, { date, tasks: [], habits: [], workouts: [] }]
+                    : data.days;
+                return {
+                  ...data,
+                  tasks: [
+                    ...data.tasks.filter((task) => task.id !== id),
+                    ...(date ? [] : [task]),
+                  ],
+                  days: days.map((day) => ({
+                    ...day,
+                    tasks: [
+                      ...day.tasks.filter((task) => task.id !== id),
+                      ...(day.date === date ? [task] : []),
+                    ],
+                  })),
+                };
+              });
             }
             if (action._tag === "CompleteTask")
               yield* Ref.update(state, (data) => ({
@@ -237,7 +260,7 @@ const playApp = HtmlPlay.make(
   Router.props(PlannerRoute).pipe(
     Effect.map((props) => ({
       ...props,
-      now: Date.parse("2026-08-17T12:00:00Z"),
+      now: mondayNoon,
       timeZone: "America/New_York",
     })),
   ),
@@ -501,7 +524,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         button("Delete task: Draft agenda"),
       );
       yield* play.expect(checkbox).toHaveAttribute("aria-checked", "false");
-      yield* play.expect(remove).toExist();
+      yield* play.expect(remove).toBeAbsent();
       yield* play.click(edit);
       yield* play.expect(dialog("Edit task")).toExist();
       yield* play.click(button("Cancel"));
@@ -513,7 +536,9 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       expect((yield* Ref.get(actions)).at(-1)).toEqual(
         Action.CompleteTask({ id: "task", completed: true }),
       );
-      yield* play.click(button("Delete task: Draft agenda"));
+      yield* play.click(edit);
+      const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
+      yield* play.click(editorDelete);
       const confirmation = HtmlLocator.role("alertdialog", {
         name: "Delete this item?",
       });
@@ -524,8 +549,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         (yield* Ref.get(actions)).some(({ _tag }) => _tag === "Delete"),
       ).toBe(false);
 
-      yield* play.click(edit);
-      yield* play.click(Locator.inside(dialog("Edit task"), button("Delete")));
+      yield* play.click(editorDelete);
       const confirm = Locator.inside(
         confirmation,
         button("Delete permanently"),
@@ -583,9 +607,44 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
   );
 });
 
+const playDay = TestClock.setTime(mondayNoon).pipe(Effect.andThen(playApp));
+
 it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
   "Calendar",
   (it) => {
+    it.effect("keeps the year and labels the current and adjacent months", () =>
+      Effect.gen(function* () {
+        const play = yield* playDay;
+        const router = yield* Router.Router;
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "August 2026" }))
+          .toExist();
+        yield* play.expect(Locator.text("This Month")).toExist();
+        yield* router.navigate("/calendar?month=2026-07");
+        yield* play.expect(Locator.text("Last Month")).toExist();
+        yield* router.navigate("/calendar?month=2026-09");
+        yield* play.expect(Locator.text("Next Month")).toExist();
+      }),
+    );
+
+    it.effect("reschedules a task by dropping it on an empty calendar day", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        const target = taskZone("2026-08-25");
+        yield* play.expect(target).toExist();
+        yield* play.drop(
+          Locator.inside(target, Locator.attr("datetime", "2026-08-25")),
+          scheduledTaskDrag,
+        );
+        yield* play
+          .expect(Locator.inside(target, button("Plan the week")))
+          .toExist();
+        yield* play
+          .expect(Locator.inside(taskZone(monday), button("Plan the week")))
+          .toBeAbsent();
+      }),
+    );
+
     it.effect(
       "shows interactive day plans and creates items from the header",
       () =>
@@ -624,12 +683,43 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
   },
 );
 
-it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
-  "Today tasks and habits",
+it.layer(TestApp("/day"), { buildPerTest: true })(
+  "Day view",
   (it) => {
+    it.effect("opens on today and lets you browse the adjacent days", () =>
+      Effect.gen(function* () {
+        const play = yield* playDay;
+        const router = yield* Router.Router;
+        const sunday = adjacentDay(monday, -1);
+        const previous = HtmlLocator.role("link", { name: "Previous day" });
+        const next = HtmlLocator.role("link", { name: "Next day" });
+        yield* play
+          .expect(Locator.attr("aria-current", "page"))
+          .toHaveText("Day");
+        yield* play.expect(grid(monday)).toExist();
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: "Monday, Aug 17" }))
+          .toExist();
+        yield* play.expect(Locator.text("Today")).toExist();
+        yield* play.expect(previous).toHaveAttribute("href", `/day?day=${sunday}`);
+        yield* play.expect(next).toHaveAttribute("href", `/day?day=${tuesday}`);
+        yield* router.navigate(`/day?day=${sunday}`);
+        yield* play.expect(grid(sunday)).toExist();
+        yield* play.expect(Locator.text("Yesterday")).toExist();
+        yield* play.expect(next).toHaveAttribute("href", `/day?day=${monday}`);
+        yield* router.navigate(`/day?day=${tuesday}`);
+        yield* play.expect(grid(tuesday)).toExist();
+        yield* play.expect(Locator.text("Tomorrow")).toExist();
+        yield* play.expect(grid(monday)).toBeAbsent();
+        yield* play.expect(previous).toHaveAttribute("href", `/day?day=${monday}`);
+        yield* play.click(button("Add task"));
+        yield* play.expect(HtmlLocator.label("Scheduled date")).toHaveValue(tuesday);
+      }),
+    );
+
     it.effect("prefills habit and workout dates from the viewed day", () =>
       Effect.gen(function* () {
-        const play = yield* playApp;
+        const play = yield* playDay;
         for (const [name, field, value] of [
           ["Add habit", "Start date", monday],
           ["Add workout", "Start", `${monday}T08:00`],
@@ -645,7 +735,7 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
 
     it.effect("opens the searchable habit icon picker with a default icon", () =>
       Effect.gen(function* () {
-        const play = yield* playApp;
+        const play = yield* playDay;
         yield* play.click(button("Add habit"));
         const editor = dialog("Add habit");
         yield* play
@@ -667,7 +757,7 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
       "keeps habit editing in the context menu and completion in the row",
       () =>
         Effect.gen(function* () {
-          const play = yield* playApp;
+          const play = yield* playDay;
           const day = Locator.attr("data-day", monday);
           const row = Locator.inside(day, Locator.attr("data-habit", "Read"));
           const checkbox = Locator.inside(
@@ -689,7 +779,7 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
       "shows separate Tasks and Habits cards without an enclosing day card",
       () =>
         Effect.gen(function* () {
-          const play = yield* playApp;
+          const play = yield* playDay;
           const day = Locator.attr("data-day", monday);
           yield* play.expect(day).toHaveAttribute("data-slot", "today-plan");
           const cards = Locator.inside(
@@ -720,12 +810,12 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
             .toHaveText(/Plan the week.*Review priorities/);
           yield* play
             .expect(Locator.inside(taskRow, Locator.attr("datetime", monday)))
-            .toExist();
+            .toBeAbsent();
           yield* play
             .expect(
-              Locator.inside(taskRow, button("Delete task: Plan the week")),
-            )
-            .toExist();
+               Locator.inside(taskRow, button("Delete task: Plan the week")),
+             )
+            .toBeAbsent();
         }),
     );
   },
@@ -734,6 +824,65 @@ it.layer(TestApp(`/today?day=${monday}`), { buildPerTest: true })(
 it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
   "Week timeline",
   (it) => {
+    it.effect("labels the current and adjacent weeks without a year", () =>
+      Effect.gen(function* () {
+        const play = yield* playDay;
+        const router = yield* Router.Router;
+        yield* play
+          .expect(HtmlLocator.role("heading", { name: /^Aug 17\s*–\s*23$/ }))
+          .toExist();
+        yield* play.expect(Locator.text("This Week")).toExist();
+        yield* router.navigate(`/week?week=${adjacentDay(monday, -7)}`);
+        yield* play.expect(Locator.text("Last Week")).toExist();
+        yield* router.navigate(`/week?week=${adjacentDay(monday, 7)}`);
+        yield* play.expect(Locator.text("Next Week")).toExist();
+      }),
+    );
+
+    it.effect("moves tasks across days and ignores drops on their own day", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        const { actions } = yield* Fixture;
+        yield* play
+          .expect(
+            Locator.inside(taskZone(monday), Locator.attr("draggable", "true")),
+          )
+          .toExist();
+        yield* play.drop(taskZone(monday), scheduledTaskDrag);
+        yield* play.expectIgnored();
+        expect(yield* Ref.get(actions)).toEqual([]);
+        yield* play.drop(grid(tuesday), scheduledTaskDrag);
+        yield* play
+          .expect(Locator.inside(taskZone(tuesday), button("Plan the week")))
+          .toExist();
+        yield* play
+          .expect(Locator.inside(taskZone(monday), button("Plan the week")))
+          .toBeAbsent();
+        expect((yield* Ref.get(actions)).at(-1)).toEqual(
+          Action.Save({
+            editor: {
+              kind: "task",
+              id: "scheduled-task",
+              fields: {
+                title: "Plan the week",
+                notes: "Review priorities",
+                date: tuesday,
+              },
+            },
+          }),
+        );
+      }),
+    );
+
+    it.effect("shows tasks below habits in each day", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        yield* play
+          .expect(Locator.attr("data-day", monday))
+          .toHaveText(/Read.*Plan the week/s);
+      }),
+    );
+
     it.effect(
       "renders all seven days and prefills the editor from a time slot",
       () =>

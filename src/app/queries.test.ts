@@ -33,7 +33,7 @@ describe("planner query filters", () => {
       Date.parse("2026-09-01T01:00:00Z"),
       "America/New_York",
     );
-    expect(queryFiltersFor(PlannerRoute.today(), date).day).toBe("2026-08-31");
+    expect(queryFiltersFor(PlannerRoute.day(), date).day).toBe("2026-08-31");
     expect(queryFiltersFor(PlannerRoute.calendar(), date).month).toBe(
       "2026-08",
     );

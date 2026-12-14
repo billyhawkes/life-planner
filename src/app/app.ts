@@ -36,15 +36,21 @@ import { RecordIcon } from "@/components/record-icon";
 import { CreateMenu } from "@/components/records";
 import { plannerDate } from "@/lib/planner-date";
 import { blockFormInstants } from "@/services/timeline/client";
-import { weekDays } from "@/services/timeline/helpers";
+import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { PlannerFilters, PlannerSnapshot } from "@/planner-snapshot";
-import { monthLinks, PlannerRoute, weekLinks } from "@/router";
+import {
+  adjacentMonth,
+  dayLinks,
+  monthLinks,
+  PlannerRoute,
+  weekLinks,
+} from "@/router";
 import { CalendarView } from "@/routes/calendar/view";
 import { DashboardView } from "@/routes/dashboard/view";
+import { DayView } from "@/routes/day/view";
 import { MenuView } from "@/routes/menu/view";
 import { StatsSearch } from "@/routes/stats/route";
 import { StatsView } from "@/routes/stats/view";
-import { TodayView } from "@/routes/today/view";
 import { WeekView } from "@/routes/week/view";
 import { MutatePlanner } from "./commands";
 import { LoadPlanner, RetryPlanner, queryFiltersFor } from "./queries";
@@ -74,6 +80,8 @@ const Message = UiSchema.TaggedEnum({
   ChangedTheme: { theme: PlannerTheme },
   RequestedOpenPlannerMenu: { key: Schema.String },
   RequestedClosePlannerMenu: { key: Schema.String },
+  EnteredTaskDropZone: { day: Schema.String },
+  LeftTaskDropZone: { day: Schema.String },
 });
 
 const TimerPrompt = UiSchema.TaggedEnum({
@@ -83,15 +91,15 @@ const TimerPrompt = UiSchema.TaggedEnum({
 
 const labels = {
   dashboard: "Dashboard",
-  today: "Today",
-  week: "This Week",
+  day: "Day",
+  week: "Week",
   calendar: "Calendar",
   stats: "Stats",
   menu: "Menu",
 };
 const links = [
   PlannerRoute.dashboard(),
-  PlannerRoute.today(),
+  PlannerRoute.day(),
   PlannerRoute.week(),
   PlannerRoute.calendar(),
   PlannerRoute.stats(),
@@ -99,7 +107,7 @@ const links = [
 ];
 const navIcons = {
   dashboard: LayoutGrid,
-  today: Sun,
+  day: Sun,
   week: CalendarRange,
   calendar: CalendarDays,
   stats: ChartColumn,
@@ -108,31 +116,38 @@ const navIcons = {
 
 const descriptions = {
   dashboard: "Manage your inbox, personal goals, and time targets.",
-  today: "See what’s planned and track how you spend your day.",
+  day: "See what’s planned and track how you spend your day.",
   week: "Plan workouts, tasks, and habits across the week.",
   calendar: "Browse your plans and activity by date.",
   stats: "See how your training is trending.",
   menu: "Import and manage your workout data.",
 };
-const dayTitle = (day: string, today: string) => {
-  const date = new Date(`${day}T12:00`).toLocaleDateString("en", {
+const dayTitle = (day: string) =>
+  new Date(`${day}T12:00`).toLocaleDateString("en", {
     weekday: "long",
     month: "short",
     day: "numeric",
-    year: "numeric",
   });
-  return day === today ? `Today: ${date}` : date;
+const relativePeriodLabel = (
+  date: string,
+  current: string,
+  step: number,
+  labels: { previous: string; current: string; next: string },
+  shift = adjacentDay,
+) => {
+  if (date === current) return labels.current;
+  if (date === shift(current, -step)) return labels.previous;
+  if (date === shift(current, step)) return labels.next;
 };
 const weekTitle = (day: string) => {
   const dates = weekDays(day);
-  return `Week: ${new Intl.DateTimeFormat("en", {
+  return new Intl.DateTimeFormat("en", {
     month: "short",
     day: "numeric",
-    year: "numeric",
   }).formatRange(
     new Date(`${dates[0]}T12:00`),
     new Date(`${dates[6]}T12:00`),
-  )}`;
+  );
 };
 const monthTitle = (month: string) =>
   new Date(`${month}-01T12:00`).toLocaleDateString("en", {
@@ -141,13 +156,17 @@ const monthTitle = (month: string) =>
   });
 const periodNavigation = <Msg>(
   h: Html.H<Msg>,
-  unit: "week" | "month",
+  unit: "day" | "week" | "month",
   links: { earlier: string; later: string },
 ) =>
   h.nav
     .attr(
       "aria-label",
-      unit === "week" ? "Week navigation" : "Month navigation",
+      {
+        day: "Day navigation",
+        week: "Week navigation",
+        month: "Month navigation",
+      }[unit],
     )
     .class("flex shrink-0 items-center gap-2")
     .children(
@@ -211,6 +230,7 @@ export const App = Html.component({
     now: Schema.Number,
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
+    taskDropDay: Schema.NullOr(Schema.String),
     theme: PlannerTheme,
   }).annotate({ identifier: "LifePlannerModel" }),
   message: Message,
@@ -237,6 +257,7 @@ export const App = Html.component({
     now: props.now,
     timeZone: props.timeZone,
     openMenu: null,
+    taskDropDay: null,
     theme: props.theme ?? "system",
   }),
   subscriptions: ({ model }) => [
@@ -268,6 +289,7 @@ export const App = Html.component({
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         openMenu: null,
+        taskDropDay: null,
       }),
     ChangedStatsFilter: ($, { search }) =>
       $.model.route._tag === "stats"
@@ -323,6 +345,7 @@ export const App = Html.component({
         : $.evolve({
             busy: true,
             openMenu: null,
+            taskDropDay: null,
             error: "",
             notice: "",
           }).run(
@@ -396,6 +419,12 @@ export const App = Html.component({
     RequestedOpenPlannerMenu: ($, { key }) => $.evolve({ openMenu: key }),
     RequestedClosePlannerMenu: ($, { key }) =>
       $.model.openMenu === key ? $.evolve({ openMenu: null }) : $.model,
+    EnteredTaskDropZone: ($, { day }) =>
+      $.model.busy ? $.model : $.evolve({ taskDropDay: day }),
+    LeftTaskDropZone: ($, { day }) =>
+      $.model.taskDropDay === day
+        ? $.evolve({ taskDropDay: null })
+        : $.model,
   },
   view: (h, model) => {
     const { editor } = model;
@@ -416,6 +445,9 @@ export const App = Html.component({
       openMenu: model.openMenu,
       menuOpened: (key: string) => Message.RequestedOpenPlannerMenu({ key }),
       menuClosed: (key: string) => Message.RequestedClosePlannerMenu({ key }),
+      taskDropDay: model.taskDropDay,
+      taskDropEntered: (day: string) => Message.EnteredTaskDropZone({ day }),
+      taskDropLeft: (day: string) => Message.LeftTaskDropZone({ day }),
     };
     const patch = (search: typeof StatsSearch.Type) =>
       Message.ChangedStatsFilter({ search });
@@ -437,19 +469,49 @@ export const App = Html.component({
     const period =
       model.route._tag === "week"
         ? {
-            title: weekTitle(weekDay),
+             title: weekTitle(weekDay),
+             badge: relativePeriodLabel(weekDay, weekDays(today)[0] ?? today, 7, {
+               previous: "Last Week",
+               current: "This Week",
+               next: "Next Week",
+             }),
             navigation: periodNavigation(h, "week", weekLinks(weekDay)),
           }
-        : model.route._tag === "calendar"
+        : model.route._tag === "day"
           ? {
-              title: monthTitle(filter.month),
+              title: dayTitle(day),
+              badge: relativePeriodLabel(day, today, 1, {
+                previous: "Yesterday",
+                current: "Today",
+                next: "Tomorrow",
+              }),
               navigation: periodNavigation(
                 h,
-                "month",
-                monthLinks(filter.month, model.route.search),
+                "day",
+                dayLinks(day, model.route.search),
               ),
             }
-          : undefined;
+          : model.route._tag === "calendar"
+            ? {
+                 title: monthTitle(filter.month),
+                 badge: relativePeriodLabel(
+                   filter.month,
+                   today.slice(0, 7),
+                   1,
+                   {
+                     previous: "Last Month",
+                     current: "This Month",
+                     next: "Next Month",
+                   },
+                   adjacentMonth,
+                 ),
+                navigation: periodNavigation(
+                  h,
+                  "month",
+                  monthLinks(filter.month, model.route.search),
+                ),
+              }
+            : undefined;
     const createDay =
       view === "week"
         ? weekSelectedDay
@@ -460,7 +522,7 @@ export const App = Html.component({
       PlannerRoute.match(model.route, {
         dashboard: () => DashboardView(h, day, model.now, opts),
         week: () => WeekView(h, weekDay, model.now, opts),
-        today: () => TodayView(h, day, model.now, opts),
+        day: () => DayView(h, day, model.now, opts),
         calendar: () => CalendarView(h, filter.month, today, opts),
         stats: (route) =>
           StatsView(h, data.overview, route.search, patch, {
@@ -581,9 +643,8 @@ export const App = Html.component({
         content: [
           SidebarPageHeader(h, {
             props: {
-              title:
-                period?.title ??
-                (view === "today" ? dayTitle(day, today) : labels[view]),
+               title: period?.title ?? labels[view],
+               badge: period?.badge ? { label: period.badge } : undefined,
               description: descriptions[view],
             },
             slots: {

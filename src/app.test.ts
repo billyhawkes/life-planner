@@ -77,7 +77,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
 
         for (const route of [
           "/",
-          "/today",
+          "/day",
           "/week",
           "/calendar",
           "/stats",

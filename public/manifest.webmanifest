@@ -31,12 +31,12 @@
   ],
   "shortcuts": [
     {
-      "name": "Today",
-      "short_name": "Today",
-      "url": "/today"
+      "name": "Day",
+      "short_name": "Day",
+      "url": "/day"
     },
     {
-      "name": "This week",
+      "name": "Week",
       "short_name": "Week",
       "url": "/week"
     },

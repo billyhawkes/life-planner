@@ -5,7 +5,7 @@ import {
   Menu,
   Progress,
 } from "effect/ui/kit";
-import { Trash2 } from "@krak-stack/registry/lucide-effect";
+import { GripVertical } from "@krak-stack/registry/lucide-effect";
 import { Button } from "@/components/effectcn/button";
 import {
   CheckboxIndicator,
@@ -59,7 +59,12 @@ export type Options<Msg> = {
   openMenu: string | null;
   menuOpened: (key: string) => Msg;
   menuClosed: (key: string) => Msg;
+  taskDropDay: string | null;
+  taskDropEntered: (day: string) => Msg;
+  taskDropLeft: (day: string) => Msg;
 };
+
+export const taskDragType = "application/x-life-planner-task";
 
 export const createEditor = (
   kind: Editor["kind"],
@@ -168,37 +173,17 @@ export const CreateMenu = <Msg>(
 const rowClass =
   "relative isolate flex min-w-0 items-center gap-1.5 rounded-md px-3 py-1 hover:bg-muted focus-within:bg-muted";
 const rowActionClass = "relative z-2 grid size-11 flex-none place-items-center";
-const rowDeleteClass = cn(rowActionClass, "pointer-fine:size-7");
 const compactActionClass = "pointer-fine:h-9 pointer-fine:w-8";
 const toggleClass = "cursor-pointer [&>[role=checkbox]]:size-5.5";
 const editClass =
-  "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-x-2 text-start after:absolute after:inset-0 after:z-1 after:rounded-md after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
+  "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-x-2 text-start after:absolute after:inset-0 after:z-1 after:content-['']";
+const roundedEditFocusClass =
+  "after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 const wrapEditClass = "flex-wrap gap-y-1";
 const titleClass = "font-medium wrap-anywhere";
 const notesClass = "mt-1 block truncate text-sm text-muted-foreground";
 const badgeClass =
   "inline-flex items-center rounded-sm bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground";
-
-const recordDelete = <Msg>(
-  h: Html.H<Msg>,
-  editor: Editor,
-  options: Options<Msg>,
-  className?: string,
-) => {
-  const target = deleteTargetFor(editor);
-  if (!target) return undefined;
-  return Button(h, {
-    variant: "ghost",
-    size: "icon-sm",
-    class: cn("text-muted-foreground hover:text-destructive", className),
-    props: { disabled: options.busy },
-    onPress: options.remove(target),
-  })
-    .attrs({
-      "aria-label": `Delete ${editor.kind}: ${editor.fields.title}`,
-    })
-    .children(Trash2(h, { size: 16, strokeWidth: 1.7 }));
-};
 
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
@@ -226,7 +211,7 @@ const tasks = <Msg>(
   compact = false,
 ) =>
   h.ul
-    .class("divide-y")
+    .class(!compact && "divide-y")
     .attr("data-slot", "task-list")
     .children(
       items.map((task) => {
@@ -241,7 +226,12 @@ const tasks = <Msg>(
         };
         return h.li
           .key(task.id)
-          .class(cn(rowClass, compact && "gap-0.5 px-1 py-0.5 text-[0.8rem]"))
+          .class(
+            cn(
+              rowClass,
+              compact && "gap-0.5 rounded-none px-1 py-1 text-[0.8rem]",
+            ),
+          )
           .children(
             h.label
               .class(
@@ -265,7 +255,15 @@ const tasks = <Msg>(
                 ),
               ),
             KitButton(h, { onPress: options.edit(editor) })
-              .class(editClass, !compact && wrapEditClass)
+              .class(
+                cn(
+                  editClass,
+                  !compact && wrapEditClass,
+                  compact
+                    ? "focus-visible:outline-hidden focus-visible:after:border-2 focus-visible:after:border-ring"
+                    : roundedEditFocusClass,
+                ),
+              )
               .attr("aria-label", task.title)
               .children(
                 h.span
@@ -284,27 +282,16 @@ const tasks = <Msg>(
                         .attr("title", task.notes)
                         .children(task.notes),
                   ),
-                !compact &&
-                  task.date &&
-                  h.time
-                    .class(
-                      "flex flex-none items-center gap-[0.3rem] text-xs whitespace-nowrap text-muted-foreground [&_svg]:size-3",
-                    )
-                    .attr("datetime", task.date)
-                    .children(
-                      RecordIcon(h, "calendar"),
-                      new Date(`${task.date}T12:00`).toLocaleDateString("en", {
-                        month: "short",
-                        day: "numeric",
-                      }),
-                    ),
               ),
-            recordDelete(
-              h,
-              editor,
-              options,
-              compact ? cn(rowActionClass, compactActionClass) : rowDeleteClass,
-            ),
+            compact &&
+              !options.busy &&
+              h.span
+                .class(
+                  "relative z-2 grid h-9 w-6 shrink-0 cursor-grab place-items-center text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none",
+                )
+                .attrs({ "aria-hidden": "true", title: "Drag to another day" })
+                .draggable({ [taskDragType]: task.id }, { effectAllowed: "move" })
+                .children(GripVertical(h, { size: 14 })),
           );
       }),
     );
@@ -415,7 +402,7 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
                     ),
                   ),
                 KitButton(h, { onPress: options.edit(editor) })
-                  .class(editClass, wrapEditClass)
+                   .class(editClass, roundedEditFocusClass, wrapEditClass)
                   .attr("aria-label", goal.title)
                   .children(
                     h.span
@@ -438,7 +425,6 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
                       .attr("data-status", goal.status)
                       .children(goalStatuses[goal.status]),
                   ),
-                recordDelete(h, editor, options, rowDeleteClass),
               );
           }),
         ),
@@ -479,6 +465,45 @@ export const taskPanel = <Msg>(
       slot: inbox ? undefined : "today-records",
     },
   );
+};
+
+export const taskDropDay = <Msg>(
+  h: Html.H<Msg>,
+  date: string,
+  options: Options<Msg>,
+) => {
+  const taskZone = h.section
+    .class(
+      "data-[drop-active]:relative data-[drop-active]:isolate data-[drop-active]:after:pointer-events-none data-[drop-active]:after:absolute data-[drop-active]:after:inset-0 data-[drop-active]:after:z-10 data-[drop-active]:after:border-2 data-[drop-active]:after:border-ring",
+    )
+    .attrs({
+      "data-day": date,
+      "data-drop-active":
+        !options.busy && options.taskDropDay === date ? "" : undefined,
+    });
+  return options.busy
+    ? taskZone
+    : taskZone
+        .dropTarget({ accepts: [taskDragType], dropEffect: "move" })
+        .on("dragenter", options.taskDropEntered(date))
+        .on("dragleave", options.taskDropLeft(date))
+        .on("drop", ({ data }) => {
+          const id = data[taskDragType];
+          for (const day of options.data.days) {
+            const task = day.tasks.find((task) => task.id === id);
+            if (!task) continue;
+            if (day.date === date) return undefined;
+            return options.act(
+              Action.Save({
+                editor: {
+                  kind: "task",
+                  id: task.id,
+                  fields: { title: task.title, notes: task.notes, date },
+                },
+              }),
+            );
+          }
+        });
 };
 
 export const dayPlan = <Msg>(
@@ -524,13 +549,10 @@ export const dayPlan = <Msg>(
   return h.div
     .class(
       today && "grid grid-cols-1 gap-4",
-      calendar && "grid gap-2 not-empty:mt-2",
-      layout === "week" && "px-[0.45rem] py-[0.2rem]",
+      compact && "flex min-w-0 flex-col [&>:not([data-slot=task-list])]:p-2.5",
     )
     .children(
-      today
-        ? taskPanel(h, item.tasks, options, item.date)
-        : item.tasks.length > 0 && tasks(h, item.tasks, options, compact),
+      today && taskPanel(h, item.tasks, options, item.date),
       dayPanel(
         "habit",
         item.habits.length > 0,
@@ -633,6 +655,7 @@ export const dayPlan = <Msg>(
           }),
         ),
       ),
+      compact && item.tasks.length > 0 && tasks(h, item.tasks, options, compact),
       dayPanel(
         "workout",
         item.workouts.length > 0,
@@ -692,21 +715,16 @@ export const dayPlan = <Msg>(
                             `${formatNumber(workout.durationMinutes)} min${workout.distanceKilometres === undefined ? "" : ` · ${formatNumber(workout.distanceKilometres)} km`}`,
                           ),
                       ),
-                    h.div
-                      .class("flex flex-col [@media(max-width:768px)]:flex-row")
-                      .children(
-                        Button(h, {
-                          variant: "ghost",
-                          size: "icon-sm",
-                          class: "[&_svg]:size-3.5",
-                          onPress: options.edit(editor),
-                        })
-                          .attrs({
-                            "aria-label": `Edit workout: ${workout.activityType}`,
-                          })
-                          .children(RecordIcon(h, "edit")),
-                        recordDelete(h, editor, options, "[&_svg]:size-3.5"),
-                      ),
+                     Button(h, {
+                       variant: "ghost",
+                       size: "icon-sm",
+                       class: "shrink-0 [&_svg]:size-3.5",
+                       onPress: options.edit(editor),
+                     })
+                       .attrs({
+                         "aria-label": `Edit workout: ${workout.activityType}`,
+                       })
+                       .children(RecordIcon(h, "edit")),
                   );
               return h.li
                 .key(workout.id)

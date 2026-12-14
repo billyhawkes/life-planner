@@ -3,14 +3,14 @@ import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { dateKey } from "@/services/workouts/helpers";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
+import { DayRoute } from "./routes/day/route";
 import { MenuRoute } from "./routes/menu/route";
 import { StatsRoute } from "./routes/stats/route";
-import { TodayRoute } from "./routes/today/route";
 import { WeekRoute } from "./routes/week/route";
 
 export const PlannerRoute = Route.union({
   dashboard: DashboardRoute,
-  today: TodayRoute,
+  day: DayRoute,
   week: WeekRoute,
   calendar: CalendarRoute,
   stats: StatsRoute,
@@ -21,6 +21,17 @@ export type PlannerRoute = typeof PlannerRoute.Type;
 export const plannerPaths = Object.values(PlannerRoute.routes).map(
   ({ path }) => path,
 );
+
+export const dayLinks = (
+  day: string,
+  search: typeof PlannerRoute.cases.day.Type.search,
+) => {
+  const link = (offset: -1 | 1) =>
+    PlannerRoute.day.href({
+      search: { ...search, day: adjacentDay(day, offset) },
+    });
+  return { earlier: link(-1), later: link(1) };
+};
 
 export const weekLinks = (day: string) => {
   const monday = weekDays(day)[0] ?? day;
@@ -34,16 +45,19 @@ export const weekLinks = (day: string) => {
   };
 };
 
+export const adjacentMonth = (month: string, offset: number) => {
+  const date = new Date(`${month}-01T12:00`);
+  date.setMonth(date.getMonth() + offset);
+  return dateKey(date).slice(0, 7);
+};
+
 export const monthLinks = (
   month: string,
   search: typeof PlannerRoute.cases.calendar.Type.search,
 ) => {
-  const link = (offset: -1 | 1) => {
-    const date = new Date(`${month}-01T12:00`);
-    date.setMonth(date.getMonth() + offset);
-    return PlannerRoute.calendar.href({
-      search: { ...search, month: dateKey(date).slice(0, 7) },
+  const link = (offset: -1 | 1) =>
+    PlannerRoute.calendar.href({
+      search: { ...search, month: adjacentMonth(month, offset) },
     });
-  };
   return { earlier: link(-1), later: link(1) };
 };

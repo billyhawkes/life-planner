@@ -2,7 +2,7 @@ import type { Html } from "effect/ui/html";
 import { todayPlan, type Options } from "@/components/records";
 import { dayTimeline } from "@/components/timeline";
 
-export const TodayView = <Msg>(
+export const DayView = <Msg>(
   h: Html.H<Msg>,
   day: string,
   now: number,

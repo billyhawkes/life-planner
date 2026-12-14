@@ -13,11 +13,11 @@ export const queryFiltersFor = (
     route.search,
     today,
   );
-  const view = route._tag;
+  const view = route._tag === "day" ? "today" : route._tag;
   const scheduled = view === "today" || view === "week" || view === "calendar";
   return {
     view,
-    day: view === "today" ? (route.search.day ?? today) : "",
+    day: route._tag === "day" ? (route.search.day ?? today) : "",
     week: view === "week" ? (week ?? "") : "",
     month: view === "calendar" ? month : "",
     search: scheduled || view === "dashboard" ? search : "",

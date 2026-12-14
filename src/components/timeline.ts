@@ -18,7 +18,7 @@ import {
 } from "@/services/timeline/adjustment";
 import { plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
 import { Action } from "@/app/editor-state";
-import { addRecord, createEditor, dayPlan, type Options } from "./records";
+import { addRecord, createEditor, dayPlan, taskDropDay, type Options } from "./records";
 import { timelineBlockSurface, TrackTimelinePointer } from "./timeline-pointer";
 
 const minute = 60_000;
@@ -382,7 +382,7 @@ export const weekTimeline = <Msg>(
     h.section
       .class(
         insetFocusClass,
-        "overflow-x-auto overscroll-x-contain rounded-lg border bg-card",
+        "overflow-x-auto overscroll-x-contain border bg-card",
       )
       .attr("tabindex", "0")
       .attr("aria-label", "Weekly timeline columns")
@@ -398,12 +398,11 @@ export const weekTimeline = <Msg>(
             dates.map((day) => {
               const plan = plans.get(day);
               const date = new Date(`${day}T12:00`);
-              return h.section
+              return taskDropDay(h, day, options)
                 .key(day)
                 .class(
                   "row-span-2 grid min-w-0 grid-rows-subgrid border-e last:border-e-0",
                 )
-                .attr("data-day", day)
                 .children(
                   h.div.class("flex flex-col border-b bg-card").children(
                     h.header
@@ -436,9 +435,9 @@ export const weekTimeline = <Msg>(
                               ),
                           ),
                       ),
-                    plan && dayPlan(h, plan, options, "week"),
-                    h.p
-                      .class(summaryClass, "mt-auto bg-muted px-2.5 py-1")
+                     plan && dayPlan(h, plan, options, "week"),
+                     h.p
+                       .class(summaryClass, "mt-auto bg-muted px-2.5 py-1")
                       .children(total(day, now, options)),
                   ),
                   dayGrid(h, day, now, options, dates),
