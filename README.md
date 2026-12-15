@@ -17,6 +17,48 @@ Open [localhost:3000](http://localhost:3000). One Vite process serves both the a
 
 To import workouts, open **Menu → Import Apple Health** and choose your Apple Health export ZIP.
 
+## Document intake
+
+Run `bun dev` as usual; it reads `.env`. For local Assets, use either a private
+development R2 bucket with bucket-scoped credentials or local RustFS.
+Never point your local app at the production bucket.
+
+**Assets** in the sidebar opens a private KrakStack library for
+original statements and exports. You can upload files in batches, search by
+filename, download originals, and delete files. Uploading does not add
+transactions to the planner or run the Apple Health importer. Use **Upload**
+in the Assets header for original files. The file library does not accept new ZIP uploads.
+
+Intake is off by default. To enable it:
+
+1. Set `SITE_URL` to the exact URL you use to open the planner. Use Cloudflare
+   Access with a private origin outside local development; the app does not
+   prompt for a separate Assets password.
+2. Set `S3_BUCKET` and the `AWS_*` settings in [`.env.example`](.env.example) for a **private**
+   bucket on a different origin from the planner. The storage endpoint must be
+   reachable by the app and your browser; allow `PUT` and the `Content-Type`
+   header in the bucket's CORS rules for the planner origin. Keep public access
+   disabled and expire abandoned objects under `scan-staging/`, not published files.
+   For R2, set `AWS_REGION=auto` and `AWS_ENDPOINT_URL` to the account's R2 S3
+   endpoint. Set the bucket's allowed origin to your `SITE_URL` (for example,
+   `http://localhost:3000`).
+3. Set `ASSETS_ENABLED=true` and restart the planner.
+4. Open **Assets**. Outside localhost, sign in through Access first.
+
+To use an existing local RustFS service, set
+`AWS_ENDPOINT_URL=http://127.0.0.1:9000`, `AWS_REGION=us-east-1`, and
+`S3_BUCKET=planner-local-assets` in `.env`. Use your local RustFS credentials.
+Create a private bucket for this app and allow your `SITE_URL` in its CORS
+settings. Then run `bun dev`; this repo doesn't start a storage service.
+
+The app creates the Assets and workflow tables in PostgreSQL when intake starts.
+Assets verifies each upload's size and checksum before publication. Uploads are
+not scanned for malware, so upload only files you trust. Local development
+defaults to a single workflow runner. On Kubernetes the two planner pods
+coordinate background work through Effect Cluster and shared PostgreSQL.
+Originals live in the bucket; document metadata and extracted text live in
+PostgreSQL. Protect both in your backups.
+
 ## Where to make changes
 
 | To change                       | Start here                                                                                                                                    |

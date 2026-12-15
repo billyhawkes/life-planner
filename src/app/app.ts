@@ -2,16 +2,7 @@ import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { AlertDialog } from "effect/ui/kit";
 import { Clock, Schema, Stream } from "effect";
-import { AppBrand } from "@krak-stack/registry/app-brand/html";
 import { Loading } from "@krak-stack/registry/loading/html";
-import {
-  CalendarDays,
-  CalendarRange,
-  ChartColumn,
-  LayoutGrid,
-  Menu,
-  Sun,
-} from "@krak-stack/registry/lucide-effect";
 import {
   SidebarLayout,
   SidebarPageHeader,
@@ -56,6 +47,7 @@ import { MutatePlanner } from "./commands";
 import { LoadPlanner, RetryPlanner, queryFiltersFor } from "./queries";
 import { Action, DeleteTarget, Editor, deleteTargetFor } from "./editor-state";
 import { ApplyTheme, PlannerTheme } from "./theme";
+import { labels, sidebarBrand, sidebarGroups } from "./sidebar";
 
 const Message = UiSchema.TaggedEnum({
   RequestedRetry: {},
@@ -88,31 +80,6 @@ const TimerPrompt = UiSchema.TaggedEnum({
   Discard: { id: Schema.String },
   Limit: { labelId: Schema.String, message: Schema.String },
 });
-
-const labels = {
-  dashboard: "Dashboard",
-  day: "Day",
-  week: "Week",
-  calendar: "Calendar",
-  stats: "Stats",
-  menu: "Menu",
-};
-const links = [
-  PlannerRoute.dashboard(),
-  PlannerRoute.day(),
-  PlannerRoute.week(),
-  PlannerRoute.calendar(),
-  PlannerRoute.stats(),
-  PlannerRoute.menu(),
-];
-const navIcons = {
-  dashboard: LayoutGrid,
-  day: Sun,
-  week: CalendarRange,
-  calendar: CalendarDays,
-  stats: ChartColumn,
-  menu: Menu,
-};
 
 const descriptions = {
   dashboard: "Manage your inbox, personal goals, and time targets.",
@@ -541,39 +508,10 @@ export const App = Html.component({
         currentPath: PlannerRoute.print(model.route),
         contentClassName:
           "mx-auto grid w-full max-w-[92rem] min-w-0 content-start gap-4 p-[clamp(1rem,3vw,2.25rem)]",
-        groups: [
-          {
-            label: "Planner views",
-            items: links.map((route) => ({
-              label: labels[route._tag],
-              href: PlannerRoute.print(route),
-              exact: true,
-              icon: (builder) =>
-                navIcons[route._tag](builder, {
-                  size: 16,
-                  strokeWidth: 1.7,
-                  className: "shrink-0",
-                }),
-            })),
-          },
-        ],
+        groups: sidebarGroups,
       },
       slots: {
-        sidebarHeader: h.a
-          .attrs({
-            href: PlannerRoute.dashboard.href(),
-            "aria-label": "Life Planner",
-          })
-          .children(
-            AppBrand(h, {
-              props: {
-                label: "Life Planner",
-                subtitle: "Workspace",
-                variant: "sidebar",
-                imageSrc: "/icon.svg",
-              },
-            }),
-          ),
+        sidebarHeader: sidebarBrand(h),
         headerActions: h.div
           .class("flex min-w-0 items-center gap-1 sm:gap-2")
           .onMount(ApplyTheme({ theme: model.theme }))

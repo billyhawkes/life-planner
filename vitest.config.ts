@@ -12,6 +12,6 @@ export default defineConfig({
       "src/routes/**/*.test.ts",
       "src/router.test.ts",
     ],
-    server: { deps: { inline: ["@krak-stack/registry"] } },
+    server: { deps: { inline: ["@krak-stack/registry", "@krak-stack/assets"] } },
   },
 });

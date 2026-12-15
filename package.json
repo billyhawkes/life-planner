@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "bun ./node_modules/vite/bin/vite.js dev",
     "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
-    "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --outdir=dist",
+    "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist",
     "start": "bun run build:css && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
@@ -19,20 +19,28 @@
     "test:ui": "vitest run"
   },
   "dependencies": {
+    "@distilled.cloud/aws": "https://pkg.distilled.cloud/@distilled.cloud/aws/6376881f698f3bb65ac12698f9dc37c8fd468407",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
+    "@krak-stack/assets": "0.1.10",
     "@krak-stack/registry": "0.11.24",
     "@zip.js/zip.js": "2.8.34",
     "cn": "^0.5.2",
     "effect": "4.2.1"
   },
+  "overrides": {
+    "@krak-stack/registry": "0.11.24"
+  },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/kubernetes": "2.0.0-beta.88",
     "@effect/platform-node": "4.2.1",
     "@effect/ui-devtools": "4.2.1",
     "@effect/vitest": "4.2.1",
     "@tailwindcss/cli": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "^1.4.2",
+    "alchemy": "2.0.0-beta.88",
     "oxlint": "^1.83.0",
     "tailwindcss": "4.3.5",
     "vite": "8.4.0",

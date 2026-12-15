@@ -1,4 +1,4 @@
-const CACHE_NAME = "life-planner-v31";
+const CACHE_NAME = "life-planner-v32";
 const OFFLINE_PAGE = "/";
 const APP_SHELL = [
   OFFLINE_PAGE,
@@ -46,6 +46,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
+  if (/^\/assets\/?$|^\/api\/assets(?:\/|$)/.test(url.pathname)) return;
 
   if (
     request.mode === "navigate" ||

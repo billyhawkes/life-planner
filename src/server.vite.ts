@@ -2,6 +2,7 @@ import { BunHttpServer } from "@effect/platform-bun";
 import { Layer } from "effect";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import { document } from "virtual:effect/ui/document";
+import { intakeRoutes } from "@/services/assets/api.builder";
 import {
   apiRoutes,
   pageRoutes,
@@ -21,7 +22,7 @@ const page = HttpServerResponse.html(
   }),
 );
 
-export default Layer.merge(apiRoutes, pageRoutes(page)).pipe(
+export default Layer.mergeAll(apiRoutes, pageRoutes(page), intakeRoutes(page)).pipe(
   HttpRouter.provideRequest(plannerServices),
   Layer.provide(
     Layer.merge(HttpServer.layerServices, BunHttpServer.layerHttpServices),

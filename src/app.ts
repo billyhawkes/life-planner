@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { readFile } from "node:fs/promises";
 import { buildBrowser } from "../scripts/build-browser";
+import { intakeRoutes } from "@/services/assets/api.builder";
 import {
   apiRoutes,
   pageRoutes,
@@ -60,6 +61,7 @@ const page = HttpServerResponse.html(
 export const applicationRoutes = Layer.mergeAll(
   apiRoutes,
   pageRoutes(page),
+  intakeRoutes(page),
   HttpRouter.add("GET", "/planner-ui.js", plannerUi),
   HttpRouter.add(
     "GET",

@@ -8,6 +8,7 @@
 @source "../app";
 @source "../routes";
 @source "../components";
+@source "../services/assets/client";
 
 @theme inline {
   --color-sidebar: var(--card);

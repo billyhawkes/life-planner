@@ -1,6 +1,6 @@
 FROM oven/bun:1.4.0 AS build
 WORKDIR /app
-COPY package.json bun.lock ./
+COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json index.html ./
 COPY src ./src
@@ -11,6 +11,8 @@ RUN bun run build
 FROM oven/bun:1.4.0
 WORKDIR /app
 COPY --from=build --chown=bun:bun /app/dist ./
+# The Assets service loads Xberg's platform-specific native module at runtime.
+COPY --from=build --chown=bun:bun /app/node_modules ./node_modules
 USER bun
 ENV PORT=3000
 ENV NODE_ENV=production

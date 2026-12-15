@@ -21,12 +21,21 @@ types.register(2205, {
   },
 });
 
-const databaseLayer = (variable: string) => {
-  const client = Layer.unwrap(
+export const postgresLayer = (
+  variable: string,
+  options: Pick<
+    PgClient.PgClientConfig,
+    "transformQueryNames" | "transformResultNames" | "transformJson"
+  > = {},
+) =>
+  Layer.unwrap(
     Config.Redacted(variable).pipe(
-      Effect.map((url) => PgClient.layer({ url, types })),
+      Effect.map((url) => PgClient.layer({ url, types, ...options })),
     ),
   );
+
+const databaseLayer = (variable: string) => {
+  const client = postgresLayer(variable);
   return Layer.effectDiscard(migrate).pipe(Layer.provideMerge(client));
 };
 

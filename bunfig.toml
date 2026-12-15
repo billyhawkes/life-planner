@@ -1,3 +1,7 @@
+[install]
+# Published Assets HTML imports the host app's cn helper.
+linker = "hoisted"
+
 [fmt]
 ignorePatterns = ["public/*.min.css", "dist/"]
 printWidth = 80

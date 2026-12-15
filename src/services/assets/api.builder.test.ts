@@ -1,0 +1,218 @@
+import { BunHttpServer } from "@effect/platform-bun";
+import { AssetUploadStartSchema } from "@krak-stack/assets/schema";
+import { serve as serveStorage } from "bun";
+import { describe, expect, it } from "bun:test";
+import { createHash } from "node:crypto";
+import { ConfigProvider, Layer, Schema } from "effect";
+import { HttpRouter, HttpServerResponse } from "effect/http";
+import { intakeRoutes } from "./api.builder";
+
+const siteUrl = "http://localhost";
+const page = HttpServerResponse.html("<h1>Document intake</h1>");
+
+const serve = (
+  enabled: boolean,
+  endpoint = "http://127.0.0.1:1",
+  runnerPort?: number,
+) =>
+  HttpRouter.toWebHandler(
+    intakeRoutes(page, "TEST_DATABASE_URL").pipe(
+      Layer.provide(BunHttpServer.layerHttpServices),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            ASSETS_ENABLED: enabled,
+            SITE_URL: siteUrl,
+            TEST_DATABASE_URL: process.env.TEST_DATABASE_URL,
+            S3_BUCKET: "local-test",
+            AWS_REGION: "auto",
+            AWS_ENDPOINT_URL: endpoint,
+            ...(runnerPort === undefined
+              ? {}
+              : {
+                  WORKFLOW_RUNNER_HOST: "127.0.0.1",
+                  WORKFLOW_RUNNER_PORT: runnerPort,
+                }),
+          }),
+        ),
+      ),
+    ),
+    { disableLogger: true },
+  );
+
+describe("Document intake", () => {
+  it("leaves the assets API unmounted when disabled", async () => {
+    const web = serve(false);
+    try {
+      expect((await web.handler(new Request(`${siteUrl}/assets`))).status).toBe(503);
+      expect((await web.handler(new Request(`${siteUrl}/api/assets`))).status).toBe(404);
+    } finally {
+      await web.dispose();
+    }
+  });
+
+  it.skipIf(!process.env.TEST_DATABASE_URL)(
+    "accepts requests from the private origin without Basic Auth and publishes once across two runners",
+    async () => {
+      // Real HTTP, Distilled Cloud S3, and Postgres workflows. This stand-in
+      // stores bytes locally; it does not validate AWS signatures or CORS.
+      const objects = new Map<string, ArrayBuffer>();
+      let publications = 0;
+      const storage = serveStorage({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          const path = new URL(request.url).pathname;
+          if (request.method === "PUT") {
+            objects.set(path, await request.arrayBuffer());
+            if (!path.includes("/scan-staging/")) publications++;
+            return new Response(null, { headers: { etag: '"fixture"' } });
+          }
+          if (request.method === "DELETE") {
+            objects.delete(path);
+            return new Response(null, { status: 204 });
+          }
+          const bytes = objects.get(path);
+          if (!bytes) return new Response(null, { status: 404 });
+          return new Response(request.method === "HEAD" ? null : bytes, {
+            headers: { "content-length": String(bytes.byteLength) },
+          });
+        },
+      });
+      // Distilled reads the keys from process.env and uses Effect Config
+      // for the signing region and endpoint.
+      const awsEnv = {
+        AWS_ACCESS_KEY_ID: "test-only",
+        AWS_SECRET_ACCESS_KEY: "test-only",
+        AWS_SESSION_TOKEN: undefined,
+        AWS_CREDENTIAL_EXPIRATION: undefined,
+      };
+      const previousEnv = Object.keys(awsEnv).map(
+        (key) => [key, process.env[key]] as const,
+      );
+      const setEnv = (key: string, value: string | undefined) => {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      };
+      for (const [key, value] of Object.entries(awsEnv)) setEnv(key, value);
+      const reservePort = () =>
+        serveStorage({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: () => new Response(),
+        });
+      const firstPort = reservePort();
+      const secondPort = reservePort();
+      const web = serve(true, storage.url.origin, Number(firstPort.url.port));
+      const peer = serve(true, storage.url.origin, Number(secondPort.url.port));
+      await Promise.all([firstPort.stop(true), secondPort.stop(true)]);
+      const request = (path: string, init?: RequestInit) =>
+        web.handler(new Request(`${siteUrl}${path}`, init));
+      const name = `synthetic-${crypto.randomUUID()}.csv`;
+      const original = new TextEncoder().encode("date,amount\n2026-12-01,12.34\n");
+      const writeHeaders = { origin: siteUrl, "content-type": "application/json" };
+      let assetId: string | undefined;
+      try {
+        for (const path of ["/assets", "/api/assets"]) {
+          const response = await request(path);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("www-authenticate")).toBeNull();
+          expect(response.headers.get("cache-control")).toContain("no-store");
+        }
+        const catalog = await request("/api/assets?search=nonexistent-fixture");
+        expect(catalog.status).toBe(200);
+        expect(catalog.headers.get("cache-control")).toContain("no-store");
+        expect(await catalog.json()).toMatchObject({ items: [] });
+        for (const headers of [new Headers(), new Headers({ origin: "https://another.test" })]) {
+          expect((await request("/api/assets", { method: "POST", headers })).status).toBe(403);
+        }
+        const upload = await request("/api/assets", {
+          method: "POST",
+          headers: writeHeaders,
+          body: JSON.stringify({
+            name,
+            mimeType: "text/csv",
+            byteSize: original.length,
+            checksum: createHash("sha256").update(original).digest("hex"),
+          }),
+        });
+        expect(upload.status).toBe(200);
+        const started = Schema.decodeUnknownSync(AssetUploadStartSchema)(await upload.json());
+        assetId = started.assetId;
+        const uploadUrl = new URL(started.uploadUrl);
+        expect(uploadUrl.origin).toBe(storage.url.origin);
+        expect(uploadUrl.searchParams.get("X-Amz-Credential")).toContain("/auto/s3/aws4_request");
+        const put = await fetch(started.uploadUrl, {
+          method: "PUT",
+          headers: { "content-type": started.contentType },
+          body: original,
+        });
+        expect(put.ok).toBe(true);
+        const complete = () =>
+          new Request(`${siteUrl}/api/assets/${assetId}/complete`, {
+            method: "POST",
+            headers: { origin: siteUrl },
+          });
+        const peerPage = await peer.handler(
+          new Request(`${siteUrl}/assets`),
+        );
+        expect(peerPage.status).toBe(200);
+        // Inter-runner RPC must not inherit the browser's Origin requirement.
+        const runnerResponse = await fetch(
+          `http://127.0.0.1:${secondPort.url.port}/`,
+          { method: "POST", body: "" },
+        );
+        expect(runnerResponse.status).toBe(200);
+        await runnerResponse.body?.cancel();
+        const receipts = await Promise.all([
+          web.handler(complete()),
+          peer.handler(complete()),
+        ]);
+        for (const receipt of receipts)
+          expect(await receipt.text()).toContain('"uploadStatus":"published"');
+        expect(publications).toBe(1);
+        await peer.dispose();
+        expect(await (await web.handler(complete())).text()).toContain(
+          '"uploadStatus":"published"',
+        );
+        const listed = await request(`/api/assets?${new URLSearchParams({ search: name })}`);
+        expect(await listed.json()).toMatchObject({ items: [{ id: assetId, name }] });
+        // The publication receipt can be visible before staging cleanup finishes.
+        const publishedKeys = () => [...objects.keys()].filter((key) => !key.includes("/scan-staging/"));
+        expect(publishedKeys()).toHaveLength(1);
+        const redirect = await request(`/api/assets/${assetId}/file`);
+        expect(redirect.status).toBe(302);
+        const signedDownload = new URL(redirect.headers.get("location") ?? "");
+        expect(signedDownload.origin).toBe(storage.url.origin);
+        expect(signedDownload.searchParams.get("X-Amz-Credential")).toContain("/auto/s3/aws4_request");
+        const file = await request(`/api/assets/${assetId}/file?download=1`);
+        expect(file.status).toBe(200);
+        expect(file.headers.get("content-disposition")).toContain("attachment");
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(original);
+        const removed = await request("/api/assets", {
+          method: "DELETE",
+          headers: writeHeaders,
+          body: JSON.stringify({ ids: [assetId] }),
+        });
+        expect(removed.status).toBe(200);
+        expect(publishedKeys()).toHaveLength(0);
+        expect((await request(`/api/assets/${assetId}/file?download=1`)).status).toBe(404);
+        assetId = undefined;
+      } finally {
+        try {
+          if (assetId)
+            await request("/api/assets", {
+              method: "DELETE",
+              headers: writeHeaders,
+              body: JSON.stringify({ ids: [assetId] }),
+            });
+          await Promise.all([web.dispose(), peer.dispose()]);
+        } finally {
+          for (const [key, value] of previousEnv) setEnv(key, value);
+          await storage.stop(true);
+        }
+      }
+    },
+    15_000,
+  );
+});

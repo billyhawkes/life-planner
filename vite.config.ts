@@ -21,7 +21,7 @@ export default defineConfig({
     dedupe: ["effect"],
   },
   optimizeDeps: {
-    exclude: ["@krak-stack/registry"],
+    exclude: ["@krak-stack/registry", "@krak-stack/assets"],
     include: [
       "effect",
       "effect/ui",
