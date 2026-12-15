@@ -15,11 +15,15 @@ const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
 const day = 24 * 60 * 60;
+const releaseImage = "ghcr.io/billyhawkes/life-planner:main";
 const pinnedImage = Schema.String.check(
   Schema.isPattern(/^[\w./:-]+@sha256:[0-9a-f]{64}$/),
 ).annotate({ identifier: "PinnedContainerImage" });
 const deploymentConfig = Config.all({
-  image: Config.schema(pinnedImage, "LIFE_PLANNER_IMAGE"),
+  image: Config.schema(
+    Schema.Union([Schema.Literal(releaseImage), pinnedImage]),
+    "LIFE_PLANNER_IMAGE",
+  ),
   databasePassword: Config.Redacted("LIFE_PLANNER_DB_PASSWORD"),
   context: Config.String("LIFE_PLANNER_KUBE_CONTEXT").pipe(
     Config.withDefault("desktop-02"),
@@ -203,6 +207,7 @@ export default Alchemy.Stack(
             {
               name,
               image,
+              imagePullPolicy: image === releaseImage ? "Always" : "IfNotPresent",
               ports: [{ containerPort: port }, { containerPort: runnerPort }],
               envFrom: [{ secretRef: { name: appSecrets.name } }],
               env: [
