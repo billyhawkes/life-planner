@@ -18,6 +18,16 @@ export const TaskIdParams = Schema.Struct({ id: Schema.String }).annotate({
 export const TaskCompletion = Schema.Struct({
   completed: Schema.Boolean,
 }).annotate({ identifier: "TaskCompletion" });
+export const TaskUpdate = Schema.Struct({
+  title: Schema.optional(TaskPayload.fields.title),
+  date: Schema.optional(TaskPayload.fields.date),
+  notes: Schema.optional(TaskPayload.fields.notes),
+  completed: Schema.optional(TaskCompletion.fields.completed),
+}).annotate({ identifier: "TaskUpdate" });
+export const UpdateTaskRequest = Schema.Struct({
+  ...TaskIdParams.fields,
+  payload: TaskUpdate,
+}).annotate({ identifier: "UpdateTaskRequest" });
 export const decodeTaskForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(TaskPayload)({
     title: values.title?.trim(),

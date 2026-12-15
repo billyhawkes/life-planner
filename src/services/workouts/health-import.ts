@@ -1,36 +1,19 @@
-import { BlobReader, ZipReader } from "@zip.js/zip.js";
-import { file } from "bun";
-import { Effect, Schema } from "effect";
+import { Effect, FileSystem, Option, Schema, Stream } from "effect";
+import { Zip } from "effect/encoding";
 import { parseWorkout, workoutBlocks } from "./health-xml";
 import { WorkoutDataError, WorkoutIndex, type Workout } from "./schema";
 
+const maxUncompressedBytes = 4 * 1024 ** 3;
+
 export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
   function* ({ path }: { readonly path: string }) {
-    const reader = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new ZipReader(new BlobReader(file(path)), {
-            useWebWorkers: false,
-          }),
-      ),
-      (reader) => Effect.promise(() => reader.close()),
-    );
-    const entries = yield* Effect.tryPromise({
-      try: () => reader.getEntries(),
-      catch: (cause) =>
-        new WorkoutDataError({ message: "Could not read ZIP entries", cause }),
-    });
-    const entry = entries.find(
-      (entry) =>
-        !entry.directory && entry.filename === "apple_health_export/export.xml",
-    );
-    if (!entry || entry.directory)
-      return yield* new WorkoutDataError({
-        message:
-          "Choose an Apple Health ZIP containing apple_health_export/export.xml.",
+    const fs = yield* FileSystem.FileSystem;
+    let uncompressedBytes = 0;
+    const sizeError = () =>
+      new WorkoutDataError({
+        message: "Apple Health ZIP exceeds the decompression limit",
       });
     const workouts: Array<Workout> = [];
-    const decoder = new TextDecoder();
     const blocks = workoutBlocks();
     const consume = Effect.fn("Workouts.consumeHealthXml")(function* (
       chunk: string,
@@ -46,29 +29,46 @@ export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
       });
       for (const xml of extracted) workouts.push(yield* parseWorkout(xml));
     });
-    yield* Effect.tryPromise({
-      try: (signal) =>
-        entry.getData(
-          new WritableStream<Uint8Array>({
-            // Await parsing before accepting another chunk: never buffer the full XML.
-            write: (chunk) =>
-              Effect.runPromise(
-                consume(decoder.decode(chunk, { stream: true })),
-                { signal },
-              ),
-          }),
-          { signal, checkSignature: true },
-        ),
-      catch: (cause) =>
-        new WorkoutDataError({
-          message: "Could not extract Apple Health XML",
-          cause,
+    const found = yield* fs.stream(path).pipe(
+      Stream.pipeThroughChannel(Zip.decode()),
+      Stream.mapEffect(
+        Effect.fnUntraced(function* ({ header, body }) {
+          if ((header.size ?? 0) > maxUncompressedBytes - uncompressedBytes)
+            return yield* sizeError();
+          const bounded = body.pipe(
+            Stream.tap((chunk) => {
+              uncompressedBytes += chunk.byteLength;
+              return uncompressedBytes > maxUncompressedBytes
+                ? Effect.fail(sizeError())
+                : Effect.void;
+            }),
+          );
+          // Drain preceding entries explicitly so their decompression counts toward the limit.
+          if (
+            header.type !== "File" ||
+            header.path !== "apple_health_export/export.xml"
+          ) {
+            yield* Stream.runDrain(bounded);
+            return false;
+          }
+          yield* bounded.pipe(
+            Stream.decodeText,
+            Stream.runForEach((chunk) => consume(chunk)),
+          );
+          yield* consume("", true);
+          return true;
         }),
-    });
-    yield* consume(decoder.decode(), true);
+      ),
+      Stream.filter((found) => found),
+      Stream.runHead,
+    );
+    if (Option.isNone(found))
+      return yield* new WorkoutDataError({
+        message:
+          "Choose an Apple Health ZIP containing apple_health_export/export.xml.",
+      });
     return yield* Schema.decodeUnknownEffect(WorkoutIndex)(workouts);
   },
-  Effect.scoped,
   Effect.mapError(
     (cause) =>
       new WorkoutDataError({

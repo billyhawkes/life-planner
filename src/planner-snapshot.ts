@@ -44,6 +44,8 @@ export const PlannerSnapshot = Schema.Struct({
       distanceKilometres: Schema.Number,
       currentPace: Schema.NullOr(Schema.Number),
       trends: Schema.Array(Workout),
+      activityTypes: Schema.Array(Schema.String),
+      recentWorkouts: Schema.Array(Workout),
     }),
   ),
 }).annotate({ identifier: "PlannerSnapshot" });

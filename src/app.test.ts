@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
+import { Zip } from "effect/encoding";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { applicationRoutes } from "@/app";
@@ -177,6 +177,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           })).status,
         ).toBe(400);
 
+        const workout = yield* json("/api/workouts", "POST", {
+          activityType: fixture,
+          status: "planned",
+          startDate: new Date().toISOString(),
+          durationMinutes: 45,
+        });
+        expect(workout.status).toBe(200);
+        const stats = yield* snapshot("stats", day);
+        expect(stats.status).toBe(200);
+        const { overview } = yield* Effect.promise(() => stats.json());
+        expect(overview.recentWorkouts).toContainEqual(
+          expect.objectContaining({ activityType: fixture, status: "planned" }),
+        );
+
         const dashboard = yield* snapshot("dashboard", day);
         expect(dashboard.status).toBe(200);
         expect(
@@ -212,16 +226,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         );
         expect(calendarData.blocks).toEqual([]);
 
-        const zip = new ZipWriter(new BlobWriter("application/zip"));
-        yield* Effect.promise(() =>
-          zip.add(
+        const chunks = yield* Stream.make(
+          Zip.file(
             "apple_health_export/export.xml",
-            new TextReader(
-              `<?xml version="1.0"?><HealthData><Workout workoutActivityType="HKWorkoutActivityType${fixture}" duration="30" durationUnit="min" sourceName="Watch" startDate="2026-09-10 16:00:00 +0000" endDate="2026-09-10 16:30:00 +0000"/></HealthData>`,
-            ),
+            `<?xml version="1.0"?><HealthData><Workout workoutActivityType="HKWorkoutActivityType${fixture}" duration="30" durationUnit="min" sourceName="Watch" startDate="2026-09-10 16:00:00 +0000" endDate="2026-09-10 16:30:00 +0000"/></HealthData>`,
           ),
+        ).pipe(
+          Stream.pipeThroughChannel(Zip.encode()),
+          Stream.runCollect,
         );
-        const archive = yield* Effect.promise(() => zip.close());
+        const archive = new Blob(chunks.map((chunk) => Uint8Array.from(chunk)), {
+          type: "application/zip",
+        });
         const upload = (blob: Blob) => {
           const body = new FormData();
           body.set("archive", blob, "export.zip");

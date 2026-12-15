@@ -16,9 +16,11 @@ import {
 import type { Workout } from "@/services/workouts/schema";
 
 const baseUrl = "http://localhost";
-const importButton = HtmlLocator.role("button", { name: "Import Apple Health" });
+const importButton = HtmlLocator.role("button", { name: /^Import$/ });
+const appleHealthItem = HtmlLocator.role("menuitem", { name: "Apple Health" });
+const assetsItem = HtmlLocator.role("menuitem", { name: "From Assets" });
 const importDialog = HtmlLocator.role("dialog", { name: "Import Apple Health" });
-const confirmImport = Locator.inside(importDialog, importButton);
+const confirmImport = Locator.inside(importDialog, HtmlLocator.role("button", { name: "Import Apple Health" }));
 const archiveId = "b7b7beab-8871-49d5-a0c0-a0b8b7eb1287";
 const jsonId = "627191a0-68a5-4192-b093-81329de79446";
 const workout: Workout = {
@@ -116,7 +118,10 @@ it.layer(testLayer)("Document intake", (it) => {
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(Intake, {});
       yield* play.click(HtmlLocator.role("button", { name: /^Upload$/ }));
-      yield* play.expect(HtmlLocator.role("dialog", { name: "Upload files" })).toExist();
+      const dialog = HtmlLocator.role("dialog", { name: "Upload files" });
+      yield* play.expect(dialog).toExist();
+      yield* play.click(Locator.inside(dialog, HtmlLocator.role("button", { name: "Close" })));
+      yield* play.expect(dialog).toBeAbsent();
     }),
   );
 });
@@ -126,17 +131,39 @@ it.layer(testLayer)("Workouts import", (it) => {
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutsImport, {});
       yield* play.click(importButton);
+      yield* play.click(appleHealthItem);
+      yield* play.expect(confirmImport).toBeAbsent();
       yield* play.drop(HtmlLocator.label("Choose file"), {
         files: [new File(["fixture"], "export.zip", { type: "application/zip" })],
       });
+      yield* play.expect(importDialog).toExist();
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Upload files" })).toBeAbsent();
       yield* play.click(confirmImport);
       yield* play.expect(Locator.text("Workouts imported.")).toExist();
+      yield* play.expect(importDialog).toBeAbsent();
+    }),
+  );
+  it.effect("discards a staged ZIP when closing the import dialog", () =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(WorkoutsImport, {});
+      yield* play.click(importButton);
+      yield* play.click(appleHealthItem);
+      yield* play.drop(HtmlLocator.label("Choose file"), {
+        files: [new File(["fixture"], "export.zip", { type: "application/zip" })],
+      });
+      yield* play.click(Locator.inside(importDialog, HtmlLocator.role("button", { name: "Close" })));
+      yield* play.expect(importDialog).toBeAbsent();
+      yield* play.click(importButton);
+      yield* play.click(appleHealthItem);
+      yield* play.expect(importDialog).toExist();
+      yield* play.expect(confirmImport).toBeAbsent();
     }),
   );
   it.effect("shows a failed import in the dialog so another ZIP can be chosen", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutsImport, {});
       yield* play.click(importButton);
+      yield* play.click(appleHealthItem);
       yield* play.drop(HtmlLocator.label("Choose file"), {
         files: [new File(["invalid"], "broken.zip", { type: "application/zip" })],
       });
@@ -149,6 +176,8 @@ it.layer(testLayer)("Workouts import", (it) => {
   it.effect("imports a selected archive from Assets after confirmation", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutsImport, {});
+      yield* play.click(importButton);
+      yield* play.click(assetsItem);
       yield* play.click(HtmlLocator.role("combobox", { name: "Choose asset" }));
       yield* play.expect(HtmlLocator.role("option", { name: /Statement\.pdf/ })).toBeAbsent();
       yield* play.click(HtmlLocator.role("option", { name: /export\.zip/ }));
@@ -159,6 +188,8 @@ it.layer(testLayer)("Workouts import", (it) => {
   it.effect("imports a selected workout JSON file from Assets", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutsImport, {});
+      yield* play.click(importButton);
+      yield* play.click(assetsItem);
       yield* play.click(HtmlLocator.role("combobox", { name: "Choose asset" }));
       yield* play.click(HtmlLocator.role("option", { name: /workouts\.json/ }));
       yield* play.click(HtmlLocator.role("button", { name: "Import selected asset" }));
@@ -177,8 +208,9 @@ it.layer(importTestLayer(disabledAssetsClient))("Workouts without Assets", (it) 
   it.effect("still imports a local Apple Health ZIP", () =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(WorkoutsImport, {});
-      yield* play.expect(HtmlLocator.role("combobox", { name: "Choose asset" })).toBeAbsent();
       yield* play.click(importButton);
+      yield* play.expect(assetsItem).toBeAbsent();
+      yield* play.click(appleHealthItem);
       yield* play.drop(HtmlLocator.label("Choose file"), {
         files: [new File(["fixture"], "export.zip", { type: "application/zip" })],
       });

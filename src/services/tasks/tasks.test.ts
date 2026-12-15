@@ -76,7 +76,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toEqual(task);
             for (const completed of [true, true, false]) {
               expect(
-                yield* tasks.setCompletion({
+                 yield* tasks.update({
                   id: task.id,
                   payload: { completed },
                 }),
@@ -92,7 +92,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             );
             for (let i = 0; i < 2; i++) {
               expect(
-                yield* tasks.setCompletion({
+                 yield* tasks.update({
                   id: task.id,
                   payload: { completed: true },
                 }),
@@ -105,7 +105,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               }),
             ).toMatchObject({ completed: true, date: payload.date });
             expect(
-              (yield* tasks.setCompletion({
+               (yield* tasks.update({
                 id: task.id,
                 payload: { completed: false },
               }))?.completed,
@@ -114,7 +114,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               yield* tasks.update({ id: "missing-task", payload }),
             ).toBeUndefined();
             expect(
-              yield* tasks.setCompletion({
+               yield* tasks.update({
                 id: "missing-task",
                 payload: { completed: true },
               }),

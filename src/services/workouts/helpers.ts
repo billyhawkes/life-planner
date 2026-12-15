@@ -1,6 +1,8 @@
+import { defaultWorkoutActivity, workoutActivity } from "./activities";
+
 export type ViewOptions = {
   readonly view: "dashboard" | "today" | "week" | "calendar" | "stats" | "menu";
-  readonly activity: "running" | "cycling";
+  readonly activity: string;
   readonly range: "all" | "30" | "90" | "365";
   readonly month: string;
   readonly week?: string;
@@ -21,7 +23,7 @@ export const readOptions = (
           values.view === "menu"
         ? values.view
         : "today",
-  activity: values.activity === "cycling" ? "cycling" : "running",
+  activity: workoutActivity(values.activity || defaultWorkoutActivity.value).value,
   range:
     values.range === "30" || values.range === "90" || values.range === "365"
       ? values.range

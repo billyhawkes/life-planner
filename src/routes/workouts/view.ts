@@ -13,7 +13,14 @@ import {
   SelectValue,
 } from "@/components/effectcn/select";
 import { panelClass } from "@/components/panel";
+import { workoutActivityIcon } from "@/components/workout-icon";
 import {
+  defaultWorkoutActivity,
+  workoutActivity,
+  workoutActivityChoices,
+} from "@/services/workouts/activities";
+import {
+  TabsIndicator,
   TabsList,
   TabsPanel,
   TabsRoot,
@@ -24,6 +31,7 @@ import { Workout } from "@/services/workouts/schema";
 import { formatNumber, formatPace } from "@/services/workouts/helpers";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import { StatsSearch } from "./route";
+import { workoutTable } from "./table";
 
 const ChartMessage = UiSchema.TaggedEnum({
   Inspect: { index: Schema.Number },
@@ -35,7 +43,7 @@ const Chart = Html.component({
   message: ChartMessage,
   props: Schema.Struct({
     workouts: Schema.Array(Workout),
-    distance: Schema.Boolean,
+    metric: Schema.Literals(["pace", "distance", "duration"]),
   }),
   model: Schema.Struct({ active: Schema.NullOr(Schema.Number) }),
 }).make({
@@ -60,9 +68,13 @@ const Chart = Html.component({
     },
   },
   view: (h, { active }) => {
-    const { workouts, distance } = h.props;
+    const { workouts, metric } = h.props;
+    const distance = metric === "distance";
+    const duration = metric === "duration";
     const values = workouts.map((workout) =>
-      distance
+      duration
+        ? workout.durationMinutes
+        : distance
         ? (workout.distanceKilometres ?? 0)
         : workout.durationMinutes / (workout.distanceKilometres ?? 1),
     );
@@ -72,142 +84,178 @@ const Chart = Html.component({
     const max = values.reduce((a, b) => Math.max(a, b), 0);
     const min = values.reduce((a, b) => Math.min(a, b), max);
     const padding = Math.max((max - min) * 0.15, max * 0.05, 0.25);
-    const low = distance ? 0 : Math.max(0, min - padding);
+    const low = metric !== "pace" ? 0 : Math.max(0, min - padding);
     const high = max + padding;
     const x = (time: number) =>
       first === last ? 460 : 80 + ((time - first) / (last - first)) * 760;
     const y = (value: number) => 270 - ((value - low) / (high - low)) * 240;
     const label = (value: number) =>
-      distance ? `${formatNumber(value)} km` : `${formatPace(value)} /km`;
+      duration ? `${formatNumber(value)} min` : distance ? `${formatNumber(value)} km` : `${formatPace(value)} /km`;
     const points = values.map((value, index) => ({
       x: x(times[index]),
       y: y(value),
     }));
     const point = active === null ? undefined : points[active];
     const selected = active === null ? undefined : workouts[active];
+    const details =
+      selected && active !== null
+        ? {
+            date: new Date(selected.startDate).toLocaleString("en"),
+            value: label(values[active]),
+            summary: duration
+              ? selected.activityType
+              : `${formatNumber(selected.durationMinutes)} min${distance ? "" : ` · ${formatNumber(selected.distanceKilometres ?? 0)} km`}`,
+          }
+        : undefined;
     const dateTicks =
       first === last
         ? [first]
         : Array.from({ length: 5 }, (_, i) => first + ((last - first) * i) / 4);
     return h.div.children(
       h.div.class("overflow-x-auto p-[0.2rem]").children(
-        h.svg
-          .class(
-            "block w-full min-w-[30rem] focus-visible:outline-offset-[-2px]",
-          )
-          .attrs({
-            viewBox: "0 0 880 320",
-            tabindex: "0",
-            role: "group",
-            "aria-label": `${distance ? "Distance" : "Pace"} across ${workouts.length} sessions`,
-          })
-          .on("focus", ChartMessage.Inspect({ index: 0 }))
-          .on("blur", ChartMessage.Clear())
-          .on("pointerleave", ChartMessage.Clear())
-          .on(
-            "keydown",
-            ({ key }) =>
-              key === "Escape"
-                ? ChartMessage.Clear()
-                : ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)
-                  ? ChartMessage.Navigate({ key })
-                  : undefined,
-            { preventDefault: true },
-          )
-          .children(
-            Array.from({ length: 5 }, (_, i) => {
-              const value = low + ((high - low) * i) / 4;
-              return h.g.key(`value-${i}`).children(
-                h.line.class("stroke-border").attrs({
-                  x1: "80",
-                  x2: "840",
-                  y1: String(y(value)),
-                  y2: String(y(value)),
-                }),
+        h.div.class("relative min-w-[30rem]").children(
+          h.svg
+            .class("block w-full focus-visible:outline-offset-[-2px]")
+            .attrs({
+              viewBox: "0 0 880 320",
+              tabindex: "0",
+              role: "group",
+               "aria-label": `${duration ? "Duration" : distance ? "Distance" : "Pace"} across ${workouts.length} ${workouts.length === 1 ? "session" : "sessions"}`,
+              "aria-describedby": h.id("chart-help"),
+            })
+            .on("focus", ChartMessage.Inspect({ index: 0 }))
+            .on("blur", ChartMessage.Clear())
+            .on("pointerleave", ChartMessage.Clear())
+            .on(
+              "keydown",
+              ({ key }) =>
+                key === "Escape"
+                  ? ChartMessage.Clear()
+                  : ["ArrowLeft", "ArrowRight", "Home", "End"].includes(key)
+                    ? ChartMessage.Navigate({ key })
+                    : undefined,
+              { preventDefault: true },
+            )
+            .children(
+              Array.from({ length: 5 }, (_, i) => {
+                const value = low + ((high - low) * i) / 4;
+                return h.g.key(`value-${i}`).children(
+                  h.line.class("stroke-border").attrs({
+                    x1: "80",
+                    x2: "840",
+                    y1: String(y(value)),
+                    y2: String(y(value)),
+                  }),
+                  h.svgText
+                    .class("fill-muted-foreground text-xs")
+                    .attrs({
+                      x: "68",
+                      y: String(y(value) + 4),
+                      "text-anchor": "end",
+                    })
+                    .children(label(value)),
+                );
+              }),
+              dateTicks.map((time) =>
                 h.svgText
+                  .key(`date-${time}`)
                   .class("fill-muted-foreground text-xs")
                   .attrs({
-                    x: "68",
-                    y: String(y(value) + 4),
-                    "text-anchor": "end",
+                    x: String(x(time)),
+                    y: "303",
+                    "text-anchor": "middle",
                   })
-                  .children(label(value)),
-              );
-            }),
-            dateTicks.map((time) =>
-              h.svgText
-                .key(`date-${time}`)
-                .class("fill-muted-foreground text-xs")
-                .attrs({
-                  x: String(x(time)),
-                  y: "303",
-                  "text-anchor": "middle",
-                })
-                .children(
-                  last > first && last - first < 86_400_000
-                    ? new Date(time).toLocaleTimeString("en", {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })
-                    : new Date(time).toLocaleDateString("en", {
-                        month: "short",
-                        day: "numeric",
-                      }),
-                ),
-            ),
-            h.polyline.class("stroke-primary stroke-[2.5]").attrs({
-              fill: "none",
-              points: points.map((p) => `${p.x},${p.y}`).join(" "),
-            }),
-            points.map((p, i) =>
-              h.circle
-                .key(workouts[i].id)
-                .class("fill-primary stroke-card stroke-[1.5]")
-                .attrs({
-                  cx: String(p.x),
-                  cy: String(p.y),
-                  r: "4",
-                }),
-            ),
-            point &&
-              h.g.children(
-                h.line.class("stroke-border").attrs({
-                  x1: String(point.x),
-                  x2: String(point.x),
-                  y1: "30",
-                  y2: "270",
-                }),
-                h.circle.class("fill-primary stroke-card stroke-[1.5]").attrs({
-                  cx: String(point.x),
-                  cy: String(point.y),
-                  r: "6",
-                }),
+                  .children(
+                    last > first && last - first < 86_400_000
+                      ? new Date(time).toLocaleTimeString("en", {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })
+                      : new Date(time).toLocaleDateString("en", {
+                          month: "short",
+                          day: "numeric",
+                        }),
+                  ),
               ),
-            points.map((p, i) => {
-              const left = i === 0 ? 80 : (points[i - 1].x + p.x) / 2;
-              const right =
-                i === points.length - 1 ? 840 : (p.x + points[i + 1].x) / 2;
-              return h.rect
-                .key(`hit-${workouts[i].id}`)
-                .attrs({
-                  x: String(left),
-                  y: "24",
-                  width: String(right - left),
-                  height: "252",
-                  fill: "transparent",
-                })
-                .on("pointerenter", ChartMessage.Inspect({ index: i }))
-                .on("click", ChartMessage.Inspect({ index: i }));
-            }),
-          ),
+              h.polyline.class("stroke-primary stroke-[2.5]").attrs({
+                fill: "none",
+                points: points.map((p) => `${p.x},${p.y}`).join(" "),
+              }),
+              points.map((p, i) =>
+                h.circle
+                  .key(workouts[i].id)
+                  .class("fill-primary stroke-card stroke-[1.5]")
+                  .attrs({
+                    cx: String(p.x),
+                    cy: String(p.y),
+                    r: "4",
+                  }),
+              ),
+              point &&
+                h.g.children(
+                  h.line.class("stroke-border").attrs({
+                    x1: String(point.x),
+                    x2: String(point.x),
+                    y1: "30",
+                    y2: "270",
+                  }),
+                  h.circle
+                    .class("fill-primary stroke-card stroke-[1.5]")
+                    .attrs({
+                      cx: String(point.x),
+                      cy: String(point.y),
+                      r: "6",
+                    }),
+                ),
+              points.map((p, i) => {
+                const left = i === 0 ? 80 : (points[i - 1].x + p.x) / 2;
+                const right =
+                  i === points.length - 1 ? 840 : (p.x + points[i + 1].x) / 2;
+                return h.rect
+                  .key(`hit-${workouts[i].id}`)
+                  .attrs({
+                    x: String(left),
+                    y: "24",
+                    width: String(right - left),
+                    height: "252",
+                    fill: "transparent",
+                  })
+                  .on("pointerenter", ChartMessage.Inspect({ index: i }))
+                  .on("click", ChartMessage.Inspect({ index: i }));
+              }),
+            ),
+          point &&
+            details &&
+            h.div
+              .class(
+                "pointer-events-none absolute z-10 grid w-max max-w-48 gap-0.5 rounded-md border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-float",
+                point.x > 440 ? "-translate-x-full -ms-2" : "ms-2",
+                point.y < 120 ? "mt-2" : "-translate-y-full -mt-2",
+              )
+              .attrs({
+                role: "tooltip",
+                style: `left:${(point.x / 880) * 100}%;top:${(point.y / 320) * 100}%`,
+              })
+              .children(
+                h.span.class("text-muted-foreground").children(details.date),
+                h.strong.children(details.value),
+                h.span.class("text-muted-foreground").children(details.summary),
+              ),
+        ),
       ),
       h.p
-        .class("min-h-[1.5em] px-[0.4rem] text-[0.8rem] text-muted-foreground")
+        .class("px-[0.4rem] text-xs text-muted-foreground")
+        .attr("id", h.id("chart-help"))
+        .children(
+          "Hover over the chart or use the arrow keys to explore sessions.",
+        ),
+      h.p
+        .class("sr-only")
         .attr("role", "status")
         .children(
-          selected && active !== null
-            ? `${new Date(selected.startDate).toLocaleString("en")} · ${label(values[active])} · ${formatNumber(selected.durationMinutes)} min · ${formatNumber(selected.distanceKilometres ?? 0)} km`
-            : "Hover over the chart or use the arrow keys to explore sessions.",
+          details
+            ? `${details.date} · ${details.value} · ${details.summary}`
+            : "",
         ),
     );
   },
@@ -227,19 +275,25 @@ export const StatsView = <Msg>(
   search: Search,
   change: (search: Search) => Msg,
   rangePopup: { open: boolean; opened: Msg; closed: Msg },
+  timeZone: string,
 ) => {
   if (!overview) return h.p.children("No workout data.");
-  const cycling = search.activity === "cycling";
-  const activity = cycling ? "cycling" : "running";
-  const distance = search.metric === "distance";
+  const selectedActivity = workoutActivity(search.activity ?? defaultWorkoutActivity.value);
+  const activity = selectedActivity.value;
+  const activities = workoutActivityChoices([...overview.activityTypes, activity]);
+  const withDistance = overview.trends.filter(
+    (workout) => (workout.distanceKilometres ?? 0) > 0,
+  );
+  const metric = search.metric ??
+    (withDistance.length || activity === "running" || activity === "cycling"
+      ? "pace"
+      : "duration");
   const range = search.range ?? "all";
   const changeSearch = (input: unknown) => {
     const search = Schema.decodeUnknownOption(StatsSearch)(input);
     return search._tag === "Some" ? change(search.value) : undefined;
   };
-  const workouts = overview.trends.filter(
-    (workout) => (workout.distanceKilometres ?? 0) > 0,
-  );
+  const workouts = metric === "duration" ? overview.trends : withDistance;
   return h.div.class("grid min-w-0 gap-4").children(
     h.section.children(
       h.h2.class("mb-[0.65rem] font-[650]").children("Workout overview"),
@@ -283,7 +337,7 @@ export const StatsView = <Msg>(
           h.p
             .class("text-sm text-muted-foreground")
             .children(
-              `${workouts.length} completed ${cycling ? "rides" : "runs"} · ${range === "all" ? "All time" : `Last ${range} days`} · ${distance ? "Distance per session" : "Lower pace is faster"}`,
+               `${workouts.length} completed ${workouts.length === 1 ? "session" : "sessions"} · ${range === "all" ? "All time" : `Last ${range} days`} · ${metric === "duration" ? "Duration per session" : metric === "distance" ? "Distance per session" : "Lower pace is faster"}`,
             ),
           h.div
             .class("mt-2 flex flex-wrap items-center gap-[0.65rem]")
@@ -325,25 +379,30 @@ export const StatsView = <Msg>(
             key: "activity",
             props: {
               value: activity,
-              tabs: [{ value: "running" }, { value: "cycling" }],
+               tabs: activities.map(({ value }) => ({ value })),
             },
             onEmit: {
               Selected: ({ value }) => changeSearch({ activity: value }),
             },
             view: (tabs) =>
               TabsRoot(h, tabs).children(
-                TabsList(h, tabs)
+                 TabsList(h, tabs, { class: "min-w-0 overflow-x-auto" })
                   .attr("aria-label", "Chart activity")
                   .children(
-                    TabsTab(h, tabs, { value: "running" }).children("Running"),
-                    TabsTab(h, tabs, { value: "cycling" }).children("Cycling"),
+                     activities.map(({ value, label }) => {
+                      const Icon = workoutActivityIcon(value);
+                      return TabsTab(h, tabs, { value })
+                        .key(value)
+                        .children(Icon(h, { size: 15 }), label);
+                    }),
+                    TabsIndicator(h, tabs),
                   ),
                 TabsPanel(h, tabs, { value: activity })?.children(
                   Tabs(h, {
                     key: "metric",
                     props: {
-                      value: distance ? "distance" : "pace",
-                      tabs: [{ value: "pace" }, { value: "distance" }],
+                       value: metric,
+                       tabs: [{ value: "pace" }, { value: "distance" }, { value: "duration" }],
                     },
                     onEmit: {
                       Selected: ({ value }) => changeSearch({ metric: value }),
@@ -356,20 +415,24 @@ export const StatsView = <Msg>(
                             TabsTab(h, tabs, { value: "pace" }).children(
                               "Pace",
                             ),
-                            TabsTab(h, tabs, { value: "distance" }).children(
-                              "Distance",
-                            ),
+                             TabsTab(h, tabs, { value: "distance" }).children(
+                               "Distance",
+                             ),
+                             TabsTab(h, tabs, { value: "duration" }).children("Duration"),
+                            TabsIndicator(h, tabs),
                           ),
                         TabsPanel(h, tabs, {
-                          value: distance ? "distance" : "pace",
+                           value: metric,
                         })?.children(
                           workouts.length > 0
                             ? Chart(h, {
-                                key: `${cycling}:${distance}:${range}`,
-                                props: { workouts, distance },
+                                 key: `${activity}:${metric}:${range}`,
+                                 props: { workouts, metric },
                               })
                             : h.p.children(
-                                `Complete a ${cycling ? "ride" : "run"} with recorded distance to see your trends.`,
+                                 metric === "duration"
+                                   ? "Complete a workout of this type to see your trends."
+                                   : "No completed workouts with recorded distance. Try Duration to see sessions without distance.",
                               ),
                         ),
                       ),
@@ -379,5 +442,6 @@ export const StatsView = <Msg>(
           }),
         ),
       ),
+    workoutTable(h, overview.recentWorkouts, timeZone),
   );
 };

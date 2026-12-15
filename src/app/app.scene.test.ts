@@ -2,6 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect } from "effect";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
 import { TrackTimelinePointer } from "@/components/timeline-pointer";
 import { App } from "./app";
 import { queryFiltersFor, RetryPlanner } from "./queries";
@@ -43,6 +44,10 @@ it.effect("retries the failed planner query for the page being viewed", () =>
       .expect(alert)
       .toBeAbsent()
       .expect(HtmlLocator.role("region", { name: "Weekly timeline columns" }))
-      .toExist();
+      .toExist()
+      .expect(Locator.text("09:00", { exact: true }))
+      .toHaveCount(1)
+      .expect(Locator.text("23:00", { exact: true }))
+      .toHaveCount(1);
   }),
 );

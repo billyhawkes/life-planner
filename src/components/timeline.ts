@@ -18,11 +18,21 @@ import {
 } from "@/services/timeline/adjustment";
 import { plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
 import { Action } from "@/app/editor-state";
-import { addRecord, createEditor, dayPlan, taskDropDay, type Options } from "./records";
+import {
+  addRecord,
+  createEditor,
+  CreateMenu,
+  dayPlan,
+  recordDropDay,
+  type Options,
+} from "./records";
 import { timelineBlockSurface, TrackTimelinePointer } from "./timeline-pointer";
 
 const minute = 60_000;
 const hour = 60 * minute;
+const hoursPerDay = 24;
+const hourLabel = (index: number) => `${String(index).padStart(2, "0")}:00`;
+const timelineHeightClass = "h-[calc(var(--timeline-hours)*2.65rem)]";
 const summaryClass = "text-[0.8rem] text-muted-foreground tabular-nums";
 const insetFocusClass = "focus-visible:-outline-offset-2";
 const editorTimes = (start: string, end: string | null, timeZone: string) => ({
@@ -159,8 +169,9 @@ const dayGrid = <Msg>(
   return h.section
     .key(day)
     .class(
-      "relative h-[calc(var(--timeline-hours)*2.65rem)] border-s border-b",
-      weekly ? "ms-[2.45rem]" : "ms-12",
+      "relative border-b",
+      timelineHeightClass,
+      !weekly && "ms-12 border-s",
     )
     .attrs({
       "aria-label": `Daily time grid for ${day}`,
@@ -171,6 +182,7 @@ const dayGrid = <Msg>(
       Array.from({ length: Math.ceil((end - start) / hour) }, (_, index) => {
         const time = start + index * hour;
         const slot = createEditor("block", day, selected?.id);
+        const label = clock(time);
         return h.div
           .key(`slot-${time}`)
           .class(
@@ -181,13 +193,16 @@ const dayGrid = <Msg>(
             `--slot-start:${position(time)}%;--slot-height:${Math.min(position(time + hour), 100) - position(time)}%`,
           )
           .children(
-            h.span
-              .class(
-                "absolute top-[0.15rem] text-[0.7rem] text-muted-foreground tabular-nums",
-                weekly ? "start-[-2.35rem]" : "left-[-2.9rem]",
-              )
-              .attr("aria-hidden", "true")
-              .children(clock(time)),
+            // On a clock-change day, show the actual local time in any slot
+            // that doesn't match the shared scale.
+            (!weekly || label !== hourLabel(index)) &&
+              h.span
+                .class(
+                  "pointer-events-none absolute top-[0.15rem] text-[0.7rem] text-muted-foreground tabular-nums",
+                  weekly ? "start-2" : "left-[-2.9rem]",
+                )
+                .attr("aria-hidden", "true")
+                .children(label),
             selected &&
               Button(h, {
                 props: { disabled: options.busy },
@@ -207,7 +222,7 @@ const dayGrid = <Msg>(
                   insetFocusClass,
                   "size-full cursor-pointer px-2 text-start text-xs text-transparent hover:bg-muted hover:text-muted-foreground focus-visible:bg-muted focus-visible:text-muted-foreground [@media(hover:none)]:text-muted-foreground",
                 )
-                .attr("aria-label", `Add time at ${clock(time)} on ${day}`)
+                .attr("aria-label", `Add time at ${label} on ${day}`)
                 .children("+ Add time"),
           );
       }),
@@ -233,8 +248,8 @@ const dayGrid = <Msg>(
         })
           .class(
             insetFocusClass,
-            "size-full cursor-pointer overflow-hidden rounded-[inherit] px-[0.4rem] py-[0.15rem] text-start data-[time-drag]:touch-none data-[time-drag]:cursor-grab",
-            running ? "block ps-3" : "flex flex-col items-stretch",
+            "size-full cursor-pointer overflow-hidden rounded-[inherit] ps-3 pe-[0.4rem] py-[0.15rem] text-start data-[time-drag]:touch-none data-[time-drag]:cursor-grab",
+            running ? "block" : "flex flex-col items-stretch",
           )
           .attr("aria-label", `Edit ${block.notes || name}: ${detail}`)
           .children(
@@ -253,11 +268,11 @@ const dayGrid = <Msg>(
                 ),
           );
         const completed = block.endTime !== null && !options.busy;
-        const handle = (mode: "start" | "end") =>
+        const resizeEdge = (mode: "start" | "end") =>
           h.button
             .class(
               insetFocusClass,
-              "absolute end-1 h-2 w-7 touch-none cursor-ns-resize rounded-xs bg-[color-mix(in_srgb,var(--block-color)_55%,var(--card))] [@media(hover:none)]:h-3 [@media(hover:none)]:w-10",
+              "absolute inset-x-0 h-2 max-h-[30%] touch-none cursor-ns-resize [@media(hover:none)]:h-3",
               mode === "start" ? "top-0" : "bottom-0",
             )
             .attrs({
@@ -276,8 +291,8 @@ const dayGrid = <Msg>(
               timelineBlockSurface,
               "top-[var(--block-start)] h-[var(--block-height)] select-none data-[time-dragging]:opacity-30 data-[time-dragging=pending]:invisible",
               running
-                ? "z-3 min-h-6 before:pointer-events-none before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[color:var(--block-color)] before:content-['']"
-                : "z-1 min-h-5 border-s-4 border-s-[color:var(--block-color)] hover:z-4 focus-within:z-4",
+                 ? "z-3 min-h-6"
+                 : "z-1 min-h-5 hover:z-4 focus-within:z-4",
             )
             .attrs({
               style: `--block-start:${top}%;--block-height:${bottom - top}%;--block-color:${color}`,
@@ -294,8 +309,8 @@ const dayGrid = <Msg>(
                       preventDefault: true,
                     })
                 : edit,
-              completed && from >= start && handle("start"),
-              completed && until <= end && handle("end"),
+               completed && from >= start && resizeEdge("start"),
+               completed && until <= end && resizeEdge("end"),
             ),
         ];
       }),
@@ -375,7 +390,7 @@ export const weekTimeline = <Msg>(
           .attr("id", "week-timeline-help")
           .class("text-xs text-muted-foreground")
           .children(
-            "Select an hour to add time. Drag a finished block or use Alt + arrow keys to move it.",
+             "Select an hour to add time. Drag a finished block to move it, or drag its top or bottom edge to resize it. Use Alt + arrow keys to move it by keyboard.",
           ),
         addTime(h, dates.includes(today) ? today : week, options),
       ),
@@ -392,13 +407,38 @@ export const weekTimeline = <Msg>(
       .children(
         h.div
           .class(
-            "grid grid-cols-[repeat(7,minmax(10.5rem,1fr))] grid-rows-[auto_1fr]",
+            "grid grid-cols-[3rem_repeat(7,minmax(10.5rem,1fr))] grid-rows-[auto_1fr]",
           )
           .children(
+            h.div
+              .key("time-scale")
+              .class(
+                "sticky start-0 z-10 row-span-2 grid grid-rows-subgrid border-e bg-card",
+              )
+              .attr("aria-hidden", "true")
+              .children(
+                h.div.class("border-b"),
+                h.div
+                  .class(
+                    timelineHeightClass,
+                    "grid grid-rows-[repeat(var(--timeline-hours),minmax(0,1fr))] border-b",
+                  )
+                  .attr("style", `--timeline-hours:${hoursPerDay}`)
+                  .children(
+                    Array.from({ length: hoursPerDay }, (_, index) =>
+                      h.div
+                        .key(`hour-${index}`)
+                        .class(
+                          "border-t px-1.5 pt-[0.15rem] text-[0.7rem] text-muted-foreground tabular-nums",
+                        )
+                        .children(hourLabel(index)),
+                    ),
+                  ),
+              ),
             dates.map((day) => {
               const plan = plans.get(day);
               const date = new Date(`${day}T12:00`);
-              return taskDropDay(h, day, options)
+               return recordDropDay(h, day, options)
                 .key(day)
                 .class(
                   "row-span-2 grid min-w-0 grid-rows-subgrid border-e last:border-e-0",
@@ -407,7 +447,7 @@ export const weekTimeline = <Msg>(
                   h.div.class("flex flex-col border-b bg-card").children(
                     h.header
                       .class(
-                        "min-h-13 border-b px-2.5 py-2",
+                         "flex min-h-13 items-center justify-between gap-2 border-b px-2.5 py-2",
                         day === today
                           ? "bg-accent text-accent-foreground shadow-[inset_0_2px_var(--primary)]"
                           : "bg-muted",
@@ -434,8 +474,9 @@ export const weekTimeline = <Msg>(
                                 }),
                               ),
                           ),
+                        CreateMenu(h, options, day, { dayScoped: true }),
                       ),
-                     plan && dayPlan(h, plan, options, "week"),
+                      plan && dayPlan(h, plan, options, "compact"),
                      h.p
                        .class(summaryClass, "mt-auto bg-muted px-2.5 py-1")
                       .children(total(day, now, options)),

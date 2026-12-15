@@ -10,7 +10,7 @@ import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AppApi } from "@/api";
-import { taskDragType } from "@/components/records";
+import { taskDragType, workoutDragType } from "@/components/records";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
@@ -92,6 +92,19 @@ const initial: PlannerSnapshot = {
     completedCount: 2,
     distanceKilometres: 12,
     currentPace: 5,
+    activityTypes: ["Running", "Swimming", "Tai Chi"],
+    recentWorkouts: [
+      {
+        id: "planned-swim",
+        activityType: "Swimming",
+        status: "planned",
+        startDate: dateTime(wednesday, "07:00"),
+        endDate: dateTime(wednesday, "07:45"),
+        durationMinutes: 45,
+        sourceName: "Test",
+        indoor: true,
+      },
+    ],
     trends: [
       {
         id: "first-run",
@@ -187,15 +200,24 @@ const TestServices = Layer.merge(
                 };
               });
             }
-            if (action._tag === "CompleteTask")
-              yield* Ref.update(state, (data) => ({
-                ...data,
-                tasks: data.tasks.map((task) =>
-                  task.id === action.id
-                    ? { ...task, completed: action.completed }
-                    : task,
-                ),
-              }));
+            if (action._tag === "UpdateTask")
+              yield* Ref.update(state, (data) => {
+                const task = [...data.tasks, ...data.days.flatMap((day) => day.tasks)]
+                  .find(({ id }) => id === action.id);
+                if (!task) return data;
+                const updated = { ...task, ...action.payload };
+                const days = updated.date && !data.days.some(({ date }) => date === updated.date)
+                  ? [...data.days, { date: updated.date, tasks: [], workouts: [], habits: [] }]
+                  : data.days;
+                return {
+                  ...data,
+                  tasks: [...data.tasks.filter(({ id }) => id !== task.id), ...(updated.date ? [] : [updated])],
+                  days: days.map((day) => ({
+                    ...day,
+                    tasks: [...day.tasks.filter(({ id }) => id !== task.id), ...(day.date === updated.date ? [updated] : [])],
+                  })),
+                };
+              });
             if (action._tag === "Save" && action.editor.kind === "goal") {
               const { id, fields } = action.editor;
               const status: PlannerSnapshot["goals"][number]["status"] =
@@ -228,6 +250,22 @@ const TestServices = Layer.merge(
                     : day,
                 ),
               }));
+            if (action._tag === "UpdateWorkout")
+              yield* Ref.update(state, (data) => {
+                const source = data.days.find((day) => day.workouts.some(({ id }) => id === action.id));
+                const workout = source?.workouts.find(({ id }) => id === action.id);
+                if (!source || !workout) return data;
+                const startDate = action.payload.startDate ?? workout.startDate;
+                const target = action.payload.startDate ? startDate.slice(0, 10) : source.date;
+                const updated = { ...workout, startDate, status: action.payload.status ?? workout.status };
+                return {
+                  ...data,
+                  days: data.days.map((day) => ({
+                    ...day,
+                    workouts: [...day.workouts.filter(({ id }) => id !== workout.id), ...(day.date === target ? [updated] : [])],
+                  })),
+                };
+              });
             if (action._tag === "Delete" && action.kind === "task") {
               const history = yield* Ref.get(actions);
               if (
@@ -288,14 +326,19 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
       Effect.gen(function* () {
         const play = yield* playApp;
         yield* play.expect(HtmlLocator.role("heading", { name: "Workouts" })).toExist();
-        yield* play.expect(button("Import Apple Health")).toExist();
+        yield* play.expect(button("Import")).toExist();
         yield* play.expect(HtmlLocator.role("link", { name: "Menu" })).toBeAbsent();
         yield* play.expect(Locator.text("Workouts this week")).toExist();
         yield* play.expect(Locator.text("Distance this week")).toExist();
         yield* play.expect(Locator.text("Current running pace")).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toExist();
+        yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
+        yield* play.expect(HtmlLocator.role("cell", { name: "Planned" })).toExist();
         yield* play
           .expect(HtmlLocator.role("tab", { name: "Running" }))
           .toHaveAttribute("aria-selected", "true");
+        yield* play.expect(HtmlLocator.role("tab", { name: "Yoga" })).toExist();
+        yield* play.expect(HtmlLocator.role("tab", { name: "Tai Chi" })).toExist();
         yield* play
           .expect(HtmlLocator.role("link", { name: "Timeline" }))
           .toBeAbsent();
@@ -304,8 +347,12 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
         });
         yield* play.keydown(chart, "Home");
         yield* play.expect(HtmlLocator.role("status")).toHaveText(/6:00 \/km/);
+        yield* play.expect(HtmlLocator.role("tooltip")).toHaveText(/6:00 \/km/);
         yield* play.keydown(chart, "ArrowRight");
         yield* play.expect(HtmlLocator.role("status")).toHaveText(/5:00 \/km/);
+        yield* play.expect(HtmlLocator.role("tooltip")).toHaveText(/5:00 \/km/);
+        yield* play.keydown(chart, "Escape");
+        yield* play.expect(HtmlLocator.role("tooltip")).toBeAbsent();
         const router = yield* Router.Router;
         yield* play.click(HtmlLocator.role("tab", { name: "Distance" }));
         expect(router.location().url).toBe("/workouts?metric=distance");
@@ -323,6 +370,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
           .expect(HtmlLocator.role("tab", { name: "Distance" }))
           .toHaveAttribute("aria-selected", "true");
         yield* play.click(HtmlLocator.role("tab", { name: "Cycling" }));
+        yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
         expect(router.location().url).toContain("activity=cycling");
         expect(router.location().url).toContain("range=90");
         expect(router.location().url).toContain("metric=distance");
@@ -333,6 +381,33 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
           .expect(HtmlLocator.role("tabpanel", { name: "Cycling" }))
           .toHaveText(/Distance/);
       }),
+  );
+
+  it.effect("charts duration for imported activities without distance", () =>
+    Effect.gen(function* () {
+      const { state } = yield* Fixture;
+      yield* Ref.update(state, (data) => {
+        const overview = data.overview;
+        const workout = overview?.recentWorkouts[0];
+        if (!overview || !workout) return data;
+        return {
+          ...data,
+          overview: {
+            ...overview,
+            trends: [{ ...workout, activityType: "Tai Chi", status: "completed" }],
+          },
+        };
+      });
+      const router = yield* Router.Router;
+      yield* router.navigate("/workouts?activity=Tai%20Chi");
+      const play = yield* playApp;
+      yield* play
+        .expect(HtmlLocator.role("tab", { name: "Tai Chi" }))
+        .toHaveAttribute("aria-selected", "true");
+      yield* play
+        .expect(HtmlLocator.role("group", { name: "Duration across 1 session" }))
+        .toExist();
+    }),
   );
 });
 const dialog = (name: string) => HtmlLocator.role("dialog", { name });
@@ -351,6 +426,8 @@ const CommandTestClient = Layer.effect(
   PlannerHttp,
   Effect.gen(function* () {
     const traffic = yield* MutationTraffic;
+    const completedHabit = yield* Ref.make(true);
+    const habitAttempts = yield* Ref.make(0);
     const task = {
       id: "task",
       title: "Draft agenda",
@@ -367,14 +444,27 @@ const CommandTestClient = Layer.effect(
             ...state,
             reads: state.reads + 1,
           }));
+          const completed = yield* Ref.get(completedHabit);
           return response({
-            days: [],
+            days: url.searchParams.get("view") === "today"
+              ? initial.days.filter(({ date }) => date === monday).map((day) => ({
+                  ...day,
+                  habits: day.habits.map((entry) => ({ ...entry, completed })),
+                }))
+              : [],
             tasks: writes >= 2 ? [task] : [],
             goals: [],
             labels: [],
             blocks: [],
             overview: null,
           });
+        }
+        if (request.method === "PUT" && url.pathname === "/api/habits/read/completion") {
+          const attempt = yield* Ref.updateAndGet(habitAttempts, (count) => count + 1);
+          yield* Effect.sleep("1 second");
+          if (attempt === 1) return response({}, 500);
+          yield* Ref.set(completedHabit, false);
+          return response({ date: monday, completed: false });
         }
         if (request.method === "POST" && url.pathname === "/api/tasks") {
           const { writes } = yield* Ref.updateAndGet(traffic, (state) => ({
@@ -438,6 +528,31 @@ it.layer(
       expect(yield* Ref.get(traffic)).toEqual({ reads: 2, writes: 2 });
     }),
   );
+
+  it.effect("updates habit completion immediately and rolls back a failed save", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(mondayNoon);
+      const router = yield* Router.Router;
+      yield* router.navigate(`/day?day=${monday}`);
+      const play = yield* playApp;
+      const checkbox = HtmlLocator.role("checkbox", { name: "Complete Read" });
+      const taskCheckbox = HtmlLocator.role("checkbox", {
+        name: "Complete Plan the week",
+      });
+      yield* play.expect(checkbox).toBeChecked();
+      yield* play.click(checkbox);
+      yield* play.expect(checkbox).toBeChecked(false);
+      yield* play.expect(checkbox).toBeDisabled();
+      yield* play.expect(taskCheckbox).toBeDisabled(false);
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
+      yield* play.expect(checkbox).toBeChecked();
+      yield* play.click(checkbox);
+      yield* play.expect(checkbox).toBeChecked(false);
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeChecked(false);
+    }),
+  );
 });
 
 it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
@@ -465,7 +580,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         .toExist();
       yield* play.click(button("Read a book"));
       yield* play.expect(dialog("Edit personal goal")).toExist();
-      yield* play.click(button("Cancel"));
+      yield* play.click(button("Close"));
       yield* play.expect(checkbox).toBeChecked(false);
       yield* play.click(checkbox);
       yield* play.expect(dialog("Edit personal goal")).toBeAbsent();
@@ -545,14 +660,14 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(remove).toBeAbsent();
       yield* play.click(edit);
       yield* play.expect(dialog("Edit task")).toExist();
-      yield* play.click(button("Cancel"));
+      yield* play.click(button("Close"));
       yield* play.click(checkbox);
       yield* play
         .expect(HtmlLocator.role("checkbox", { name: "Complete Draft agenda" }))
         .toHaveAttribute("aria-checked", "true");
       yield* play.expect(dialog("Edit task")).toBeAbsent();
       expect((yield* Ref.get(actions)).at(-1)).toEqual(
-        Action.CompleteTask({ id: "task", completed: true }),
+        Action.UpdateTask({ id: "task", payload: { completed: true } }),
       );
       yield* play.click(edit);
       const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
@@ -561,7 +676,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         name: "Delete this item?",
       });
       yield* play.expect(confirmation).toExist();
-      yield* play.click(Locator.inside(confirmation, button("Cancel")));
+      yield* play.click(Locator.inside(confirmation, button("Close")));
       yield* play.expect(confirmation).toBeAbsent();
       expect(
         (yield* Ref.get(actions)).some(({ _tag }) => _tag === "Delete"),
@@ -627,6 +742,73 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
 
 const playDay = TestClock.setTime(mondayNoon).pipe(Effect.andThen(playApp));
 
+for (const route of ["/calendar?month=2026-08", `/week?week=${monday}`]) {
+  it.layer(TestApp(route), { buildPerTest: true })(route, (it) => {
+    it.effect("shows compact workout rows that open the editor", () =>
+      Effect.gen(function* () {
+        const { state } = yield* Fixture;
+        yield* Ref.update(state, (data) => ({
+          ...data,
+          days: data.days.map((day) => ({
+            ...day,
+            workouts:
+              day.date === monday
+                ? (data.overview?.trends.slice(0, 1) ?? [])
+                : day.date === wednesday
+                  ? (data.overview?.recentWorkouts ?? [])
+                  : day.workouts,
+          })),
+        }));
+        const play = yield* playDay;
+        const run = Locator.inside(taskZone(monday), button("Running"));
+        yield* play
+          .expect(
+            Locator.inside(
+              taskZone(wednesday),
+              button("Swimming"),
+            ),
+          )
+          .toExist();
+        const completion = (date: string, activity: string) =>
+          Locator.inside(
+            taskZone(date),
+            HtmlLocator.role("checkbox", { name: `Complete ${activity}` }),
+          );
+        yield* play.expect(completion(monday, "Running")).toBeChecked();
+        const swim = completion(wednesday, "Swimming");
+        yield* play.expect(swim).toBeChecked(false);
+        yield* play.click(swim);
+        yield* play.expect(swim).toBeChecked();
+        yield* play.expect(dialog("Edit workout")).toBeAbsent();
+        yield* play.click(run);
+        yield* play
+          .expect(
+            Locator.inside(
+              dialog("Edit workout"),
+              HtmlLocator.role("combobox", { name: "Activity" }),
+            ),
+          )
+          .toHaveText(/Running/);
+        yield* play.click(HtmlLocator.role("combobox", { name: "Activity" }));
+        yield* play.click(HtmlLocator.role("option", { name: "Yoga" }));
+        yield* play
+          .expect(HtmlLocator.role("combobox", { name: "Activity" }))
+          .toHaveText(/Yoga/);
+        yield* play.click(button("Close"));
+        yield* play.drop(taskZone(tuesday), {
+          data: { [workoutDragType]: "first-run" },
+        });
+        yield* play.expect(run).toBeAbsent();
+        yield* play.expect(Locator.inside(taskZone(tuesday), button("Running"))).toExist();
+        const { actions } = yield* Fixture;
+        expect((yield* Ref.get(actions)).at(-1)).toEqual(
+          Action.UpdateWorkout({ id: "first-run", payload: { startDate: dateTime(tuesday, "07:00") } }),
+        );
+      }),
+    );
+  });
+}
+
 it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
   "Calendar",
   (it) => {
@@ -663,6 +845,31 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
       }),
     );
 
+    it.effect("creates items for an empty calendar day", () =>
+      Effect.gen(function* () {
+        const play = yield* playDay;
+        const create = button("Create for Tuesday, August 25, 2026");
+        yield* play.click(create);
+        yield* play
+          .expect(HtmlLocator.role("menuitem", { name: "Time goal" }))
+          .toBeAbsent();
+        yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
+        yield* play
+          .expect(
+            Locator.inside(dialog("Add task"), HtmlLocator.label("Scheduled date")),
+          )
+          .toHaveValue("2026-08-25");
+        yield* play.click(button("Close"));
+        yield* play.click(create);
+        yield* play.click(HtmlLocator.role("menuitem", { name: "Workout" }));
+        yield* play
+          .expect(
+            Locator.inside(dialog("Add workout"), HtmlLocator.label("Start")),
+          )
+          .toHaveValue("2026-08-25T08:00");
+      }),
+    );
+
     it.effect(
       "shows interactive day plans and creates items from the header",
       () =>
@@ -682,14 +889,14 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
             .toBeChecked();
           yield* play.click(Locator.inside(day, button("Plan the week")));
           yield* play.expect(dialog("Edit task")).toExist();
-          yield* play.click(button("Cancel"));
+          yield* play.click(button("Close"));
           yield* play.click(button("Create"));
           yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
           yield* play.expect(dialog("Add task")).toExist();
           yield* play
             .expect(HtmlLocator.label("Scheduled date"))
             .toHaveValue("2026-08-01");
-          yield* play.click(button("Cancel"));
+          yield* play.click(button("Close"));
           yield* play.click(button("Create"));
           yield* play.click(HtmlLocator.role("menuitem", { name: "Time" }));
           yield* play.expect(dialog("Add time block")).toExist();
@@ -746,7 +953,7 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
           yield* play
             .expect(Locator.inside(dialog(name), HtmlLocator.label(field)))
             .toHaveValue(value);
-          yield* play.click(Locator.inside(dialog(name), button("Cancel")));
+          yield* play.click(Locator.inside(dialog(name), button("Close")));
         }
       }),
     );
@@ -772,7 +979,7 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
     );
 
     it.effect(
-      "keeps habit editing in the context menu and completion in the row",
+      "opens habit editing from the row without changing completion",
       () =>
         Effect.gen(function* () {
           const play = yield* playDay;
@@ -783,10 +990,14 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
             HtmlLocator.role("checkbox", { name: "Complete Read" }),
           );
           yield* play.expect(checkbox).toBeChecked();
+          yield* play.click(Locator.inside(row, button("Read")));
+          yield* play.expect(dialog("Edit habit")).toExist();
+          yield* play.click(button("Close"));
+          yield* play.expect(checkbox).toBeChecked();
           yield* play.keydown(row, "ContextMenu");
           yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
           yield* play.expect(dialog("Edit habit")).toExist();
-          yield* play.click(button("Cancel"));
+          yield* play.click(button("Close"));
           yield* play.click(checkbox);
           yield* play.expect(checkbox).toBeChecked(false);
           yield* play.expect(dialog("Edit habit")).toBeAbsent();
@@ -842,6 +1053,32 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
 it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
   "Week timeline",
   (it) => {
+    it.effect("prefills the date from the selected weekday's create menu", () =>
+      Effect.gen(function* () {
+        const play = yield* playDay;
+        const createTuesday = button("Create for Tuesday, August 18, 2026");
+        const createWednesday = button("Create for Wednesday, August 19, 2026");
+        yield* play.click(createTuesday);
+        yield* play
+          .expect(createWednesday)
+          .toHaveAttribute("aria-expanded", "false");
+        yield* play.click(HtmlLocator.role("menuitem", { name: "Habit" }));
+        yield* play
+          .expect(
+            Locator.inside(dialog("Add habit"), HtmlLocator.label("Start date")),
+          )
+          .toHaveValue(tuesday);
+        yield* play.click(button("Close"));
+        yield* play.click(createWednesday);
+        yield* play.click(HtmlLocator.role("menuitem", { name: "Time" }));
+        yield* play
+          .expect(
+            Locator.inside(dialog("Add time block"), HtmlLocator.label("Start")),
+          )
+          .toHaveValue(`${wednesday}T09:00`);
+      }),
+    );
+
     it.effect("labels the current and adjacent weeks without a year", () =>
       Effect.gen(function* () {
         const play = yield* playDay;
@@ -877,17 +1114,7 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
           .expect(Locator.inside(taskZone(monday), button("Plan the week")))
           .toBeAbsent();
         expect((yield* Ref.get(actions)).at(-1)).toEqual(
-          Action.Save({
-            editor: {
-              kind: "task",
-              id: "scheduled-task",
-              fields: {
-                title: "Plan the week",
-                notes: "Review priorities",
-                date: tuesday,
-              },
-            },
-          }),
+          Action.UpdateTask({ id: "scheduled-task", payload: { date: tuesday } }),
         );
       }),
     );
@@ -951,13 +1178,17 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
       }),
     );
 
-    it.effect("requests a cross-day move and an edge resize by keyboard", () =>
+    it.effect("requests a cross-day move and resizes both edges by keyboard", () =>
       Effect.gen(function* () {
         const play = yield* playApp;
         const { actions } = yield* Fixture;
         yield* play.keydown(button(/^Edit Writing session:/), "ArrowRight", {
           alt: true,
         });
+        yield* play.keydown(
+          button("Adjust block start time: Writing session"),
+          "ArrowUp",
+        );
         yield* play.keydown(
           button("Adjust block end time: Writing session"),
           "ArrowDown",
@@ -970,6 +1201,7 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
           ),
         ).toEqual([
           [dateTime(tuesday, "10:00"), dateTime(tuesday, "11:00")],
+          [dateTime(monday, "09:50"), dateTime(monday, "11:00")],
           [dateTime(monday, "10:00"), dateTime(monday, "11:10")],
         ]);
       }),

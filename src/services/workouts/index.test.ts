@@ -90,6 +90,45 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
       15000,
     );
 
+    it("matches a planned activity to its Apple Health name", () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const service = yield* Workouts;
+          const sql = yield* SqlClient.SqlClient;
+          const startDate = "2042-01-11T13:00:00.000Z";
+          const plan = yield* service.create({
+            activityType: "Functional Strength Training",
+            status: "planned",
+            startDate,
+            durationMinutes: 30,
+            notes: "Keep the plan notes",
+          });
+          const importedId = `test-import-${crypto.randomUUID()}`;
+          yield* Effect.addFinalizer(() =>
+            sql`DELETE FROM workouts WHERE id IN ${sql.in([plan.id, importedId])}`.pipe(
+              Effect.orDie,
+            ),
+          );
+          expect(
+            yield* service.import([
+              {
+                ...plan,
+                id: importedId,
+                activityType: "FunctionalStrengthTraining",
+                status: "completed",
+                sourceName: "Apple Watch",
+                notes: undefined,
+              },
+            ]),
+          ).toEqual({ imported: 1, plansReplaced: 1 });
+          expect(yield* service.get({ id: plan.id })).toBeUndefined();
+          expect(yield* service.get({ id: importedId })).toMatchObject({
+            status: "completed",
+            notes: "Keep the plan notes",
+          });
+        }).pipe(Effect.scoped, Effect.provide(TestLive)),
+      ));
+
     it(
       "migrates, creates, updates, reconciles and re-imports without losing data",
       () =>
@@ -210,6 +249,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                 heartRate: { average: 140 },
               },
             ]);
+            const beforeToggle = yield* service.get({ id: imported.id });
+            yield* service.update({ id: imported.id, payload: { status: "planned" } });
+            expect(yield* service.get({ id: imported.id })).toEqual({
+              ...beforeToggle,
+              status: "planned",
+            });
+            const nextStart = new Date(Date.parse(imported.startDate) + 86_400_000).toISOString();
+            const nextEnd = new Date(Date.parse(imported.endDate) + 86_400_000).toISOString();
+            const moved = yield* service.update({
+              id: imported.id,
+              payload: { startDate: nextStart },
+            });
+            expect(new Date(moved?.startDate ?? "").toISOString()).toBe(nextStart);
+            expect(new Date(moved?.endDate ?? "").toISOString()).toBe(nextEnd);
+            expect(moved).toEqual({
+              ...beforeToggle,
+              status: "planned",
+              startDate: moved?.startDate,
+              endDate: moved?.endDate,
+            });
             expect(
               yield* service.import([
                 {
@@ -222,10 +281,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             const rows = yield* service.list({ activityType });
             expect(rows).toHaveLength(1);
             expect(rows[0]).toMatchObject({
+              status: "planned",
+              startDate: moved?.startDate,
+              endDate: moved?.endDate,
               distanceKilometres: 5,
               notes: "Updated notes",
               heartRate: { average: 140 },
             });
+            yield* service.update({ id: imported.id, payload: { status: "completed" } });
             expect(
               (yield* service.summary({ days: 1 })).byActivityType[
                 activityType

@@ -87,9 +87,25 @@ export const WorkoutIdParams = Schema.Struct({
   id: Schema.String,
 }).annotate({ identifier: "WorkoutIdParams" });
 
+export const WorkoutActivityRow = Schema.Struct({
+  activityType: WorkoutPayload.fields.activityType,
+}).annotate({ identifier: "WorkoutActivityRow" });
+
+export const WorkoutUpdate = Schema.Struct({
+  activityType: Schema.optional(WorkoutPayload.fields.activityType),
+  status: Schema.optional(WorkoutPayload.fields.status),
+  startDate: Schema.optional(WorkoutPayload.fields.startDate),
+  durationMinutes: Schema.optional(WorkoutPayload.fields.durationMinutes),
+  indoor: WorkoutPayload.fields.indoor,
+  distanceKilometres: Schema.optional(Schema.NullOr(
+    Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)),
+  )),
+  notes: Schema.optional(Schema.NullOr(Schema.String)),
+}).annotate({ identifier: "WorkoutUpdate" });
+
 export const UpdateWorkoutRequest = Schema.Struct({
   id: Schema.String,
-  payload: WorkoutPayload,
+  payload: WorkoutUpdate,
 }).annotate({ identifier: "UpdateWorkoutRequest" });
 
 export const decodeWorkoutForm = (values: Record<string, string>) => {
@@ -124,6 +140,7 @@ export class WorkoutDataError extends Schema.TaggedError<WorkoutDataError>()(
 
 export type Workout = typeof Workout.Type;
 export type WorkoutPayload = typeof WorkoutPayload.Type;
+export type WorkoutUpdate = typeof WorkoutUpdate.Type;
 export type WorkoutSummary = typeof WorkoutSummary.Type;
 
 export type WorkoutSearchInput = {

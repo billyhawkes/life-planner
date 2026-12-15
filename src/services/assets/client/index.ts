@@ -58,6 +58,7 @@ export const Intake = Html.component({
                   label: "Upload files",
                   multiple: true,
                   uploadTrigger: "button",
+                  dialogCloseIcon: true,
                   access: { scopeKey: "planner-owner:intake", permissions: ["create"] },
                 },
               }),
@@ -66,6 +67,7 @@ export const Intake = Html.component({
         }),
         IntakeAssetTable(h, {
           props: {
+            dialogCloseIcon: true,
             access: {
               scopeKey: "planner-owner:intake",
               permissions: ["list", "read", "delete"],

@@ -18,6 +18,7 @@ import {
   AlertDialogTitle,
   AlertDialogViewport,
 } from "@/components/effectcn/alert-dialog";
+import { DialogCloseIcon } from "@/components/effectcn/dialog";
 import {
   Button,
   buttonVariants,
@@ -43,7 +44,7 @@ import { StatsSearch } from "@/routes/workouts/route";
 import { StatsView } from "@/routes/workouts/view";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
-import { MutatePlanner } from "./commands";
+import { hasOptimisticPlannerPatch, MutatePlanner } from "./commands";
 import { LoadPlanner, RetryPlanner, queryFiltersFor } from "./queries";
 import { Action, DeleteTarget, Editor, deleteTargetFor } from "./editor-state";
 import { ApplyTheme, PlannerTheme } from "./theme";
@@ -61,7 +62,8 @@ const Message = UiSchema.TaggedEnum({
   EditorExited: {},
   CloseConfirmation: {},
   ConfirmationExited: {},
-  Acted: { action: Action },
+  Acted: { action: Action, checkboxKey: Schema.optional(Schema.String) },
+  CheckboxSettled: { key: Schema.String, error: Schema.optional(Schema.String) },
   Confirmed: {},
   DeleteRequested: { target: DeleteTarget },
   TimerCancelRequested: { id: Schema.String },
@@ -191,6 +193,7 @@ export const App = Html.component({
     timerPrompt: Schema.NullOr(TimerPrompt),
     confirmationClosing: Schema.Boolean,
     busy: Schema.Boolean,
+    pendingCheckboxes: Schema.Array(Schema.String),
     error: Schema.String,
     notice: Schema.String,
     now: Schema.Number,
@@ -218,6 +221,7 @@ export const App = Html.component({
     timerPrompt: null,
     confirmationClosing: false,
     busy: false,
+    pendingCheckboxes: [],
     error: "",
     notice: "",
     now: props.now,
@@ -305,26 +309,44 @@ export const App = Html.component({
             confirmationClosing: false,
           })
         : $.model,
-    Acted: ($, { action }) =>
-      $.model.busy
-        ? $.model
-        : $.evolve({
-            busy: true,
-            openMenu: null,
-            taskDropDay: null,
-            error: "",
-            notice: "",
-          }).run(
-            mutate(
-              action,
-              action._tag === "AdjustBlock"
-                ? queryFiltersFor(
-                    $.model.route,
-                    plannerDate($.model.now, $.model.timeZone),
-                  )
-                : undefined,
-            ),
+    Acted: ($, { action, checkboxKey }) => {
+      if ($.model.busy) return $.model;
+      const filters = hasOptimisticPlannerPatch(action)
+        ? queryFiltersFor(
+            $.model.route,
+            plannerDate($.model.now, $.model.timeZone),
+          )
+        : undefined;
+      if (checkboxKey) {
+        if ($.model.pendingCheckboxes.includes(checkboxKey)) return $.model;
+        return $.evolve({
+          pendingCheckboxes: [...$.model.pendingCheckboxes, checkboxKey],
+          error: "",
+        }).run(
+          MutatePlanner.make({ action, filters }).pipe(
+            Command.match({
+              onSuccess: () => Message.CheckboxSettled({ key: checkboxKey }),
+              onFailure: ({ message }) =>
+                Message.CheckboxSettled({ key: checkboxKey, error: message }),
+            }),
           ),
+        );
+      }
+      return $.evolve({
+        busy: true,
+        openMenu: null,
+        taskDropDay: null,
+        error: "",
+        notice: "",
+      }).run(mutate(action, filters));
+    },
+    CheckboxSettled: ($, { key, error }) =>
+      $.evolve({
+        pendingCheckboxes: $.model.pendingCheckboxes.filter(
+          (pending) => pending !== key,
+        ),
+        ...(error ? { error } : {}),
+      }),
     DeleteRequested: ($, { target }) =>
       $.model.busy
         ? $.model
@@ -407,7 +429,9 @@ export const App = Html.component({
       busy: model.busy,
       edit: (editor: Editor) => Message.Edit({ editor }),
       remove: (target: DeleteTarget) => Message.DeleteRequested({ target }),
-      act: (action: Action) => Message.Acted({ action }),
+      act: (action: Action, checkboxKey?: string) =>
+        Message.Acted({ action, checkboxKey }),
+      pendingCheckboxes: model.pendingCheckboxes,
       openMenu: model.openMenu,
       menuOpened: (key: string) => Message.RequestedOpenPlannerMenu({ key }),
       menuClosed: (key: string) => Message.RequestedClosePlannerMenu({ key }),
@@ -491,11 +515,15 @@ export const App = Html.component({
         day: () => DayView(h, day, model.now, opts),
         calendar: () => CalendarView(h, filter.month, today, opts),
         workouts: (route) =>
-          StatsView(h, data.overview, route.search, patch, {
-            open: model.openMenu === "stats-range",
-            opened: opts.menuOpened("stats-range"),
-            closed: opts.menuClosed("stats-range"),
-          }),
+          StatsView(
+            h, data.overview, route.search, patch,
+            {
+              open: model.openMenu === "stats-range",
+              opened: opts.menuOpened("stats-range"),
+              closed: opts.menuClosed("stats-range"),
+            },
+            model.timeZone,
+          ),
       });
     return SidebarLayout(h, {
       props: {
@@ -645,8 +673,7 @@ export const App = Html.component({
                       },
                     }),
                   ),
-                 close: Message.CloseEditor(),
-                requestDelete: deletableEditor
+                 requestDelete: deletableEditor
                   ? Message.DeleteRequested({ target: deletableEditor })
                   : undefined,
               }),
@@ -665,7 +692,10 @@ export const App = Html.component({
                 AlertDialogBackdrop(h, dialog),
                 AlertDialogViewport(h, dialog).children(
                   AlertDialogPopup(h, dialog).children(
-                    AlertDialogHeader(h).children(
+                     dialog.initialFocus(
+                       DialogCloseIcon(h, dialog).attr("disabled", model.busy ? "" : undefined),
+                     ),
+                     AlertDialogHeader(h, { class: "pr-8" }).children(
                       AlertDialogTitle(h, dialog).children(
                         timerPrompt?._tag === "Discard"
                           ? "Cancel this timer?"
@@ -691,14 +721,6 @@ export const App = Html.component({
                         .attr("role", "alert")
                         .children(AlertTitle(h).children(model.error)),
                     AlertDialogFooter(h).children(
-                      dialog.initialFocus(
-                        dialog.close(
-                          Button(h, {
-                            variant: "outline",
-                            props: { disabled: model.busy },
-                          }).children("Cancel"),
-                        ),
-                      ),
                       Button(h, {
                         variant:
                           timerPrompt?._tag === "Limit"

@@ -6,6 +6,7 @@ import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import { Button } from "@/components/effectcn/button";
 import {
   DialogBackdrop,
+  DialogCloseIcon,
   DialogPopup,
   DialogTitle,
   DialogViewport,
@@ -39,6 +40,8 @@ import { goalStatuses } from "@/services/goals/schema";
 import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import type { Editor } from "@/app/editor-state";
+import { workoutActivity, workoutActivityChoices } from "@/services/workouts/activities";
+import { workoutActivityIcon } from "./workout-icon";
 
 export const names = {
   task: "task",
@@ -76,6 +79,7 @@ const select = (
 const formFields = (
   kind: Editor["kind"],
   labels: PlannerSnapshot["labels"],
+  activityType: string,
 ): FieldSpec[] => {
   const notes = field("notes", "Notes", "textarea", 2000);
   switch (kind) {
@@ -100,7 +104,12 @@ const formFields = (
       ];
     case "workout":
       return [
-        field("activityType", "Activity"),
+        select("activityType", "Activity", workoutActivityChoices(
+          activityType ? [activityType] : [],
+        ).map(({ value, label }) => [
+          activityType && value === workoutActivity(activityType).value ? activityType : label,
+          label,
+        ])),
         field("startDate", "Start", "datetime-local"),
         select("status", "Status", [
           ["planned", "Planned"],
@@ -163,11 +172,12 @@ export const modal = <Msg>(
         DialogBackdrop(h, dialog),
         DialogViewport(h, dialog).children(
           DialogPopup(h, dialog).children(
-            DialogTitle(h, dialog).children(options.title),
+             DialogTitle(h, dialog, { class: "pr-8" }).children(options.title),
             // Leave room for focus rings without shifting the form.
             h.section
               .class("-m-1.5 min-h-0 overflow-auto p-1.5")
-              .children(options.body()),
+               .children(options.body()),
+             DialogCloseIcon(h, dialog).attr("disabled", options.busy ? "" : undefined),
           ),
         ),
       ) ?? h.span.attr("hidden", ""),
@@ -185,7 +195,6 @@ export const editorForm = <Msg>(
     menuClosed: (key: string) => Msg;
     changeField: (name: string, value: string) => Msg;
     submit: (fields: Record<string, string>) => Msg;
-    close: Msg;
     requestDelete: Msg | undefined;
   },
 ) =>
@@ -202,7 +211,11 @@ export const editorForm = <Msg>(
             .class("grid min-w-0 gap-3 disabled:opacity-60")
             .attr("disabled", props.busy ? "" : undefined)
             .children(
-              formFields(props.editor.kind, props.labels).map((spec) => {
+              formFields(
+                props.editor.kind,
+                props.labels,
+                props.editor.fields.activityType ?? "",
+              ).map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
                 const id = `planner-editor-${spec.name}`;
                 if (spec.type === "icon") {
@@ -231,6 +244,11 @@ export const editorForm = <Msg>(
                   );
                 }
                 if (spec.choices) {
+                  const activityField = spec.name === "activityType";
+                  const activityIcon = (value: string) => {
+                    const Icon = workoutActivityIcon(value);
+                    return Icon(h, { size: 15 });
+                  };
                   const items = spec.choices.map(([value, label]) => ({
                     value,
                     label,
@@ -265,13 +283,17 @@ export const editorForm = <Msg>(
                         SelectTrigger(h, select, {
                           class: "w-full min-w-0",
                         }).children(
-                          SelectValue(h, select),
+                           activityField && activityIcon(value),
+                           SelectValue(h, select, {
+                             class: activityField ? "flex-1 text-start" : undefined,
+                           }),
                           SelectIcon(h, select),
                         ),
                         SelectPositioner(h, select)?.children(
                           SelectPopup(h, select).children(
                             items.map(({ value, label }) =>
-                              SelectItem(h, select, { value }).children(
+                               SelectItem(h, select, { value }).children(
+                                 activityField && activityIcon(value),
                                 SelectItemText(h, select).children(label),
                                 SelectItemIndicator(h, select, { value }),
                               ),
@@ -388,11 +410,6 @@ export const editorForm = <Msg>(
                 props: { type: "button", disabled: props.busy },
                 onPress: props.requestDelete,
               }).children("Delete"),
-            Button(h, {
-              variant: "outline",
-              props: { disabled: props.busy },
-              onPress: props.close,
-            }).children("Cancel"),
             Button(h, {
               props: { type: "submit", disabled: props.busy },
             }).children(props.busy ? "Saving…" : "Save"),

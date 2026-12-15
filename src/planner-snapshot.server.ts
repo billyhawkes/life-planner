@@ -17,7 +17,7 @@ import {
   readOptions,
   type ViewOptions,
 } from "@/services/workouts/helpers";
-import type { WorkoutDay, WorkoutOverview } from "@/services/workouts/schema";
+import type { Workout, WorkoutDay, WorkoutOverview } from "@/services/workouts/schema";
 
 type PlannerDay = WorkoutDay & {
   readonly habits: ReadonlyArray<HabitOccurrence>;
@@ -38,6 +38,8 @@ type DashboardData =
   | {
       readonly view: "stats";
       readonly overview: WorkoutOverview;
+      readonly recentWorkouts: readonly Workout[];
+      readonly activityTypes: readonly string[];
       readonly timeline: TimelineData;
     }
   | {
@@ -65,7 +67,7 @@ const loadDashboard = Effect.fn("Planner.loadSnapshot")(function* (
       view: "stats",
       timeline,
       overview: yield* workouts.overview({
-        activityType: options.activity === "cycling" ? "Cycling" : "Running",
+        activityType: options.activity,
         after:
           options.range === "all"
             ? undefined
@@ -73,6 +75,8 @@ const loadDashboard = Effect.fn("Planner.loadSnapshot")(function* (
                 Date.now() - Number(options.range) * 86400000,
               ).toISOString(),
       }),
+      recentWorkouts: yield* workouts.list({ limit: 500 }),
+      activityTypes: (yield* workouts.listActivityTypes({})).map(({ activityType }) => activityType),
     } satisfies DashboardData;
   }
   const tasks = yield* Tasks;
@@ -166,6 +170,8 @@ export const plannerHandler = HttpApiBuilder.group(
               ? {
                   ...data.overview,
                   currentPace: data.overview.currentPace ?? null,
+                  recentWorkouts: data.recentWorkouts,
+                  activityTypes: data.activityTypes,
                 }
               : null,
         } satisfies PlannerSnapshot;

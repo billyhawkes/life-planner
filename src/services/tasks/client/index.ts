@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import type { PlannerApi } from "@/lib/api-client";
-import { decodeTaskForm } from "../schema";
+import { decodeTaskForm, type TaskUpdate } from "../schema";
 
 export const taskWrites = {
   save: (
@@ -17,6 +17,6 @@ export const taskWrites = {
     ),
   remove: (api: PlannerApi["tasks"], id: string) =>
     api.deleteTask({ params: { id } }),
-  complete: (api: PlannerApi["tasks"], id: string, completed: boolean) =>
-    api.completeTask({ params: { id }, payload: { completed } }),
+  update: (api: PlannerApi["tasks"], id: string, payload: typeof TaskUpdate.Type) =>
+    api.updateTask({ params: { id }, payload }),
 };

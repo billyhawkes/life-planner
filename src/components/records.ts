@@ -5,8 +5,9 @@ import {
   Menu,
   Progress,
 } from "effect/ui/kit";
+import { DateTime } from "effect";
 import { GripVertical } from "@krak-stack/registry/lucide-effect";
-import { Button } from "@/components/effectcn/button";
+import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
   CheckboxIndicator,
   CheckboxRoot,
@@ -38,6 +39,8 @@ import {
   weeklyMinutes,
 } from "@/services/timeline/helpers";
 import { formatNumber, localDateTime } from "@/services/workouts/helpers";
+import { workoutActivityIcon } from "./workout-icon";
+import { defaultWorkoutActivity, workoutActivity } from "@/services/workouts/activities";
 import {
   Action,
   deleteTargetFor,
@@ -55,7 +58,8 @@ export type Options<Msg> = {
   busy: boolean;
   edit: (editor: Editor) => Msg;
   remove: (target: DeleteTarget) => Msg;
-  act: (action: Action) => Msg;
+  act: (action: Action, checkboxKey?: string) => Msg;
+  pendingCheckboxes: readonly string[];
   openMenu: string | null;
   menuOpened: (key: string) => Msg;
   menuClosed: (key: string) => Msg;
@@ -65,6 +69,7 @@ export type Options<Msg> = {
 };
 
 export const taskDragType = "application/x-life-planner-task";
+export const workoutDragType = "application/x-life-planner-workout";
 
 export const createEditor = (
   kind: Editor["kind"],
@@ -78,7 +83,7 @@ export const createEditor = (
     habit: { icon: DEFAULT_HABIT_ICON, startDate: day },
     goal: { status: "planned" },
     workout: {
-      activityType: "Running",
+      activityType: defaultWorkoutActivity.label,
       status: "planned",
       startDate: `${day}T08:00`,
       minutes: "30",
@@ -111,12 +116,22 @@ export const CreateMenu = <Msg>(
   {
     dashboard = false,
     compact = false,
-  }: { dashboard?: boolean; compact?: boolean } = {},
+    dayScoped = false,
+  }: { dashboard?: boolean; compact?: boolean; dayScoped?: boolean } = {},
 ) => {
-  const key = "create:header";
+  const key = dayScoped ? `create:day:${day}` : "create:header";
+  const menuLabel = dayScoped
+    ? `Create for ${new Date(`${day}T12:00`).toLocaleDateString("en", {
+        dateStyle: "full",
+      })}`
+    : "Create an item";
   const activeLabel = options.data.labels.find((label) => !label.archived);
   const items = createItems
-    .filter(({ value }) => value !== "goal" || dashboard)
+    .filter(({ value }) =>
+      dayScoped
+        ? value !== "goal" && value !== "label"
+        : value !== "goal" || dashboard,
+    )
     .map((item) => ({
       ...item,
       disabled: item.value === "block" && !activeLabel,
@@ -141,7 +156,7 @@ export const CreateMenu = <Msg>(
             return options.edit(
               createEditor(
                 item.value,
-                dashboard && item.value === "task" ? "" : day,
+                dashboard && !dayScoped && item.value === "task" ? "" : day,
                 activeLabel?.id,
               ),
             );
@@ -151,15 +166,19 @@ export const CreateMenu = <Msg>(
     view: (menu) =>
       h.div.children(
         MenuTrigger(h, menu, {
-          variant: "default",
+          variant: dayScoped ? "ghost" : "default",
+          size: dayScoped ? "icon-sm" : undefined,
           class: compact ? "max-[399px]:w-8.5 max-[399px]:px-0" : undefined,
-        }).children(
-          RecordIcon(h, "plus"),
-          h.span.class(compact && "max-[399px]:sr-only").children("Create"),
-        ),
+        })
+          .attr("aria-label", dayScoped ? menuLabel : undefined)
+          .children(
+            RecordIcon(h, "plus"),
+            !dayScoped &&
+              h.span.class(compact && "max-[399px]:sr-only").children("Create"),
+          ),
         MenuPositioner(h, menu).children(
           MenuPopup(h, menu)
-            .attr("aria-label", "Create an item")
+            .attr("aria-label", menuLabel)
             .children(
               items.map(({ value, label }) =>
                 MenuItem(h, menu, { value }).key(value).children(label),
@@ -170,15 +189,25 @@ export const CreateMenu = <Msg>(
   });
 };
 
-const rowClass =
-  "relative isolate flex min-w-0 items-center gap-1.5 rounded-md px-3 py-1 hover:bg-muted focus-within:bg-muted";
-const rowActionClass = "relative z-2 grid size-11 flex-none place-items-center";
-const compactActionClass = "pointer-fine:h-9 pointer-fine:w-8";
-const toggleClass = "cursor-pointer [&>[role=checkbox]]:size-5.5";
+const recordRowClass =
+  "flex min-w-0 items-center hover:bg-muted focus-within:bg-muted";
+const recordRowSpacing =
+  "min-h-11 gap-1.5 rounded-md px-2 py-0.5 pointer-fine:min-h-9";
+const rowClass = cn(recordRowClass, recordRowSpacing, "relative isolate");
+const compactRowSpacing = "min-h-11 gap-1.5 px-2 py-1 text-xs pointer-fine:min-h-8";
+const compactLeadingWidth = "w-5.5";
+const checkboxSlotClass = "grid w-7 shrink-0 place-items-center self-stretch";
+const checkboxLabelClass = cn(checkboxSlotClass, "relative z-2 cursor-pointer");
+const checkboxOnlyClass = cn(
+  checkboxSlotClass,
+  "pointer-events-none relative z-2 [&>[role=checkbox]]:pointer-events-auto",
+);
 const editClass =
   "flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-x-2 text-start after:absolute after:inset-0 after:z-1 after:content-['']";
 const roundedEditFocusClass =
   "after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
+const compactEditFocusClass =
+  "focus-visible:outline-hidden focus-visible:after:border-2 focus-visible:after:border-ring";
 const wrapEditClass = "flex-wrap gap-y-1";
 const titleClass = "font-medium wrap-anywhere";
 const notesClass = "mt-1 block truncate text-sm text-muted-foreground";
@@ -187,22 +216,97 @@ const badgeClass =
 
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
+  options: Options<Msg>,
   key: string,
   label: string,
   checked: boolean,
-  disabled: boolean,
-  change: (checked: boolean) => Msg,
-  className?: string,
+  change: (checked: boolean) => Action,
+  visuallyHidden = false,
 ) =>
   Checkbox(h, {
     key,
-    props: { checked, disabled },
-    onEmit: { Toggled: ({ checked }) => change(checked) },
+    props: {
+      checked,
+      disabled: options.busy || options.pendingCheckboxes.includes(key),
+    },
+    onEmit: { Toggled: ({ checked }) => options.act(change(checked), key) },
     view: (checkbox) =>
-      CheckboxRoot(h, checkbox, { class: className })
+      CheckboxRoot(h, checkbox, { class: visuallyHidden ? "sr-only" : "size-4.5" })
         .attr("aria-label", label)
         .children(CheckboxIndicator(h, checkbox)),
   });
+
+const recordItem = <Msg>(
+  h: Html.H<Msg>,
+  options: Options<Msg>,
+  item: {
+    name: string;
+    checkbox: View.Content<Msg>;
+    checked: boolean;
+  } & (
+    | { size: "icon"; icon: View.Content<Msg> }
+    | {
+        size?: "small" | "large";
+        editor: Editor;
+        icon?: View.Content<Msg>;
+        notes?: string;
+        drag?: { type: string; id: string } | undefined;
+      }
+  ),
+) => {
+  if (item.size === "icon")
+    return h.label
+      .class(
+        buttonVariants({
+          variant: item.checked ? "default" : "outline",
+          size: "icon-sm",
+          class:
+            "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
+        }),
+      )
+      .attr("title", item.name)
+      .children(item.checkbox, item.icon, h.span.class("sr-only").children(item.name));
+
+  const { name, editor, checkbox, checked, icon, notes, size, drag } = item;
+  const small = size === "small";
+  return h.div
+    .class(cn(rowClass, small && cn(compactRowSpacing, "rounded-none")))
+    .children(
+      h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
+      KitButton(h, { onPress: options.edit(editor) })
+        .class(
+          cn(
+            editClass,
+            "justify-start gap-x-1",
+            small ? compactEditFocusClass : roundedEditFocusClass,
+          ),
+        )
+        .attr("aria-label", name)
+        .children(
+          icon &&
+            h.span
+              .class(
+                "grid size-5.5 shrink-0 place-items-center [&_svg]:size-4",
+                checked && "text-muted-foreground",
+              )
+              .attr("aria-hidden", "true")
+              .children(icon),
+          h.span.class("min-w-0 flex-1").children(
+            h.span
+              .class("block truncate font-medium", checked && "text-muted-foreground")
+              .attr("title", name)
+              .children(name),
+            notes && h.small.class(notesClass).attr("title", notes).children(notes),
+          ),
+        ),
+      drag && !options.busy &&
+        h.span
+          .class("relative z-2 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
+          .attrs({ "aria-hidden": "true", title: "Drag to another day" })
+          .draggable({ [drag.type]: drag.id }, { effectAllowed: "move" })
+          .children(GripVertical(h, { size: 14 })),
+    );
+};
 
 const tasks = <Msg>(
   h: Html.H<Msg>,
@@ -224,75 +328,18 @@ const tasks = <Msg>(
             notes: task.notes,
           },
         };
-        return h.li
-          .key(task.id)
-          .class(
-            cn(
-              rowClass,
-              compact && "gap-0.5 rounded-none px-1 py-1 text-[0.8rem]",
-            ),
-          )
-          .children(
-            h.label
-              .class(
-                cn(
-                  rowActionClass,
-                  toggleClass,
-                  compact ? compactActionClass : "w-8 justify-items-start",
-                ),
-              )
-              .children(
-                completionCheckbox(
-                  h,
-                  `task-${task.id}`,
-                  `Complete ${task.title}`,
-                  task.completed,
-                  options.busy,
-                  (completed) =>
-                    options.act(
-                      Action.CompleteTask({ id: task.id, completed }),
-                    ),
-                ),
-              ),
-            KitButton(h, { onPress: options.edit(editor) })
-              .class(
-                cn(
-                  editClass,
-                  !compact && wrapEditClass,
-                  compact
-                    ? "focus-visible:outline-hidden focus-visible:after:border-2 focus-visible:after:border-ring"
-                    : roundedEditFocusClass,
-                ),
-              )
-              .attr("aria-label", task.title)
-              .children(
-                h.span
-                  .class("min-w-0", !compact && "flex-[1_1_5rem]")
-                  .children(
-                    h.span
-                      .class(
-                        titleClass,
-                        task.completed && "line-through opacity-60",
-                      )
-                      .children(task.title),
-                    !compact &&
-                      task.notes &&
-                      h.small
-                        .class(notesClass)
-                        .attr("title", task.notes)
-                        .children(task.notes),
-                  ),
-              ),
-            compact &&
-              !options.busy &&
-              h.span
-                .class(
-                  "relative z-2 grid h-9 w-6 shrink-0 cursor-grab place-items-center text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none",
-                )
-                .attrs({ "aria-hidden": "true", title: "Drag to another day" })
-                .draggable({ [taskDragType]: task.id }, { effectAllowed: "move" })
-                .children(GripVertical(h, { size: 14 })),
-          );
+        return h.li.key(task.id).children(recordItem(h, options, {
+          name: task.title,
+          checked: task.completed,
+          editor,
+          notes: compact ? "" : task.notes,
+          size: compact ? "small" : "large",
+          drag: compact ? { type: taskDragType, id: task.id } : undefined,
+          checkbox: completionCheckbox(
+            h, options, `task-${task.id}`, `Complete ${task.title}`, task.completed,
+            (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
+          ),
+        }));
       }),
     );
 
@@ -377,28 +424,24 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
               .attr("data-slot", "goal-row")
               .children(
                 h.label
-                  .class(
-                    cn(rowActionClass, toggleClass, "w-8 justify-items-start"),
-                  )
+                  .class(checkboxLabelClass)
                   .children(
                     completionCheckbox(
                       h,
+                      options,
                       `goal-${goal.id}`,
                       `Complete ${goal.title}`,
                       goal.status === "achieved",
-                      options.busy,
                       (completed) =>
-                        options.act(
-                          Action.Save({
-                            editor: {
-                              ...editor,
-                              fields: {
-                                ...editor.fields,
-                                status: completed ? "achieved" : "active",
-                              },
+                        Action.Save({
+                          editor: {
+                            ...editor,
+                            fields: {
+                              ...editor.fields,
+                              status: completed ? "achieved" : "active",
                             },
-                          }),
-                        ),
+                          },
+                        }),
                     ),
                   ),
                 KitButton(h, { onPress: options.edit(editor) })
@@ -467,7 +510,7 @@ export const taskPanel = <Msg>(
   );
 };
 
-export const taskDropDay = <Msg>(
+export const recordDropDay = <Msg>(
   h: Html.H<Msg>,
   date: string,
   options: Options<Msg>,
@@ -484,36 +527,80 @@ export const taskDropDay = <Msg>(
   return options.busy
     ? taskZone
     : taskZone
-        .dropTarget({ accepts: [taskDragType], dropEffect: "move" })
+        .dropTarget({ accepts: [taskDragType, workoutDragType], dropEffect: "move" })
         .on("dragenter", options.taskDropEntered(date))
         .on("dragleave", options.taskDropLeft(date))
         .on("drop", ({ data }) => {
-          const id = data[taskDragType];
+          const taskId = data[taskDragType];
+          const workoutId = data[workoutDragType];
           for (const day of options.data.days) {
-            const task = day.tasks.find((task) => task.id === id);
-            if (!task) continue;
-            if (day.date === date) return undefined;
-            return options.act(
-              Action.Save({
-                editor: {
-                  kind: "task",
-                  id: task.id,
-                  fields: { title: task.title, notes: task.notes, date },
-                },
-              }),
-            );
+            if (day.date === date) continue;
+            const task = day.tasks.find((task) => task.id === taskId);
+            if (task) return options.act(Action.UpdateTask({ id: task.id, payload: { date } }));
+            const workout = day.workouts.find((workout) => workout.id === workoutId);
+            if (workout) {
+              const days = (Date.parse(date) - Date.parse(day.date)) / 86_400_000;
+              const start = DateTime.makeZonedUnsafe(workout.startDate, { timeZone: options.timeZone });
+              const startDate = DateTime.formatIso(DateTime.add(start, { days }));
+              return options.act(Action.UpdateWorkout({ id: workout.id, payload: { startDate } }));
+            }
           }
         });
 };
+
+const workoutEditor = (workout: Day["workouts"][number]): Editor => {
+  const total = Math.round(workout.durationMinutes * 60);
+  return {
+    kind: "workout",
+    id: workout.id,
+    fields: {
+      activityType: workout.activityType,
+      status: workout.status,
+      startDate: localDateTime(new Date(workout.startDate)),
+      minutes: String(Math.floor(total / 60)),
+      seconds: String(total % 60),
+      indoor: String(workout.indoor),
+      distance: workout.distanceKilometres?.toString() ?? "",
+      notes: workout.notes ?? "",
+    },
+  };
+};
+
+const workoutList = <Msg>(
+  h: Html.H<Msg>,
+  items: Day["workouts"],
+  options: Options<Msg>,
+  compact: boolean,
+) =>
+  h.ul.class(!compact && "divide-y").children(
+    items.map((workout) => {
+      const { label } = workoutActivity(workout.activityType);
+      const Icon = workoutActivityIcon(workout.activityType);
+      return h.li.key(workout.id).children(recordItem(h, options, {
+        name: label,
+        checked: workout.status === "completed",
+        editor: workoutEditor(workout),
+        icon: Icon(h, { size: 16 }),
+        size: compact ? "small" : "large",
+        drag: compact ? { type: workoutDragType, id: workout.id } : undefined,
+        checkbox: completionCheckbox(
+          h, options, `workout-${workout.id}`, `Complete ${label}`,
+          workout.status === "completed",
+          (checked) => Action.UpdateWorkout({
+            id: workout.id, payload: { status: checked ? "completed" : "planned" },
+          }),
+        ),
+      }));
+    }),
+  );
 
 export const dayPlan = <Msg>(
   h: Html.H<Msg>,
   item: Day,
   options: Options<Msg>,
-  layout: "today" | "week" | "calendar",
+  layout: "today" | "compact",
 ) => {
   const today = layout === "today";
-  const calendar = layout === "calendar";
   const compact = !today;
   const dayPanel = (
     kind: "habit" | "workout",
@@ -549,14 +636,14 @@ export const dayPlan = <Msg>(
   return h.div
     .class(
       today && "grid grid-cols-1 gap-4",
-      compact && "flex min-w-0 flex-col [&>:not([data-slot=task-list])]:p-2.5",
+      compact && "flex min-w-0 flex-col",
     )
     .children(
       today && taskPanel(h, item.tasks, options, item.date),
       dayPanel(
         "habit",
         item.habits.length > 0,
-        h.ul.class(today ? "divide-y" : "flex flex-wrap gap-2").children(
+        h.ul.class(today ? "divide-y" : "flex flex-wrap gap-1.5 px-2 py-1").children(
           item.habits.map(({ habit, date, completed }) => {
             const key = `habit:${habit.id}:${date}`;
             const editor: Editor = {
@@ -573,9 +660,18 @@ export const dayPlan = <Msg>(
               { value: "edit", label: "Edit" },
               { value: "delete", label: "Delete" },
             ];
+            const checkbox = completionCheckbox(
+              h,
+              options,
+              `habit-${habit.id}-${date}`,
+              `Complete ${habit.name}`,
+              completed,
+              (checked) =>
+                Action.CompleteHabit({ id: habit.id, date, completed: checked }),
+              compact,
+            );
             return h.li
               .key(habit.id)
-              .class(today && "py-1")
               .children(
                 ContextMenu(h, {
                   key,
@@ -595,49 +691,21 @@ export const dayPlan = <Msg>(
                     contextMenu
                       .trigger(h.div.attr("data-habit", habit.name))
                       .children(
-                        h.label
-                          .class(
-                            "relative flex cursor-pointer items-center gap-2.5 rounded-md hover:bg-accent has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
-                            today
-                              ? "min-h-11 px-3"
-                              : "min-h-7 w-7.5 justify-center border p-0.5",
-                            compact &&
-                              completed &&
-                              "border-primary bg-accent text-primary",
-                          )
-                          .attr("title", habit.name)
-                          .children(
-                            completionCheckbox(
-                              h,
-                              `habit-${habit.id}-${date}`,
-                              `Complete ${habit.name}`,
-                              completed,
-                              options.busy,
-                              (checked) =>
-                                options.act(
-                                  Action.CompleteHabit({
-                                    id: habit.id,
-                                    date,
-                                    completed: checked,
-                                  }),
-                                ),
-                              today ? "size-5.5" : "sr-only",
-                            ),
-                            h.span
-                              .class(
-                                "grid place-items-center",
-                                !(compact && completed) &&
-                                  "text-muted-foreground",
-                              )
-                               .children(HabitIconView(h, habit.icon)),
-                            h.span
-                              .class(
-                                today
-                                  ? "min-w-0 text-sm wrap-anywhere"
-                                  : "sr-only",
-                              )
-                              .children(habit.name),
-                          ),
+                         today
+                           ? recordItem(h, options, {
+                               name: habit.name,
+                               checked: completed,
+                               editor,
+                               checkbox,
+                               icon: HabitIconView(h, habit.icon),
+                             })
+                           : recordItem(h, options, {
+                               size: "icon",
+                               name: habit.name,
+                               checkbox,
+                               icon: HabitIconView(h, habit.icon),
+                               checked: completed,
+                             }),
                         ContextMenuPositioner(h, contextMenu).children(
                           ContextMenuPopup(h, contextMenu)
                             .attr("aria-label", `Actions for ${habit.name}`)
@@ -659,102 +727,7 @@ export const dayPlan = <Msg>(
       dayPanel(
         "workout",
         item.workouts.length > 0,
-        h.ul
-          .class(calendar ? "grid gap-2" : "grid min-w-0 gap-[0.15rem]")
-          .children(
-            item.workouts.map((workout) => {
-              const total = Math.round(workout.durationMinutes * 60);
-              const editor: Editor = {
-                kind: "workout",
-                id: workout.id,
-                fields: {
-                  activityType: workout.activityType,
-                  status: workout.status,
-                  startDate: localDateTime(new Date(workout.startDate)),
-                  minutes: String(Math.floor(total / 60)),
-                  seconds: String(total % 60),
-                  indoor: String(workout.indoor),
-                  distance:
-                    workout.distanceKilometres === undefined
-                      ? ""
-                      : String(workout.distanceKilometres),
-                  notes: workout.notes ?? "",
-                },
-              };
-              if (calendar)
-                return h.li
-                  .key(workout.id)
-                  .class(
-                    "flex items-center justify-between gap-1 rounded-sm border bg-card px-2 py-1 text-xs",
-                  )
-                  .children(
-                    h.div
-                      .class("min-w-0 wrap-anywhere")
-                      .children(
-                        h.small
-                          .class("block text-muted-foreground")
-                          .children(
-                            "Workout · ",
-                            h.time
-                              .attr("datetime", workout.startDate)
-                              .children(
-                                new Date(workout.startDate).toLocaleTimeString(
-                                  "en",
-                                  { hour: "numeric", minute: "2-digit" },
-                                ),
-                              ),
-                          ),
-                        h.strong.class("block").children(workout.activityType),
-                        h.span
-                          .class(badgeClass)
-                          .attr("data-status", workout.status)
-                          .children(workout.status),
-                        h.small
-                          .class("block text-muted-foreground")
-                          .children(
-                            `${formatNumber(workout.durationMinutes)} min${workout.distanceKilometres === undefined ? "" : ` · ${formatNumber(workout.distanceKilometres)} km`}`,
-                          ),
-                      ),
-                     Button(h, {
-                       variant: "ghost",
-                       size: "icon-sm",
-                       class: "shrink-0 [&_svg]:size-3.5",
-                       onPress: options.edit(editor),
-                     })
-                       .attrs({
-                         "aria-label": `Edit workout: ${workout.activityType}`,
-                       })
-                       .children(RecordIcon(h, "edit")),
-                  );
-              return h.li
-                .key(workout.id)
-                .class(
-                  "flex items-center",
-                  layout === "week" && "gap-1 py-[0.15rem]",
-                )
-                .children(
-                  Button(h, {
-                    variant: "ghost",
-                    class: cn(
-                      "h-auto min-w-0 flex-1 flex-wrap justify-start text-start whitespace-normal wrap-anywhere",
-                      layout === "week"
-                        ? "min-h-6 px-1 py-[0.15rem] text-xs"
-                        : "min-h-8 py-[0.35rem]",
-                    ),
-                    onPress: options.edit(editor),
-                  }).children(
-                    workout.activityType,
-                    h.small
-                      .class("text-muted-foreground")
-                      .children(
-                        compact
-                          ? `${formatNumber(workout.durationMinutes)} min`
-                          : `${workout.status} · ${formatNumber(workout.durationMinutes)} min${workout.distanceKilometres === undefined ? "" : ` · ${formatNumber(workout.distanceKilometres)} km`}`,
-                      ),
-                  ),
-                );
-            }),
-          ),
+        item.workouts.length > 0 && workoutList(h, item.workouts, options, compact),
       ),
     );
 };

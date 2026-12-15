@@ -5,10 +5,10 @@ import { DatabaseLive, DatabaseTest } from "@/db";
 import { dateKey } from "@/services/workouts/helpers";
 import {
   Task,
-  TaskCompletion,
   TaskDataError,
   TaskIdParams,
   TaskPayload,
+  UpdateTaskRequest,
 } from "./schema";
 
 const databaseError = (cause: unknown) =>
@@ -49,27 +49,16 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         ),
     });
     const updateQuery = SqlSchema.findOneOption({
-      Request: Schema.Struct({
-        id: Schema.String,
-        payload: TaskPayload,
-      }).annotate({ identifier: "UpdateTaskRequest" }),
+      Request: UpdateTaskRequest,
       Result: Task,
       execute: ({ id, payload }) => sql`
-        UPDATE tasks SET title = ${payload.title},
-          date = CASE WHEN completed THEN COALESCE(${payload.date}::date, date, ${dateKey(new Date())}::date)
-            ELSE ${payload.date}::date END,
-          notes = ${payload.notes} WHERE id = ${id}
-        RETURNING id, title, date::text, notes, completed`,
-    });
-    const completionQuery = SqlSchema.findOneOption({
-      Request: Schema.Struct({
-        id: Schema.String,
-        payload: TaskCompletion,
-      }).annotate({ identifier: "CompleteTaskRequest" }),
-      Result: Task,
-      execute: ({ id, payload }) => sql`
-        UPDATE tasks SET completed = ${payload.completed},
-          date = CASE WHEN ${payload.completed} THEN COALESCE(date, ${dateKey(new Date())}::date) ELSE date END
+        UPDATE tasks SET title = COALESCE(${payload.title ?? null}, title),
+          notes = COALESCE(${payload.notes ?? null}, notes),
+          completed = COALESCE(${payload.completed ?? null}, completed),
+          date = CASE WHEN COALESCE(${payload.completed ?? null}, completed)
+            THEN COALESCE(${payload.date ?? null}::date, date, ${dateKey(new Date())}::date)
+            WHEN ${payload.date !== undefined} THEN ${payload.date ?? null}::date
+            ELSE date END
         WHERE id = ${id}
         RETURNING id, title, date::text, notes, completed`,
     });
@@ -92,18 +81,8 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         createQuery(input).pipe(Effect.mapError(databaseError)),
     );
     const update = Effect.fn("Tasks.update")(
-      (input: { readonly id: string; readonly payload: TaskPayload }) =>
+      (input: typeof UpdateTaskRequest.Type) =>
         updateQuery(input).pipe(
-          Effect.map(Option.getOrUndefined),
-          Effect.mapError(databaseError),
-        ),
-    );
-    const setCompletion = Effect.fn("Tasks.setCompletion")(
-      (input: {
-        readonly id: string;
-        readonly payload: typeof TaskCompletion.Type;
-      }) =>
-        completionQuery(input).pipe(
           Effect.map(Option.getOrUndefined),
           Effect.mapError(databaseError),
         ),
@@ -114,7 +93,7 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         Effect.mapError(databaseError),
       ),
     );
-    return { list, get, create, update, setCompletion, remove };
+    return { list, get, create, update, remove };
   }),
 }) {
   static readonly baseLayer = Layer.effect(this, this.make);

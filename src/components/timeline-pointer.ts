@@ -7,7 +7,7 @@ import { dayRange } from "@/services/timeline/helpers";
 
 const gridSelector = "[data-timeline-day]";
 export const timelineBlockSurface =
-  "absolute inset-x-[0.3rem] rounded-[0.35rem] bg-[color-mix(in_srgb,var(--block-color)_13%,var(--card))]";
+  "absolute inset-x-[0.3rem] overflow-hidden rounded-[0.35rem] bg-[color-mix(in_srgb,var(--block-color)_13%,var(--card))] before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-1 before:bg-[color:var(--block-color)] before:content-['']";
 const decodeDay = Schema.decodeUnknownOption(HabitDate);
 const PointerBlock = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -28,7 +28,7 @@ export const TrackTimelinePointer = Mount.makeStream(
       const controller = new AbortController();
       const { signal } = controller;
       const preview = document.createElement("div");
-      preview.className = `${timelineBlockSurface} pointer-events-none z-5 min-h-5 truncate border-s-4 border-s-[color:var(--block-color)] px-[0.4rem] py-[0.15rem] text-xs font-medium text-foreground shadow-sm`;
+      preview.className = `${timelineBlockSurface} pointer-events-none z-5 min-h-5 ps-3 pe-[0.4rem] py-[0.15rem] text-xs font-medium text-ellipsis whitespace-nowrap text-foreground shadow-sm`;
       preview.setAttribute("aria-hidden", "true");
       preview.setAttribute("data-timeline-preview", "");
 

@@ -35,7 +35,7 @@ export const tasksHandler = HttpApiBuilder.group(AppApi, "tasks", (handlers) =>
       Effect.gen(function* () {
         const tasks = yield* Tasks;
         const task = yield* tasks
-          .setCompletion({ id: params.id, payload })
+          .update({ id: params.id, payload })
           .pipe(Effect.mapError(internalServerError));
         if (!task) return yield* new HttpApiError.NotFound({});
         return task;

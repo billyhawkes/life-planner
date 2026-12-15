@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { BlockPayload } from "@/services/timeline/schema";
+import { UpdateWorkoutRequest } from "@/services/workouts/schema";
+import { UpdateTaskRequest } from "@/services/tasks/schema";
 
 const Kind = Schema.Literals([
   "task",
@@ -33,12 +35,13 @@ export const Action = UiSchema.TaggedEnum({
   Save: { editor: Editor },
   AdjustBlock: { id: Schema.String, payload: BlockPayload },
   Delete: DeleteTarget.fields,
-  CompleteTask: { id: Schema.String, completed: Schema.Boolean },
+  UpdateTask: UpdateTaskRequest.fields,
   CompleteHabit: {
     id: Schema.String,
     date: Schema.String,
     completed: Schema.Boolean,
   },
+  UpdateWorkout: UpdateWorkoutRequest.fields,
   Start: { labelId: Schema.String, confirmMaximum: Schema.Boolean },
   Stop: { id: Schema.String },
   CancelTimer: { id: Schema.String },

@@ -27,14 +27,54 @@ const save = (http: PlannerApi, { kind, id, fields }: Editor) => {
   }
 };
 
+export const hasOptimisticPlannerPatch = (action: Action) =>
+  action._tag === "AdjustBlock" ||
+  action._tag === "CompleteHabit" ||
+  (action._tag === "UpdateWorkout" && action.payload.status !== undefined);
+
 export class MutatePlanner extends Command.Service<MutatePlanner>()(
   "MutatePlanner",
   {
     args: { action: Action, filters: Schema.optional(PlannerFilters) },
     success: Schema.String,
     error: PlannerMutationError,
-    optimistic: ({ action, filters }) =>
-      action._tag === "AdjustBlock" && filters
+    optimistic: ({ action, filters }) => {
+      if (!filters) return [];
+      if (action._tag === "CompleteHabit")
+        return [
+          LoadPlanner.patch(filters, (snapshot) => ({
+            ...snapshot,
+            days: snapshot.days.map((day) =>
+              day.date !== action.date
+                ? day
+                : {
+                    ...day,
+                    habits: day.habits.map((entry) =>
+                      entry.habit.id === action.id
+                        ? { ...entry, completed: action.completed }
+                        : entry,
+                    ),
+                  },
+            ),
+          })),
+        ];
+      if (action._tag === "UpdateWorkout" && action.payload.status !== undefined) {
+        const { status } = action.payload;
+        return [
+          LoadPlanner.patch(filters, (snapshot) => ({
+            ...snapshot,
+            days: snapshot.days.map((day) => ({
+              ...day,
+              workouts: day.workouts.map((workout) =>
+                workout.id === action.id
+                  ? { ...workout, status }
+                  : workout,
+              ),
+            })),
+          })),
+        ];
+      }
+      return action._tag === "AdjustBlock"
         ? [
             LoadPlanner.patch(filters, (snapshot) => ({
               ...snapshot,
@@ -45,9 +85,10 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
               ),
             })),
           ]
-        : [],
+        : [];
+    },
     invalidates: ({ action }) =>
-      action._tag === "AdjustBlock" ? [LoadPlanner] : [],
+      hasOptimisticPlannerPatch(action) ? [LoadPlanner] : [],
   },
 ) {
   static readonly live = this.toLayer(
@@ -90,12 +131,8 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                 }
                 break;
               }
-              case "CompleteTask":
-                yield* taskWrites.complete(
-                  http.tasks,
-                  action.id,
-                  action.completed,
-                );
+              case "UpdateTask":
+                yield* taskWrites.update(http.tasks, action.id, action.payload);
                 break;
               case "CompleteHabit":
                 yield* habitWrites.complete(
@@ -104,6 +141,9 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                   action.date,
                   action.completed,
                 );
+                break;
+              case "UpdateWorkout":
+                yield* workoutWrites.update(http.workouts, action.id, action.payload);
                 break;
               case "Start":
                 yield* timelineWrites.start(http.timeline, {
@@ -135,7 +175,7 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                 }),
             ),
             Effect.tap(() =>
-              action._tag === "AdjustBlock"
+              hasOptimisticPlannerPatch(action)
                 ? Effect.void
                 : LoadPlanner.invalidate(),
             ),

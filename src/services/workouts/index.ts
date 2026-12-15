@@ -7,10 +7,12 @@ import {
   Workout,
   WorkoutDataError,
   WorkoutIdParams,
+  WorkoutActivityRow,
   WorkoutPayload,
   UpdateWorkoutRequest,
   type WorkoutSearchInput,
 } from "./schema";
+import { findWorkoutActivity } from "./activities";
 
 type ListInput = {
   readonly limit?: number;
@@ -32,12 +34,15 @@ const weekRange = (date = new Date()) => {
   return { start, end };
 };
 
+const planActivityKey = (activity: string) =>
+  findWorkoutActivity(activity)?.value ?? activity.trim().toLowerCase();
+
 const findMatchingPlan = (
   workout: Workout,
   plans: ReadonlyArray<Workout>,
   used: ReadonlySet<string>,
 ) => {
-  const activity = workout.activityType.trim().toLowerCase();
+  const activity = planActivityKey(workout.activityType);
   const start = Date.parse(workout.startDate);
   const matchWindow = 12 * 60 * 60 * 1000;
   let closest: Workout | undefined;
@@ -45,7 +50,7 @@ const findMatchingPlan = (
   for (const plan of plans) {
     if (
       used.has(plan.id) ||
-      plan.activityType.trim().toLowerCase() !== activity
+      planActivityKey(plan.activityType) !== activity
     )
       continue;
     const difference = Math.abs(Date.parse(plan.startDate) - start);
@@ -215,10 +220,15 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
         }>`SELECT duration_minutes / distance_kilometres AS pace FROM workouts
       WHERE status = 'completed' AND activity_type = 'Running' AND distance_kilometres > 0 AND start_date <= ${now.toISOString()}::timestamptz
       ORDER BY start_date DESC, id ASC LIMIT 1`;
+        const knownActivity = findWorkoutActivity(activityType);
+        const matchesActivity = knownActivity
+          ? sql`regexp_replace(lower(activity_type), '[^a-z0-9]', '', 'g') =
+                regexp_replace(lower(${knownActivity.label}::text), '[^a-z0-9]', '', 'g')`
+          : sql`lower(activity_type) = lower(${activityType}::text)`;
         const trends = yield* sql<{
           workout: unknown;
         }>`SELECT ${columns} FROM workouts
-      WHERE status = 'completed' AND activity_type = ${activityType} AND distance_kilometres > 0
+       WHERE status = 'completed' AND ${matchesActivity}
       AND ${after ? sql`start_date >= ${after}::timestamptz` : sql`TRUE`}
       ORDER BY start_date ASC, id ASC`.pipe(Effect.flatMap(decodeRows));
         return {
@@ -230,6 +240,15 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       },
       Effect.mapError(databaseError("Could not load training overview")),
     );
+
+    const listActivityTypes = SqlSchema.findAll({
+      Request: Schema.Struct({}).annotate({ identifier: "ListWorkoutActivityTypes" }),
+      Result: WorkoutActivityRow,
+      execute: () => sql`
+        SELECT DISTINCT activity_type AS "activityType"
+        FROM workouts ORDER BY "activityType"
+      `,
+    });
 
     const list = Effect.fn("Workouts.list")((input: ListInput) => {
       const filters = [sql`TRUE`];
@@ -321,16 +340,29 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       Request: UpdateWorkoutRequest,
       Result: workoutRow,
       execute: ({ id, payload }) =>
-        sql`UPDATE workouts SET ${sql.update(values(payload))} WHERE id = ${id} RETURNING ${columns}`,
+        sql`UPDATE workouts SET
+              activity_type = COALESCE(${payload.activityType?.trim() ?? null}, activity_type),
+              status = COALESCE(${payload.status ?? null}, status),
+              start_date = COALESCE(${payload.startDate ?? null}::timestamptz, start_date),
+              end_date = COALESCE(${payload.startDate ?? null}::timestamptz, start_date)
+                + COALESCE(
+                    make_interval(secs => ${payload.durationMinutes ?? null}::double precision * 60),
+                    end_date - start_date
+                  ),
+              duration_minutes = COALESCE(${payload.durationMinutes ?? null}, duration_minutes),
+              indoor = COALESCE(${payload.indoor ?? null}, indoor),
+              distance_kilometres = CASE WHEN ${payload.distanceKilometres !== undefined}
+                THEN ${payload.distanceKilometres ?? null}::double precision ELSE distance_kilometres END,
+              notes = CASE WHEN ${payload.notes !== undefined}
+                THEN ${payload.notes?.trim() || null}::text ELSE notes END,
+              updated_at = NOW()
+            WHERE id = ${id} RETURNING ${columns}`,
     });
     const update = Effect.fn("Workouts.update")(
       ({
         id,
         payload,
-      }: {
-        readonly id: string;
-        readonly payload: WorkoutPayload;
-      }) =>
+      }: typeof UpdateWorkoutRequest.Type) =>
         updateRow({ id, payload }).pipe(
           Effect.map(Option.map((row) => row.workout)),
           Effect.map(Option.getOrUndefined),
@@ -352,7 +384,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
               const existingIds = new Set(existing.map((row) => row.id));
               const planned = yield* sql<{
                 workout: unknown;
-              }>`SELECT ${columns} FROM workouts WHERE status = 'planned'`.pipe(
+              }>`SELECT ${columns} FROM workouts WHERE status = 'planned' AND imported = FALSE`.pipe(
                 Effect.flatMap(decodeRows),
               );
               const used = new Set<string>();
@@ -364,6 +396,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
                   used.add(plan.id);
                   yield* sql`DELETE FROM workouts WHERE id = ${plan.id}`;
                 }
+                // A repeat import refreshes source data without undoing planner changes to the schedule or status.
                 yield* sql`INSERT INTO workouts ${sql.insert({
                   id: workout.id,
                   activity_type: workout.activityType,
@@ -382,9 +415,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
                   notes: workout.notes ?? plan?.notes ?? null,
                   imported: true,
                 })} ON CONFLICT (id) DO UPDATE SET
-          activity_type = excluded.activity_type, status = 'completed',
-          start_date = excluded.start_date, end_date = excluded.end_date,
-          duration_minutes = excluded.duration_minutes, source_name = excluded.source_name,
+           activity_type = excluded.activity_type, source_name = excluded.source_name,
           indoor = excluded.indoor, imported = TRUE, updated_at = NOW(),
           distance_kilometres = coalesce(excluded.distance_kilometres, workouts.distance_kilometres),
           active_energy_kilocalories = coalesce(excluded.active_energy_kilocalories, workouts.active_energy_kilocalories),
@@ -418,6 +449,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       search,
       schedule,
       overview,
+      listActivityTypes,
       list,
       summary,
       create,

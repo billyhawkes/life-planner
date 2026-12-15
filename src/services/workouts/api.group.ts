@@ -14,6 +14,7 @@ import {
   WorkoutIndex,
   WorkoutListQuery,
   WorkoutPayload,
+  WorkoutUpdate,
   WorkoutSummary,
   WorkoutSummaryQuery,
 } from "./schema";
@@ -72,7 +73,7 @@ export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
   .add(
     HttpApiEndpoint.patch("updateWorkout", "/api/workouts/:id", {
       params: WorkoutIdParams,
-      payload: WorkoutPayload,
+      payload: WorkoutUpdate,
       success: Workout,
       error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
     }).annotate(OpenApi.Summary, "Update a workout or planned session"),
