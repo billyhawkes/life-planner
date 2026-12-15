@@ -26,7 +26,7 @@ it.effect("keeps editor fields until the close transition finishes", () =>
 it.effect("keeps confirmation content during exit without closing the editor on cancel", () =>
   Effect.gen(function* () {
     const story = yield* app;
-    const target = { kind: "label", id: "label" } as const;
+    const target = { kind: "project", id: "project" } as const;
     const editor = { ...target, fields: { name: "Reading" } };
 
     story

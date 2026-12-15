@@ -31,7 +31,7 @@ import {
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { cn } from "@/lib/cn";
-import { goalStatuses } from "@/services/goals/schema";
+import { defaultProjectColor, type Project } from "@/services/timeline/schema";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import {
   blockMinutes,
@@ -50,6 +50,7 @@ import {
 import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import { HabitIconView, RecordIcon } from "./record-icon";
 import { panel } from "./panel";
+import { PlannerRoute } from "@/router";
 
 type Day = PlannerSnapshot["days"][number];
 export type Options<Msg> = {
@@ -79,9 +80,15 @@ export const createEditor = (
   kind,
   id: null,
   fields: {
-    task: { title: "", date: day },
+    task: { title: "", date: day, projectId: "" },
     habit: { icon: DEFAULT_HABIT_ICON, startDate: day },
-    goal: { status: "planned" },
+    project: {
+      status: "planned",
+      goalType: "minimum",
+      goalMinutes: "0",
+      weeklyGoalMinutes: "0",
+      color: defaultProjectColor,
+    },
     workout: {
       activityType: defaultWorkoutActivity.label,
       status: "planned",
@@ -89,12 +96,6 @@ export const createEditor = (
       minutes: "30",
       seconds: "0",
       indoor: "false",
-    },
-    label: {
-      goalType: "minimum",
-      goalMinutes: "0",
-      weeklyGoalMinutes: "0",
-      color: "#327b68",
     },
     block: { labelId, startTime: `${day}T09:00`, endTime: `${day}T10:00` },
   }[kind],
@@ -104,8 +105,7 @@ const createItems = [
   { value: "task", label: "Task" },
   { value: "workout", label: "Workout" },
   { value: "habit", label: "Habit" },
-  { value: "goal", label: "Personal goal" },
-  { value: "label", label: "Time goal" },
+  { value: "project", label: "Project" },
   { value: "block", label: "Time" },
 ] as const;
 
@@ -125,16 +125,12 @@ export const CreateMenu = <Msg>(
         dateStyle: "full",
       })}`
     : "Create an item";
-  const activeLabel = options.data.labels.find((label) => !label.archived);
+  const activeProject = options.data.projects.find((project) => !project.archived);
   const items = createItems
-    .filter(({ value }) =>
-      dayScoped
-        ? value !== "goal" && value !== "label"
-        : value !== "goal" || dashboard,
-    )
+    .filter(({ value }) => !dayScoped || value !== "project")
     .map((item) => ({
       ...item,
-      disabled: item.value === "block" && !activeLabel,
+      disabled: item.value === "block" && !activeProject,
     }));
   return Menu(h, {
     key,
@@ -157,7 +153,7 @@ export const CreateMenu = <Msg>(
               createEditor(
                 item.value,
                 dashboard && !dayScoped && item.value === "task" ? "" : day,
-                activeLabel?.id,
+                activeProject?.id,
               ),
             );
         }
@@ -211,8 +207,6 @@ const roundedEditFocusClass =
 const compactEditFocusClass =
   "focus-visible:outline-hidden focus-visible:after:border-2 focus-visible:after:border-ring";
 const notesClass = "mt-1 block truncate text-sm text-muted-foreground";
-const badgeClass =
-  "inline-flex items-center rounded-sm bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground";
 
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
@@ -260,24 +254,24 @@ const recordItem = <Msg>(
     | { variant: "habit"; size: "icon"; icon: View.Content<Msg> } & RecordCompletion
     | {
         size: RecordRowSize;
-        editor: Editor;
         notes?: string;
         drag?: { type: string; id: string } | undefined;
       } & (
         | {
-            variant: "goal";
-             detail: View.Content<Msg>;
+            variant: "project";
+            id: string;
+            detail: View.Content<Msg>;
             action?: View.Content<Msg>;
-            meter?: View.Content<Msg>;
+            meter?: View.Content<Msg> | undefined;
           }
-        | RecordCompletion & (
-            | { variant: "task" }
+        | RecordCompletion & { editor: Editor } & (
+            | { variant: "task"; projectName: string | undefined }
             | { variant: "workout" | "habit"; icon: View.Content<Msg> }
           )
       )
   ),
 ) => {
-  const checkbox = item.variant !== "goal" && completionCheckbox(
+  const checkbox = item.variant !== "project" && completionCheckbox(
     h, options, item.completionKey, `Complete ${item.name}`, item.checked, item.onCompletion,
     item.size === "icon"
       ? { class: "sr-only" }
@@ -295,38 +289,46 @@ const recordItem = <Msg>(
       .attr("title", item.name)
       .children(checkbox, item.icon, h.span.class("sr-only").children(item.name));
 
-  const { name, editor, notes, size, drag } = item;
+  const { name, notes, size, drag } = item;
   const small = size === "small";
-  const goal = item.variant === "goal";
-  const checked = !goal && item.checked;
-  const { detail, action, meter } = goal ? item : {};
+  const project = item.variant === "project";
+  const checked = !project && item.checked;
+  const { detail, action, meter } = project ? item : {};
+  const mainClass = cn(
+    editClass,
+    project ? "flex-wrap gap-y-1 no-underline" : "justify-start gap-x-1",
+    small ? compactEditFocusClass : roundedEditFocusClass,
+  );
+  const mainContent = h.span
+    .class(project ? "min-w-0 flex-[1_1_5rem]" : "min-w-0 flex-1")
+    .children(
+      h.span
+        .class(
+          "font-medium",
+          project ? "wrap-anywhere" : "block truncate",
+          checked && "text-muted-foreground",
+        )
+        .attr("title", name)
+        .children(name),
+      notes && h.small.class(notesClass).attr("title", notes).children(notes),
+      item.variant === "task" && item.projectName &&
+        h.small
+          .class("block truncate text-xs text-muted-foreground")
+          .attr("title", item.projectName)
+          .children(item.projectName),
+    );
   return h.div
     .class(cn(rowClass(size), meter !== undefined && "flex-wrap gap-y-1"))
     .children(
       checkbox && h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
-      KitButton(h, { onPress: options.edit(editor) })
-        .class(
-          cn(
-            editClass,
-            goal ? "flex-wrap gap-y-1" : "justify-start gap-x-1",
-            small ? compactEditFocusClass : roundedEditFocusClass,
-          ),
-        )
-        .attr("aria-label", name)
-        .children(
-          h.span.class(goal ? "min-w-0 flex-[1_1_5rem]" : "min-w-0 flex-1").children(
-            h.span
-              .class(
-                "font-medium",
-                goal ? "wrap-anywhere" : "block truncate",
-                checked && "text-muted-foreground",
-              )
-              .attr("title", name)
-              .children(name),
-            notes && h.small.class(notesClass).attr("title", notes).children(notes),
-          ),
-          detail,
-        ),
+      project
+        ? h.a.class(mainClass)
+            .attrs({ href: PlannerRoute.project.href({ params: { id: item.id } }), "aria-label": name })
+            .children(mainContent, detail)
+        : KitButton(h, { onPress: options.edit(item.editor) })
+            .class(mainClass)
+            .attr("aria-label", name)
+            .children(mainContent),
       action !== undefined
         ? h.span.class("relative z-2 shrink-0").children(action)
         : drag && !options.busy &&
@@ -357,11 +359,13 @@ const tasks = <Msg>(
             title: task.title,
             date: task.date ?? "",
             notes: task.notes,
+            projectId: task.projectId ?? "",
           },
         };
         return h.li.key(task.id).children(recordItem(h, options, {
           variant: "task",
           name: task.title,
+          projectName: options.data.projects.find((project) => project.id === task.projectId)?.name,
           checked: task.completed,
           editor,
           notes: size === "small" ? "" : task.notes,
@@ -384,7 +388,7 @@ const emptyRecords = <Msg>(
     icon: Parameters<typeof RecordIcon>[1];
     title: string;
     description: string;
-    action: View.Content<Msg>;
+    action: View.Content<Msg> | undefined;
   },
 ) =>
   h.div
@@ -418,75 +422,23 @@ export const addRecord = <Msg>(
     onPress: options.edit(editor),
   }).children(RecordIcon(h, "plus"), label);
 
-export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
-  const empty = options.data.goals.length === 0;
-  const add = addRecord(
-    h,
-    options,
-    createEditor("goal", ""),
-    "Add personal goal",
-    { primary: empty },
-  );
-  return panel(
-    h,
-    "Personal goals",
-    empty
-      ? emptyRecords(h, {
-          icon: "circle-check",
-          title: "No personal goals yet",
-          description: "Add something you’d like to work toward.",
-          action: add,
-        })
-      : h.ul.class("divide-y").children(
-          options.data.goals.map((goal) => {
-            const editor: Editor = {
-              kind: "goal",
-              id: goal.id,
-              fields: {
-                title: goal.title,
-                status: goal.status,
-                notes: goal.notes,
-              },
-            };
-            return h.li
-              .key(goal.id)
-              .attr("data-slot", "goal-row")
-              .children(
-                recordItem(h, options, {
-                  variant: "goal",
-                  size: "large",
-                  name: goal.title,
-                  notes: goal.notes,
-                  editor,
-                  detail: h.span
-                    .class(
-                      cn(
-                        badgeClass,
-                        "flex-none bg-muted text-muted-foreground data-[status=active]:bg-brand-soft data-[status=active]:text-brand-soft-foreground data-[status=achieved]:bg-accent data-[status=achieved]:text-accent-foreground",
-                      ),
-                    )
-                    .attr("data-status", goal.status)
-                    .children(goalStatuses[goal.status]),
-                }),
-              );
-          }),
-        ),
-    { action: empty ? undefined : add },
-  );
-};
-
 export const taskPanel = <Msg>(
   h: Html.H<Msg>,
   items: Day["tasks"],
   options: Options<Msg>,
-  date?: string,
+  { date, projectId, archived = false }: {
+    date?: string;
+    projectId?: string;
+    archived?: boolean;
+  } = {},
 ) => {
-  const inbox = date === undefined;
+  const inbox = date === undefined && projectId === undefined;
   const title = inbox ? "Inbox" : "Tasks";
+  const editor = createEditor("task", date ?? "");
   const add = addRecord(
     h,
     options,
-    createEditor("task", date ?? ""),
+    { ...editor, fields: { ...editor.fields, projectId: projectId ?? "" } },
     "Add task",
     { primary: items.length === 0 },
   );
@@ -497,15 +449,17 @@ export const taskPanel = <Msg>(
       ? tasks(h, items, options, "large")
       : emptyRecords(h, {
           icon: inbox ? "inbox" : "calendar",
-          title: inbox ? "Your inbox is empty" : "No tasks scheduled",
+          title: inbox ? "Your inbox is empty" : projectId ? "No project tasks yet" : "No tasks scheduled",
           description: inbox
             ? "Capture a task now and schedule it later."
-            : "Add a task to plan what you’ll do on this day.",
-          action: add,
+            : projectId
+              ? "Tasks linked to this project will appear here."
+              : "Add a task to plan what you’ll do on this day.",
+          action: archived ? undefined : add,
         }),
     {
-      action: items.length > 0 ? add : undefined,
-      slot: inbox ? undefined : "today-records",
+      action: items.length > 0 && !archived ? add : undefined,
+      slot: date === undefined ? undefined : "today-records",
     },
   );
 };
@@ -637,7 +591,7 @@ export const dayPlan = <Msg>(
       compact && "flex min-w-0 flex-col",
     )
     .children(
-      today && taskPanel(h, item.tasks, options, item.date),
+      today && taskPanel(h, item.tasks, options, { date: item.date }),
       dayPanel(
         "habit",
         item.habits.length > 0,
@@ -735,118 +689,122 @@ export const todayPlan = <Msg>(
     );
 };
 
-export const timeGoals = <Msg>(
+export const projectEditor = (project: Project): Editor => ({
+  kind: "project",
+  id: project.id,
+  fields: {
+    name: project.name,
+    status: project.status,
+    notes: project.notes,
+    color: project.color,
+    goalType: project.goalType,
+    goalMinutes: String(project.goalMinutes),
+    weeklyGoalMinutes: String(project.weeklyGoalMinutes),
+  },
+});
+
+const projectRecord = <Msg>(
+  h: Html.H<Msg>,
+  day: string,
+  now: number,
+  options: Options<Msg>,
+  project: Project,
+) => {
+  const blocks = options.data.blocks.filter((block) => block.labelId === project.id);
+  const daily = project.weeklyGoalMinutes === 0 && project.goalMinutes > 0;
+  const minutes = daily
+    ? blocks.reduce(
+        (sum, block) => sum + blockMinutes(block, day, now, options.timeZone),
+        0,
+      )
+    : weeklyMinutes(blocks, day, now, options.timeZone);
+  const target = daily ? project.goalMinutes : project.weeklyGoalMinutes;
+  const session = blocks.find((block) => block.endTime === null);
+  const over = project.goalType === "maximum" && target > 0 && minutes > target;
+  return {
+    variant: "project" as const,
+    size: "large" as const,
+    name: project.name,
+    id: project.id,
+    detail: h.span
+      .class("tabular-nums", over ? "text-destructive" : "text-muted-foreground")
+      .children(
+        `${daily ? "Day: " : ""}${formatNumber(minutes / 60)}h${target > 0 ? ` / ${formatNumber(target / 60)}h` : ""}`,
+      ),
+    action: Button(h, {
+      variant: session ? "secondary" : "ghost",
+      size: "icon-sm",
+      props: { disabled: options.busy },
+      onPress: options.act(
+        session
+          ? Action.Stop({ id: session.id })
+          : Action.Start({ labelId: project.id, confirmMaximum: false }),
+      ),
+    })
+      .attrs({
+        "aria-label": session
+        ? `Stop timer for ${project.name}`
+        : `Start timer for ${project.name}`,
+        title: session ? "Stop and save" : "Start timer",
+      })
+      .children(RecordIcon(h, session ? "stop" : "play")),
+    meter:
+      target > 0
+        ? Progress(h, {
+            key: project.id,
+            props: {
+              max: target,
+              value: minutes,
+              valueText: `${duration(minutes)} tracked of ${duration(target)} ${project.goalType}`,
+            },
+            view: (progress) =>
+              ProgressRoot(h, progress, { class: "block" })
+                .attr("aria-label", `${project.name} ${daily ? "daily" : "weekly"} target`)
+                .children(
+                  ProgressTrack(h, progress, {
+                    class: "bg-muted ring-1 ring-border ring-inset",
+                  }).children(
+                    ProgressIndicator(h, progress, {
+                      class: over ? "bg-destructive" : "bg-[color:var(--goal-color)]",
+                    }),
+                  ),
+                ),
+          })
+        : undefined,
+  };
+};
+
+export const projects = <Msg>(
   h: Html.H<Msg>,
   day: string,
   now: number,
   options: Options<Msg>,
 ) => {
-  const labels = options.data.labels.filter((label) => !label.archived);
+  const active = options.data.projects.filter((project) => !project.archived);
   const add = addRecord(
     h,
     options,
-    createEditor("label", day),
-    "Add time goal",
-    { primary: labels.length === 0 },
+    createEditor("project", day),
+    "Add project",
+    { primary: active.length === 0 },
   );
   return panel(
     h,
-    "Time goals",
-    labels.length === 0
+    "Projects",
+    active.length === 0
       ? emptyRecords(h, {
           icon: "clock",
-          title: "No time goals yet",
-          description: "Set a target for how you want to spend your time.",
+          title: "No projects yet",
+          description: "Add something you want to work on or track time for.",
           action: add,
         })
       : h.ul.class("divide-y").children(
-          labels.map((label) => {
-            const blocks = options.data.blocks.filter(
-              (block) => block.labelId === label.id,
-            );
-            const daily =
-              label.weeklyGoalMinutes === 0 && label.goalMinutes > 0;
-            const minutes = daily
-              ? blocks.reduce(
-                  (sum, block) =>
-                    sum + blockMinutes(block, day, now, options.timeZone),
-                  0,
-                )
-              : weeklyMinutes(blocks, day, now, options.timeZone);
-            const target = daily ? label.goalMinutes : label.weeklyGoalMinutes;
-            const session = blocks.find((block) => block.endTime === null);
-            const over =
-              label.goalType === "maximum" && target > 0 && minutes > target;
-            return h.li
-              .key(label.id)
-              .attr("style", `--goal-color:${label.color}`)
-              .children(
-                recordItem(h, options, {
-                  variant: "goal",
-                  size: "large",
-                  name: label.name,
-                  editor: {
-                    kind: "label",
-                    id: label.id,
-                    fields: {
-                      name: label.name,
-                      color: label.color,
-                      goalType: label.goalType,
-                      goalMinutes: String(label.goalMinutes),
-                      weeklyGoalMinutes: String(label.weeklyGoalMinutes),
-                    },
-                  },
-                  detail: h.span
-                    .class("tabular-nums", over ? "text-destructive" : "text-muted-foreground")
-                    .children(
-                      `${daily ? "Day: " : ""}${formatNumber(minutes / 60)}h${target > 0 ? ` / ${formatNumber(target / 60)}h` : ""}`,
-                    ),
-                  action: Button(h, {
-                    variant: session ? "secondary" : "ghost",
-                    size: "icon-sm",
-                    props: { disabled: options.busy },
-                    onPress: options.act(
-                      session
-                        ? Action.Stop({ id: session.id })
-                        : Action.Start({ labelId: label.id, confirmMaximum: false }),
-                    ),
-                  })
-                    .attrs({
-                      "aria-label": session
-                        ? `Stop timer for ${label.name}`
-                        : `Start timer for ${label.name}`,
-                      title: session ? "Stop and save" : "Start timer",
-                    })
-                    .children(RecordIcon(h, session ? "stop" : "play")),
-                  meter:
-                    target > 0
-                      ? Progress(h, {
-                          key: label.id,
-                          props: {
-                            max: target,
-                            value: minutes,
-                            valueText: `${duration(minutes)} tracked of ${duration(target)} ${label.goalType}`,
-                          },
-                          view: (progress) =>
-                            ProgressRoot(h, progress, { class: "block" })
-                              .attr("aria-label", `${label.name} ${daily ? "daily" : "weekly"} goal`)
-                              .children(
-                                ProgressTrack(h, progress, {
-                                  class: "bg-muted ring-1 ring-border ring-inset",
-                                }).children(
-                                  ProgressIndicator(h, progress, {
-                                    class: over ? "bg-destructive" : "bg-[color:var(--goal-color)]",
-                                  }),
-                                ),
-                              ),
-                        })
-                      : h.p
-                          .class("text-center text-xs text-muted-foreground")
-                          .children("Set a target to see progress."),
-                }),
-              );
-          }),
+          active.map((project) =>
+            h.li.key(project.id).attr("style", `--goal-color:${project.color}`).children(
+              recordItem(h, options, projectRecord(h, day, now, options, project)),
+            ),
+          ),
         ),
-    { action: labels.length > 0 ? add : undefined },
+    { action: active.length > 0 ? add : undefined },
   );
 };

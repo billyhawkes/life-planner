@@ -14,6 +14,7 @@ describe("Task validation", () => {
       title: "Buy milk",
       date: null,
       notes: "",
+      projectId: null,
     });
     expect(
       (
@@ -70,6 +71,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ids.push(task.id);
             expect(task.completed).toBe(false);
             expect(task.date).toBeNull();
+            expect(task.projectId).toBeNull();
             expect(yield* tasks.get({ id: task.id })).toEqual(task);
             expect(
               (yield* tasks.list({})).find((row) => row.id === task.id),

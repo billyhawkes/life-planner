@@ -11,7 +11,7 @@ import {
   maximumWarning,
 } from "./helpers";
 import { dateKey } from "@/services/workouts/helpers";
-import { decodeBlockForm, decodeLabelForm } from "./schema";
+import { decodeBlockForm, decodeProjectForm } from "./schema";
 
 describe("Time validation", () => {
   it("warns at daily and weekly maximums, but not minimums or unset targets", () => {
@@ -69,7 +69,7 @@ describe("Time validation", () => {
   it("validates minimum and maximum goal types", async () => {
     for (const goalType of ["minimum", "maximum"] as const) {
       const payload = await Effect.runPromise(
-        decodeLabelForm({
+        decodeProjectForm({
           name: "Goal",
           goalType,
           goalMinutes: "60",
@@ -79,7 +79,7 @@ describe("Time validation", () => {
       expect(payload.goalType).toBe(goalType);
     }
     const result = await Effect.runPromise(
-      decodeLabelForm({
+      decodeProjectForm({
         name: "Goal",
         goalType: "other",
         goalMinutes: "60",
@@ -92,7 +92,7 @@ describe("Time validation", () => {
   it("validates label goals and block intervals", async () => {
     expect(
       await Effect.runPromise(
-        decodeLabelForm({
+        decodeProjectForm({
           name: " Guitar ",
           goalMinutes: "30",
           color: "#15803d",
@@ -100,6 +100,8 @@ describe("Time validation", () => {
       ),
     ).toEqual({
       name: "Guitar",
+      notes: "",
+      status: "planned",
       goalType: "minimum",
       goalMinutes: 30,
       weeklyGoalMinutes: 0,
@@ -109,7 +111,7 @@ describe("Time validation", () => {
       expect(
         (
           await Effect.runPromise(
-            decodeLabelForm({
+            decodeProjectForm({
               name: "Work",
               goalMinutes,
               color: "#15803d",
@@ -181,7 +183,7 @@ describe("Time validation", () => {
 
   it("validates weekly targets and clips totals at Monday week boundaries", async () => {
     const work = await Effect.runPromise(
-      decodeLabelForm({
+      decodeProjectForm({
         name: "Work",
         goalMinutes: "0",
         weeklyGoalMinutes: "2400",
@@ -193,7 +195,7 @@ describe("Time validation", () => {
       expect(
         (
           await Effect.runPromise(
-            decodeLabelForm({
+            decodeProjectForm({
               name: "Work",
               goalMinutes: "0",
               weeklyGoalMinutes,
@@ -244,8 +246,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             const name = `timeline-test-${crypto.randomUUID()}`;
             yield* Effect.addFinalizer(() =>
               Effect.gen(function* () {
-                yield* sql`DELETE FROM time_blocks WHERE label_id IN (SELECT id FROM time_labels WHERE name = ${name})`;
-                yield* sql`DELETE FROM time_labels WHERE name = ${name}`;
+                yield* sql`DELETE FROM time_blocks WHERE label_id IN (SELECT id FROM projects WHERE title = ${name})`;
+                yield* sql`DELETE FROM projects WHERE title = ${name}`;
               }).pipe(Effect.orDie),
             );
             yield* timeline.saveLabel({

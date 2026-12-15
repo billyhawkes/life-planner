@@ -6,14 +6,15 @@ import { maximumWarning } from "./helpers";
 import {
   BlockPayload,
   LabelPayload,
+  Project,
+  ProjectWrite,
   RunningBlockStart,
   TimeBlock,
   TimeBlockListRequest,
   TimeId,
-  TimeLabel,
   TimelineBlockWrite,
   TimelineError,
-  TimelineLabelWrite,
+  TimelineProjectUpdate,
   TimelineListRequest,
 } from "./schema";
 
@@ -35,11 +36,11 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               }),
         ),
       );
-    const labelList = SqlSchema.findAll({
+    const projectList = SqlSchema.findAll({
       Request: TimelineListRequest,
-      Result: TimeLabel,
+      Result: Project,
       execute: () =>
-        sql`SELECT id, name, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM time_labels ORDER BY created_at, id`,
+        sql`SELECT id, title AS name, status, notes, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM projects ORDER BY created_at, id`,
     });
     const blockList = SqlSchema.findAll({
       Request: TimeBlockListRequest,
@@ -49,21 +50,24 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
     });
     const labelById = SqlSchema.findOneOption({
       Request: TimeId,
-      Result: TimeLabel,
+      Result: Project,
       execute: ({ id }) =>
-        sql`SELECT id, name, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM time_labels WHERE id = ${id}`,
+        sql`SELECT id, title AS name, status, notes, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM projects WHERE id = ${id}`,
     });
     const archiveLabel = SqlSchema.findOneOption({
       Request: TimeId,
       Result: TimeId,
       execute: ({ id }) =>
-        sql`UPDATE time_labels SET archived = true WHERE id = ${id} RETURNING id`,
+        sql`UPDATE projects SET archived = true WHERE id = ${id} RETURNING id`,
     });
-    const updateLabel = SqlSchema.findOneOption({
-      Request: TimelineLabelWrite,
+    const updateProject = SqlSchema.findOneOption({
+      Request: TimelineProjectUpdate,
       Result: TimeId,
       execute: ({ id, payload }) =>
-        sql`UPDATE time_labels SET name = ${payload.name}, goal_type = ${payload.goalType ?? "minimum"}, goal_minutes = ${payload.goalMinutes}, weekly_goal_minutes = ${payload.weeklyGoalMinutes}, color = ${payload.color} WHERE id = ${id} RETURNING id`,
+        sql`UPDATE projects SET title = ${payload.name}, notes = coalesce(${payload.notes ?? null}, notes),
+          status = coalesce(${payload.status ?? null}, status), goal_type = ${payload.goalType},
+          goal_minutes = ${payload.goalMinutes}, weekly_goal_minutes = ${payload.weeklyGoalMinutes}, color = ${payload.color}
+          WHERE id = ${id} RETURNING id`,
     });
     const overlappingBlock = SqlSchema.findOneOption({
       Request: TimelineBlockWrite,
@@ -89,23 +93,33 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       execute: ({ id }) =>
         sql`DELETE FROM time_blocks WHERE id = ${id} RETURNING id`,
     });
+    const listProjects = (input: typeof TimelineListRequest.Type) =>
+      protect(projectList(input));
     const listLabels = (input: typeof TimelineListRequest.Type) =>
-      protect(labelList(input));
+      listProjects(input).pipe(
+        Effect.map((projects) =>
+          projects.map(({ status: _status, notes: _notes, ...tracking }) => tracking),
+        ),
+      );
     const listBlocks = (input: typeof TimeBlockListRequest.Type) =>
       protect(blockList(input));
-    const saveLabel = Effect.fn("Timeline.saveLabel")(function* (input: {
+    const saveProject = Effect.fn("Timeline.saveProject")(function* (input: {
       id?: string;
-      payload: LabelPayload;
+      payload: typeof ProjectWrite.Type;
     }) {
-      const payload = yield* Schema.decodeUnknownEffect(LabelPayload)(
+      const payload = yield* Schema.decodeUnknownEffect(ProjectWrite)(
         input.payload,
       );
       if (input.id) {
-        const updated = yield* updateLabel({ id: input.id, payload });
-        if (Option.isNone(updated)) return yield* fail("Label not found.");
+        const updated = yield* updateProject({ id: input.id, payload });
+        if (Option.isNone(updated)) return yield* fail("Project not found.");
       } else
-        yield* sql`INSERT INTO time_labels (id, name, goal_type, goal_minutes, weekly_goal_minutes, color) VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.goalType ?? "minimum"}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color})`;
+        yield* sql`INSERT INTO projects (id, title, notes, status, goal_type, goal_minutes, weekly_goal_minutes, color)
+          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? ""}, ${payload.status ?? "planned"},
+            ${payload.goalType}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color})`;
     }, protect);
+    const saveLabel = ({ id, payload }: { id?: string; payload: LabelPayload }) =>
+      saveProject({ id, payload: { ...payload, goalType: payload.goalType ?? "minimum" } });
     const lock = sql`SELECT pg_advisory_xact_lock(7319042)`;
     const removeLabel = Effect.fn("Timeline.removeLabel")(
       (input: { id: string }) =>
@@ -115,7 +129,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               yield* lock;
               const removed = yield* archiveLabel(input);
               if (Option.isNone(removed))
-                return yield* fail("Time goal not found.");
+                return yield* fail("Project not found.");
             }),
           ),
         ),
@@ -141,9 +155,9 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               yield* lock;
               const label = yield* labelById({ id: payload.labelId });
               if (Option.isNone(label))
-                return yield* fail("Choose an existing label.");
+                return yield* fail("Choose an existing project.");
               if (label.value.archived && !input.id)
-                return yield* fail("Choose an active time goal.");
+                return yield* fail("Choose an active project.");
               const overlapping = yield* overlappingBlock({
                 id: input.id ?? "",
                 payload,
@@ -170,7 +184,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               yield* lock;
               const label = yield* labelById({ id: input.labelId });
               if (Option.isNone(label) || label.value.archived)
-                return yield* fail("Choose an active time goal.");
+                return yield* fail("Choose an active project.");
               if (!input.confirmMaximum) {
                 const warning = maximumWarning(
                   label.value,
@@ -231,6 +245,8 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       ),
     );
     return {
+      listProjects,
+      saveProject,
       listLabels,
       listBlocks,
       saveLabel,

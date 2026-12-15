@@ -40,6 +40,7 @@ const initial: PlannerSnapshot = {
               id: "scheduled-task",
               title: "Plan the week",
               notes: "Review priorities",
+              projectId: null,
               date,
               completed: false,
             },
@@ -60,22 +61,28 @@ const initial: PlannerSnapshot = {
       },
     ],
   })),
-  goals: [
-    {
-      id: "goal",
-      title: "Read a book",
-      status: "active",
-      notes: "Read every day",
-    },
-  ],
   tasks: [],
-  labels: [
+  projects: [
     {
       id: "focus",
       name: "Focus",
+      status: "planned",
+      notes: "",
+      archived: false,
       goalType: "minimum",
       goalMinutes: 60,
       weeklyGoalMinutes: 300,
+      color: "#327b68",
+    },
+    {
+      id: "read-book",
+      name: "Read a book",
+      status: "active",
+      notes: "Read every day",
+      archived: false,
+      goalType: "minimum",
+      goalMinutes: 0,
+      weeklyGoalMinutes: 0,
       color: "#327b68",
     },
   ],
@@ -177,6 +184,7 @@ const TestServices = Layer.merge(
                   id: id ?? "task",
                   title: fields.title ?? "",
                   notes: fields.notes ?? "",
+                  projectId: fields.projectId || null,
                   date,
                   completed: previous?.completed ?? false,
                 };
@@ -205,12 +213,13 @@ const TestServices = Layer.merge(
                 const task = [...data.tasks, ...data.days.flatMap((day) => day.tasks)]
                   .find(({ id }) => id === action.id);
                 if (!task) return data;
-                const { title, date, notes, completed } = action.payload;
+                const { title, date, notes, projectId, completed } = action.payload;
                 const updated = {
                   ...task,
                   title: title ?? task.title,
                   date: date === undefined ? task.date : date,
                   notes: notes ?? task.notes,
+                  projectId: projectId === undefined ? task.projectId : projectId,
                   completed: completed ?? task.completed,
                 };
                 const days = updated.date && !data.days.some(({ date }) => date === updated.date)
@@ -225,19 +234,19 @@ const TestServices = Layer.merge(
                   })),
                 };
               });
-            if (action._tag === "Save" && action.editor.kind === "goal") {
+            if (action._tag === "Save" && action.editor.kind === "project") {
               const { id, fields } = action.editor;
-              const status: PlannerSnapshot["goals"][number]["status"] =
+              const status: PlannerSnapshot["projects"][number]["status"] =
                 fields.status === "achieved" ? "achieved" : "active";
               yield* Ref.update(state, (data) => ({
                 ...data,
-                goals: data.goals.map((goal) =>
-                  goal.id === id
+                projects: data.projects.map((project) =>
+                  project.id === id
                     ? {
-                        ...goal,
+                        ...project,
                         status,
                       }
-                    : goal,
+                    : project,
                 ),
               }));
             }
@@ -441,6 +450,7 @@ const CommandTestClient = Layer.effect(
       date: null,
       notes: "",
       completed: false,
+      projectId: null,
     };
     const client = HttpClient.make((request, url) =>
       Effect.gen(function* () {
@@ -460,8 +470,7 @@ const CommandTestClient = Layer.effect(
                 }))
               : [],
             tasks: writes >= 2 ? [task] : [],
-            goals: [],
-            labels: [],
+            projects: [],
             blocks: [],
             overview: null,
           });
@@ -500,8 +509,8 @@ it.layer(
   ).pipe(Layer.provideMerge(MutationTraffic.layer)),
   { buildPerTest: true },
 )("Planner HTTP commands", (it) => {
-  it("accepts time goal deletes and rejects unsupported kinds", () => {
-    expect(Schema.is(DeleteTarget)({ kind: "label", id: "focus" })).toBe(true);
+  it("accepts project deletes and rejects unsupported kinds", () => {
+    expect(Schema.is(DeleteTarget)({ kind: "project", id: "focus" })).toBe(true);
     expect(
       Schema.is(Action)({ _tag: "Delete", kind: "timer", id: "focus" }),
     ).toBe(false);
@@ -583,50 +592,99 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         .toHaveAttribute("src", "/icon.svg");
     }),
   );
-  it.effect("changes personal goal status from the editor without a row checkbox", () =>
+  it.effect("uses a single project editor for status and time targets", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
-      const row = Locator.attr("data-slot", "goal-row");
-      yield* play
-        .expect(Locator.inside(row, HtmlLocator.role("checkbox")))
-        .toBeAbsent();
-      yield* play.click(button("Read a book"));
-      yield* play.expect(dialog("Edit personal goal")).toExist();
+      const router = yield* Router.Router;
+      const projects = HtmlLocator.role("region", { name: "Projects" });
+      yield* play.expect(Locator.inside(projects, HtmlLocator.role("link", { name: "Read a book" })))
+        .toHaveAttribute("href", "/projects/read-book");
+      yield* play.expect(Locator.inside(projects, HtmlLocator.role("link", { name: "Focus" })))
+        .toHaveAttribute("href", "/projects/focus");
+      yield* play.expect(button("Start timer for Read a book")).toExist();
+      yield* play.click(Locator.inside(projects, button("Add project")));
+      yield* play.expect(dialog("Add project")).toExist();
+      yield* play.expect(HtmlLocator.label("Name")).toExist();
+      const settings = button("Additional settings");
+      yield* play.expect(settings).toHaveAttribute("aria-expanded", "false");
+      yield* play.click(settings);
+      yield* play.expect(settings).toHaveAttribute("aria-expanded", "true");
+      for (const field of ["Color", "Daily target (minutes)", "Weekly target (minutes)"]) {
+        yield* play.expect(HtmlLocator.label(field)).toExist();
+      }
+      yield* play.expect(HtmlLocator.role("combobox", { name: "Target type" })).toExist();
+      yield* play.click(settings);
+      yield* play.expect(settings).toHaveAttribute("aria-expanded", "false");
+      const status = HtmlLocator.role("combobox", { name: "Status" });
+      const statusIcon = Locator.attr("data-slot", "project-status-icon");
+      yield* play.expect(Locator.inside(status, statusIcon)).toExist();
+      yield* play.click(status);
+      for (const name of ["Not started", "In progress", "Achieved"]) {
+        yield* play.expect(
+          Locator.inside(HtmlLocator.role("option", { name }), statusIcon),
+        ).toExist();
+      }
+      yield* play.click(HtmlLocator.role("option", { name: "Not started" }));
+      yield* play.click(button("Close"));
+      yield* router.navigate("/projects/read-book");
+      yield* play.click(button("Edit project"));
+      yield* play.expect(dialog("Edit project")).toExist();
       yield* play.click(HtmlLocator.role("combobox", { name: "Status" }));
       yield* play.click(HtmlLocator.role("option", { name: "Achieved" }));
       yield* play.click(button("Save"));
-      yield* play.expect(dialog("Edit personal goal")).toBeAbsent();
-      yield* play
-        .expect(Locator.attr("data-status", "achieved"))
-        .toHaveText("Achieved");
+      yield* play.expect(dialog("Edit project")).toBeAbsent();
+      yield* play.click(button("Edit project"));
+      yield* play.expect(HtmlLocator.role("combobox", { name: "Status" })).toHaveText(/Achieved/);
     }),
   );
   it.effect(
-    "shows one weekly progress bar and opens the editor from the goal name",
+    "shows one weekly progress bar and starts a timer without leaving the project list",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
         yield* play
           .expect(
-            HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
+            HtmlLocator.role("progressbar", { name: "Focus weekly target" }),
           )
           .toExist();
         yield* play
-          .expect(HtmlLocator.role("progressbar", { name: "Focus daily goal" }))
+          .expect(HtmlLocator.role("progressbar", { name: "Focus daily target" }))
           .toBeAbsent();
-        yield* play.click(button("Focus"));
-        yield* play.expect(dialog("Edit time goal")).toExist();
-        yield* play
-          .expect(Locator.inside(dialog("Edit time goal"), button("Delete")))
-          .toExist();
-        yield* play.click(button("Close"));
         yield* play.click(button("Start timer for Focus"));
-        yield* play.expect(dialog("Edit time goal")).toBeAbsent();
+        yield* play.expect(HtmlLocator.role("region", { name: "Projects" })).toExist();
+        yield* play.expect(dialog("Edit project")).toBeAbsent();
         const { actions } = yield* Fixture;
         expect((yield* Ref.get(actions)).at(-1)).toEqual(
           Action.Start({ labelId: "focus", confirmMaximum: false }),
         );
       }),
+  );
+  it.effect("opens a project's task list and preselects the project for new tasks", () =>
+    Effect.gen(function* () {
+      const { state } = yield* Fixture;
+      const task = { id: "outline", title: "Write outline", date: monday, notes: "", completed: false };
+      yield* Ref.update(state, (data) => ({
+        ...data,
+        tasks: [
+          { ...task, projectId: "focus" },
+          { ...task, id: "unrelated", title: "Unrelated task", projectId: "read-book" },
+        ],
+      }));
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      yield* router.navigate("/projects/focus");
+      yield* play.expect(HtmlLocator.role("heading", { name: "Focus" })).toExist();
+      const tasks = HtmlLocator.role("region", { name: "Tasks" });
+      yield* play.expect(Locator.inside(tasks, button("Write outline"))).toExist();
+      yield* play.expect(button("Unrelated task")).toBeAbsent();
+      yield* play.click(Locator.inside(tasks, button("Add task")));
+      yield* play.expect(HtmlLocator.role("combobox", { name: "Project" })).toHaveText("Focus");
+      yield* play.fire(HtmlLocator.role("form", { name: "Add task form" }), "submit", {
+        fields: { title: "Review outline", date: "", notes: "", projectId: "focus" },
+        entries: [["title", "Review outline"], ["date", ""], ["notes", ""], ["projectId", "focus"]],
+      });
+      yield* play.expect(Locator.inside(tasks, button("Review outline"))).toExist();
+    }),
   );
   it.effect("creates, checks off, and deletes a task using the editor", () =>
     Effect.gen(function* () {
@@ -643,16 +701,22 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       );
       yield* play.expect(dialog("Add task")).toExist();
       yield* play.expect(HtmlLocator.label("Scheduled date")).toHaveValue("");
+      const projectSelect = HtmlLocator.role("combobox", { name: "Project" });
+      yield* play.expect(projectSelect).toHaveText(/No project/);
+      yield* play.click(projectSelect);
+      yield* play.click(HtmlLocator.role("option", { name: "Focus" }));
+      yield* play.expect(projectSelect).toHaveText(/Focus/);
       // HtmlPlay supplies the native submit payload explicitly.
       yield* play.fire(
         HtmlLocator.role("form", { name: "Add task form" }),
         "submit",
         {
-          fields: { title: "Draft agenda", notes: "", date: "" },
+          fields: { title: "Draft agenda", notes: "", date: "", projectId: "focus" },
           entries: [
             ["title", "Draft agenda"],
             ["notes", ""],
             ["date", ""],
+            ["projectId", "focus"],
           ],
         },
       );
@@ -660,7 +724,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(button("Draft agenda")).toExist();
       expect((yield* Ref.get(actions)).at(-1)).toMatchObject({
         _tag: "Save",
-        editor: { kind: "task", fields: { title: "Draft agenda" } },
+        editor: { kind: "task", fields: { title: "Draft agenda", projectId: "focus" } },
       });
 
       const checkbox = Locator.inside(
@@ -674,8 +738,10 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       );
       yield* play.expect(checkbox).toHaveAttribute("aria-checked", "false");
       yield* play.expect(remove).toBeAbsent();
+      yield* play.expect(Locator.inside(edit, Locator.text("Focus"))).toExist();
       yield* play.click(edit);
       yield* play.expect(dialog("Edit task")).toExist();
+      yield* play.expect(projectSelect).toHaveText(/Focus/);
       yield* play.click(button("Close"));
       yield* play.click(checkbox);
       yield* play
@@ -685,6 +751,15 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       expect((yield* Ref.get(actions)).at(-1)).toEqual(
         Action.UpdateTask({ id: "task", payload: { completed: true } }),
       );
+      yield* play.click(edit);
+      yield* play.click(projectSelect);
+      yield* play.click(HtmlLocator.role("option", { name: "No project" }));
+      yield* play.expect(projectSelect).toHaveText(/No project/);
+      yield* play.fire(HtmlLocator.role("form", { name: "Edit task form" }), "submit", {
+        fields: { title: "Draft agenda", notes: "", date: "", projectId: "no-project" },
+        entries: [["title", "Draft agenda"], ["notes", ""], ["date", ""], ["projectId", "no-project"]],
+      });
+      yield* play.expect(Locator.inside(edit, Locator.text("Focus"))).toBeAbsent();
       yield* play.click(edit);
       const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
       yield* play.click(editorDelete);
@@ -867,7 +942,7 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
         const create = button("Create for Tuesday, August 25, 2026");
         yield* play.click(create);
         yield* play
-          .expect(HtmlLocator.role("menuitem", { name: "Time goal" }))
+          .expect(HtmlLocator.role("menuitem", { name: "Project" }))
           .toBeAbsent();
         yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
         yield* play
@@ -1226,7 +1301,7 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
 );
 
 it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
-  "Week time goals",
+  "Week projects",
   (it) => {
     it.effect("counts the whole week when opening a midweek date", () =>
       Effect.gen(function* () {
@@ -1234,7 +1309,7 @@ it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
         yield* play.expect(grid(monday)).toExist();
         yield* play
           .expect(
-            HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
+            HtmlLocator.role("progressbar", { name: "Focus weekly target" }),
           )
           .toHaveAttribute("aria-valuenow", "60");
       }),

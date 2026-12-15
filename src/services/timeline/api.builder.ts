@@ -17,6 +17,21 @@ export const timelineHandler = HttpApiBuilder.group(
   "timeline",
   (handlers) =>
     handlers
+      .handle("createProject", ({ payload }) =>
+        Effect.flatMap(Timeline, (service) =>
+          service.saveProject({ payload }).pipe(Effect.mapError(timelineApiError)),
+        ),
+      )
+      .handle("updateProject", ({ params, payload }) =>
+        Effect.flatMap(Timeline, (service) =>
+          service.saveProject({ ...params, payload }).pipe(Effect.mapError(timelineApiError)),
+        ),
+      )
+      .handle("deleteProject", ({ params }) =>
+        Effect.flatMap(Timeline, (service) =>
+          service.removeLabel(params).pipe(Effect.mapError(timelineApiError)),
+        ),
+      )
       .handle("createLabel", ({ payload }) =>
         Effect.flatMap(Timeline, (service) =>
           service

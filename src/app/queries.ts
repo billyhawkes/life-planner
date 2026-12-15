@@ -24,6 +24,7 @@ export const queryFiltersFor = (
     activity: view === "stats" ? activity : "",
     range: view === "stats" ? range : "",
     sort: scheduled ? sort : "",
+    ...(route._tag === "project" && { projectId: route.params.id }),
   };
 };
 

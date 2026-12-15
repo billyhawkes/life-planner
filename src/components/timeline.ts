@@ -162,7 +162,7 @@ const dayGrid = <Msg>(
       dayRange(targetDay, timeZone).start,
     );
   };
-  const labels = options.data.labels;
+  const labels = options.data.projects;
   const selected =
     labels.find((label) => label.id === labelId && !label.archived) ??
     labels.find((label) => !label.archived);
@@ -334,14 +334,14 @@ const dayGrid = <Msg>(
 };
 
 const addTime = <Msg>(h: Html.H<Msg>, date: string, options: Options<Msg>) => {
-  const label = options.data.labels.find((label) => !label.archived);
+  const label = options.data.projects.find((label) => !label.archived);
   return addRecord(
     h,
     options,
     createEditor("block", date, label?.id),
     "Add time",
     { unavailable: !label },
-  ).attr("title", label ? undefined : "Add a time goal before logging time.");
+  ).attr("title", label ? undefined : "Add a project before logging time.");
 };
 
 export const dayTimeline = <Msg>(

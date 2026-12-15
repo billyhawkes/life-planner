@@ -4,6 +4,7 @@ import { dateKey } from "@/services/workouts/helpers";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
 import { DayRoute } from "./routes/day/route";
+import { ProjectRoute } from "./routes/projects/route";
 import { WorkoutsRoute } from "./routes/workouts/route";
 import { WeekRoute } from "./routes/week/route";
 
@@ -13,6 +14,7 @@ export const PlannerRoute = Route.union({
   week: WeekRoute,
   calendar: CalendarRoute,
   workouts: WorkoutsRoute,
+  project: ProjectRoute,
 });
 export type PlannerRoute = typeof PlannerRoute.Type;
 

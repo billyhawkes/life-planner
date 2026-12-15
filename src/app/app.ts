@@ -40,6 +40,7 @@ import {
 import { CalendarView } from "@/routes/calendar/view";
 import { DashboardView } from "@/routes/dashboard/view";
 import { DayView } from "@/routes/day/view";
+import { ProjectView } from "@/routes/projects/view";
 import { StatsSearch } from "@/routes/workouts/route";
 import { StatsView } from "@/routes/workouts/view";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
@@ -58,6 +59,7 @@ const Message = UiSchema.TaggedEnum({
   },
   Edit: { editor: Editor },
   ChangedEditorField: { name: Schema.String, value: Schema.String },
+  ToggledProjectSettings: { open: Schema.Boolean },
   CloseEditor: {},
   EditorExited: {},
   CloseConfirmation: {},
@@ -84,7 +86,8 @@ const TimerPrompt = UiSchema.TaggedEnum({
 });
 
 const descriptions = {
-  dashboard: "Manage your inbox, personal goals, and time targets.",
+  dashboard: "Manage your inbox and projects.",
+  project: "View and manage tasks linked to this project.",
   day: "See what’s planned and track how you spend your day.",
   week: "Plan workouts, tasks, and habits across the week.",
   calendar: "Browse your plans and activity by date.",
@@ -159,8 +162,7 @@ const periodNavigation = <Msg>(
 const empty: PlannerSnapshot = {
   days: [],
   tasks: [],
-  goals: [],
-  labels: [],
+  projects: [],
   blocks: [],
   overview: null,
 };
@@ -199,6 +201,7 @@ export const App = Html.component({
     now: Schema.Number,
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
+    projectSettingsOpen: Schema.Boolean,
     taskDropDay: Schema.NullOr(Schema.String),
     theme: PlannerTheme,
   }).annotate({ identifier: "LifePlannerModel" }),
@@ -227,6 +230,7 @@ export const App = Html.component({
     now: props.now,
     timeZone: props.timeZone,
     openMenu: null,
+    projectSettingsOpen: false,
     taskDropDay: null,
     theme: props.theme ?? "system",
   }),
@@ -275,10 +279,12 @@ export const App = Html.component({
         : $.evolve({
             editor,
             editorClosing: false,
+            projectSettingsOpen: false,
             openMenu: null,
             error: "",
             notice: "",
           }),
+    ToggledProjectSettings: ($, { open }) => $.evolve({ projectSettingsOpen: open }),
     ChangedEditorField: ($, { name, value }) =>
       $.model.editor && !$.model.editorClosing && !$.model.busy
         ? $.evolve({
@@ -423,6 +429,8 @@ export const App = Html.component({
     const day = filter.day || today;
     const result = h.queries.planner;
     const data = result._tag === "Success" ? result.value : empty;
+    const projectId = model.route._tag === "project" ? model.route.params.id : undefined;
+    const project = data.projects.find(({ id }) => id === projectId);
     const opts = {
       data,
       timeZone: model.timeZone,
@@ -443,7 +451,7 @@ export const App = Html.component({
       Message.ChangedStatsFilter({ search });
     const session = data.blocks.find((block) => block.endTime === null);
     const trackingLabel =
-      data.labels.find((label) => label.id === session?.labelId)?.name ??
+      data.projects.find((project) => project.id === session?.labelId)?.name ??
       "Time tracking";
     const elapsed = session
       ? Math.max(
@@ -511,6 +519,7 @@ export const App = Html.component({
     const page = () =>
       PlannerRoute.match(model.route, {
         dashboard: () => DashboardView(h, day, model.now, opts),
+        project: () => ProjectView(h, project, opts),
         week: () => WeekView(h, weekDay, model.now, opts),
         day: () => DayView(h, day, model.now, opts),
         calendar: () => CalendarView(h, filter.month, today, opts),
@@ -586,7 +595,7 @@ export const App = Html.component({
                   ),
                 ),
             result._tag === "Success" &&
-              view !== "workouts" &&
+              view !== "workouts" && view !== "project" &&
               CreateMenu(h, opts, createDay, {
                 dashboard: view === "dashboard",
                 compact: session !== undefined,
@@ -602,7 +611,7 @@ export const App = Html.component({
         content: [
           SidebarPageHeader(h, {
             props: {
-               title: period?.title ?? labels[view],
+               title: view === "project" ? (project?.name ?? "Project") : (period?.title ?? labels[view]),
                badge: period?.badge ? { label: period.badge } : undefined,
               description: descriptions[view],
             },
@@ -643,15 +652,17 @@ export const App = Html.component({
               editor &&
               editorForm(h, {
                 editor,
-                labels: data.labels.filter(
-                  (label) =>
-                    !label.archived ||
-                    (editor.kind === "block" &&
-                      editor.id &&
-                      label.id === editor.fields.labelId),
+                projects: data.projects.filter(
+                  (project) =>
+                    !project.archived ||
+                    (editor.id !== null &&
+                      ((editor.kind === "block" && project.id === editor.fields.labelId) ||
+                        (editor.kind === "task" && project.id === editor.fields.projectId))),
                 ),
                 busy: model.busy,
                 error: confirming ? "" : model.error,
+                projectSettingsOpen: model.projectSettingsOpen,
+                toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
                 openMenu: model.openMenu,
                 menuOpened: opts.menuOpened,
                 menuClosed: opts.menuClosed,
@@ -669,7 +680,9 @@ export const App = Html.component({
                                 editor.fields,
                                 model.timeZone,
                               )
-                            : fields,
+                            : editor.kind === "task"
+                              ? { ...fields, projectId: fields.projectId ?? editor.fields.projectId ?? "" }
+                              : fields,
                       },
                     }),
                   ),
@@ -701,8 +714,8 @@ export const App = Html.component({
                           ? "Cancel this timer?"
                           : timerPrompt?._tag === "Limit"
                             ? "Time limit reached"
-                            : model.deleteTarget?.kind === "label"
-                              ? "Delete this time goal?"
+                            : model.deleteTarget?.kind === "project"
+                              ? "Delete this project?"
                               : "Delete this item?",
                       ),
                       AlertDialogDescription(h, dialog).children(
@@ -710,8 +723,8 @@ export const App = Html.component({
                           ? "The time tracked in this session won’t be saved."
                           : timerPrompt?._tag === "Limit"
                             ? timerPrompt.message
-                            : model.deleteTarget?.kind === "label"
-                              ? "This removes the goal from active tracking. Its recorded time stays on the timeline."
+                            : model.deleteTarget?.kind === "project"
+                              ? "This removes the project from active tracking. Its recorded time stays on the timeline."
                               : "This action cannot be undone.",
                       ),
                     ),
@@ -739,8 +752,8 @@ export const App = Html.component({
                               : "Start anyway"
                             : model.busy
                               ? "Deleting…"
-                              : model.deleteTarget?.kind === "label"
-                                ? "Delete time goal"
+                              : model.deleteTarget?.kind === "project"
+                                ? "Delete project"
                                 : "Delete permanently",
                       ),
                     ),

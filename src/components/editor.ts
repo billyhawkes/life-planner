@@ -1,9 +1,15 @@
-import { Dialog, Field, Form, NumberField, Select } from "effect/ui/kit";
+import { Collapsible, Dialog, Field, Form, NumberField, Select } from "effect/ui/kit";
 import { ColorInput } from "@krak-stack/registry/color-input/html";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { IconInput } from "@krak-stack/registry/icon-input/html";
+import { CircleCheck, CircleDashed, CircleDot } from "@krak-stack/registry/lucide-effect";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import { Button } from "@/components/effectcn/button";
+import {
+  CollapsiblePanel,
+  CollapsibleRoot,
+  CollapsibleTrigger,
+} from "@/components/effectcn/collapsible";
 import {
   DialogBackdrop,
   DialogCloseIcon,
@@ -36,7 +42,7 @@ import {
 } from "@/components/effectcn/select";
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
-import { goalStatuses } from "@/services/goals/schema";
+import { projectStatuses } from "@/services/timeline/schema";
 import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import type { Editor } from "@/app/editor-state";
@@ -46,9 +52,8 @@ import { workoutActivityIcon } from "./workout-icon";
 export const names = {
   task: "task",
   habit: "habit",
-  goal: "personal goal",
+  project: "project",
   workout: "workout",
-  label: "time goal",
   block: "time block",
 } as const;
 
@@ -76,9 +81,32 @@ const select = (
   choices: FieldSpec["choices"],
 ): FieldSpec => ({ name, title, ...(choices ? { choices } : {}) });
 
+const noProject = "no-project";
+
+const projectStatusIcon = <Msg>(h: Html.H<Msg>, status: string) => {
+  const Icon = status === "planned" ? CircleDashed
+    : status === "active" ? CircleDot
+    : status === "achieved" ? CircleCheck
+    : undefined;
+  return Icon && h.span
+    .attrs({ "aria-hidden": "true", "data-slot": "project-status-icon" })
+    .class("shrink-0 text-muted-foreground")
+    .children(Icon(h, { size: 15 }));
+};
+
+const projectSettings = [
+  field("color", "Color", "color"),
+  select("goalType", "Target type", [
+    ["minimum", "Minimum"],
+    ["maximum", "Maximum"],
+  ]),
+  field("goalMinutes", "Daily target (minutes)", "number"),
+  field("weeklyGoalMinutes", "Weekly target (minutes)", "number"),
+];
+
 const formFields = (
   kind: Editor["kind"],
-  labels: PlannerSnapshot["labels"],
+  projects: PlannerSnapshot["projects"],
   activityType: string,
 ): FieldSpec[] => {
   const notes = field("notes", "Notes", "textarea", 2000);
@@ -87,6 +115,12 @@ const formFields = (
       return [
         field("title", "Title", "text", 200),
         field("date", "Scheduled date", "date"),
+        select("projectId", "Project", [
+          [noProject, "No project"],
+          ...projects.map(({ id, name, archived }) =>
+            [id, archived ? `${name} (archived)` : name] as const,
+          ),
+        ]),
         notes,
       ];
     case "habit":
@@ -96,10 +130,10 @@ const formFields = (
         field("icon", "Icon", "icon"),
         notes,
       ];
-    case "goal":
+    case "project":
       return [
-        field("title", "Title", "text", 200),
-        select("status", "Status", Object.entries(goalStatuses)),
+        field("name", "Name", "text", 200),
+        select("status", "Status", Object.entries(projectStatuses)),
         notes,
       ];
     case "workout":
@@ -124,23 +158,12 @@ const formFields = (
         ]),
         notes,
       ];
-    case "label":
-      return [
-        field("name", "Name", "text", 100),
-        field("color", "Color", "color"),
-        select("goalType", "Target type", [
-          ["minimum", "Minimum"],
-          ["maximum", "Maximum"],
-        ]),
-        field("goalMinutes", "Daily target (minutes)", "number"),
-        field("weeklyGoalMinutes", "Weekly target (minutes)", "number"),
-      ];
     case "block":
       return [
         select(
           "labelId",
-          "Time goal",
-          labels.map(({ id, name }) => [id, name] as const),
+          "Project",
+          projects.map(({ id, name }) => [id, name] as const),
         ),
         field("startTime", "Start", "datetime-local"),
         field("endTime", "End (empty if running)", "datetime-local"),
@@ -187,9 +210,11 @@ export const editorForm = <Msg>(
   h: Html.H<Msg>,
   props: {
     editor: Editor;
-    labels: PlannerSnapshot["labels"];
+    projects: PlannerSnapshot["projects"];
     busy: boolean;
     error: string;
+    projectSettingsOpen: boolean;
+    toggleProjectSettings: (open: boolean) => Msg;
     openMenu: string | null;
     menuOpened: (key: string) => Msg;
     menuClosed: (key: string) => Msg;
@@ -199,9 +224,23 @@ export const editorForm = <Msg>(
   },
 ) =>
   Form(h, {
-    onEmit: { Submitted: ({ fields }) => props.submit(fields) },
-    view: (form) =>
-      FormRoot(h, form, { class: "max-w-none" })
+    onEmit: {
+      Submitted: ({ fields }) =>
+        props.submit(fields.projectId === noProject ? { ...fields, projectId: "" } : fields),
+    },
+    view: (form) => {
+      const groups: { title?: string; fields: FieldSpec[] }[] = [
+        {
+          fields: formFields(
+            props.editor.kind,
+            props.projects,
+            props.editor.fields.activityType ?? "",
+          ),
+        },
+      ];
+      if (props.editor.kind === "project")
+        groups.push({ title: "Additional settings", fields: projectSettings });
+      return FormRoot(h, form, { class: "max-w-none" })
         .attr(
           "aria-label",
           `${props.editor.id ? "Edit" : "Add"} ${names[props.editor.kind]} form`,
@@ -210,12 +249,8 @@ export const editorForm = <Msg>(
           h.fieldset
             .class("grid min-w-0 gap-3 disabled:opacity-60")
             .attr("disabled", props.busy ? "" : undefined)
-            .children(
-              formFields(
-                props.editor.kind,
-                props.labels,
-                props.editor.fields.activityType ?? "",
-              ).map((spec) => {
+            .children(groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
+              const controls = fields.map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
                 const id = `planner-editor-${spec.name}`;
                 if (spec.type === "icon") {
@@ -244,25 +279,26 @@ export const editorForm = <Msg>(
                   );
                 }
                 if (spec.choices) {
-                  const activityField = spec.name === "activityType";
-                  const activityIcon = (value: string) => {
-                    const Icon = workoutActivityIcon(value);
-                    return Icon(h, { size: 15 });
-                  };
+                  const choiceIcon = spec.name === "activityType"
+                    ? (value: string) => workoutActivityIcon(value)(h, { size: 15 })
+                    : props.editor.kind === "project" && spec.name === "status"
+                      ? (value: string) => projectStatusIcon(h, value)
+                      : undefined;
                   const items = spec.choices.map(([value, label]) => ({
                     value,
                     label,
                   }));
                   const menuKey = `editor-${spec.name}`;
+                  const selected =
+                    items.find((item) => item.value === value)?.value ??
+                    items[0]?.value ??
+                    null;
                   return Select(h, {
                     key: spec.name,
                     props: {
                       name: spec.name,
                       items,
-                      value:
-                        items.find((item) => item.value === value)?.value ??
-                        items[0]?.value ??
-                        null,
+                      value: selected,
                       open: props.openMenu === menuKey,
                       disabled: props.busy || items.length === 0,
                       placeholder: "No options",
@@ -283,9 +319,9 @@ export const editorForm = <Msg>(
                         SelectTrigger(h, select, {
                           class: "w-full min-w-0",
                         }).children(
-                           activityField && activityIcon(value),
+                           selected !== null && choiceIcon?.(selected),
                            SelectValue(h, select, {
-                             class: activityField ? "flex-1 text-start" : undefined,
+                             class: choiceIcon ? "flex-1 text-start" : undefined,
                            }),
                           SelectIcon(h, select),
                         ),
@@ -293,7 +329,7 @@ export const editorForm = <Msg>(
                           SelectPopup(h, select).children(
                             items.map(({ value, label }) =>
                                SelectItem(h, select, { value }).children(
-                                 activityField && activityIcon(value),
+                                 choiceIcon?.(value),
                                 SelectItemText(h, select).children(label),
                                 SelectItemIndicator(h, select, { value }),
                               ),
@@ -396,8 +432,26 @@ export const editorForm = <Msg>(
                           ),
                     ),
                 });
-              }),
-            ),
+              });
+              return title
+                ? [Collapsible(h, {
+                    props: {
+                      open: props.projectSettingsOpen,
+                      disabled: props.busy,
+                      keepMounted: true,
+                    },
+                    onEmit: (event) =>
+                      event._tag === "Toggled" ? props.toggleProjectSettings(event.open) : undefined,
+                    view: (collapsible) =>
+                      CollapsibleRoot(h, collapsible, { class: "rounded-md border" }).children(
+                        CollapsibleTrigger(h, collapsible).children(title),
+                        CollapsiblePanel(h, collapsible)?.children(
+                          h.div.class("grid gap-3 px-3 pt-1 pb-3").children(controls),
+                        ),
+                      ),
+                  })]
+                : controls;
+            })),
           props.error &&
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
@@ -414,5 +468,6 @@ export const editorForm = <Msg>(
               props: { type: "submit", disabled: props.busy },
             }).children(props.busy ? "Saving…" : "Save"),
           ),
-        ),
+        );
+    },
   });

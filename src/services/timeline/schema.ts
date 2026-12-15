@@ -20,9 +20,41 @@ export const LabelPayload = Schema.Struct({
 export const TimeLabel = Schema.Struct({
   id: Schema.String,
   ...LabelPayload.fields,
+  name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
   goalType: GoalType,
   archived: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeLabel" });
+export const projectStatuses = {
+  planned: "Not started",
+  active: "In progress",
+  achieved: "Achieved",
+} as const;
+const ProjectStatus = Schema.Literals(["planned", "active", "achieved"])
+  .annotate({ identifier: "ProjectStatus" });
+export const defaultProjectColor = "#327b68";
+export const ProjectPayload = Schema.Struct({
+  name: TimeLabel.fields.name,
+  status: ProjectStatus,
+  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  goalType: GoalType,
+  goalMinutes: LabelPayload.fields.goalMinutes,
+  weeklyGoalMinutes: LabelPayload.fields.weeklyGoalMinutes,
+  color: LabelPayload.fields.color,
+}).annotate({ identifier: "ProjectPayload" });
+export const Project = Schema.Struct({
+  id: Schema.String,
+  ...ProjectPayload.fields,
+  archived: Schema.Boolean,
+}).annotate({ identifier: "Project" });
+export type Project = typeof Project.Type;
+export type ProjectPayload = typeof ProjectPayload.Type;
+// Legacy time-label writes can change tracking fields without overwriting
+// the project's status or notes.
+export const ProjectWrite = Schema.Struct({
+  ...ProjectPayload.fields,
+  notes: Schema.optional(ProjectPayload.fields.notes),
+  status: Schema.optional(ProjectStatus),
+}).annotate({ identifier: "ProjectWrite" });
 export const TimelineTimestamp = Schema.String.check(
   Schema.makeFilter(
     (value) =>
@@ -60,10 +92,10 @@ export const TimelineListRequest = Schema.Struct({}).annotate({
 export const TimeBlockListRequest = Schema.Struct({
   runningOnly: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeBlockListRequest" });
-export const TimelineLabelWrite = Schema.Struct({
+export const TimelineProjectUpdate = Schema.Struct({
   id: Schema.String,
-  payload: LabelPayload,
-}).annotate({ identifier: "TimelineLabelWrite" });
+  payload: ProjectWrite,
+}).annotate({ identifier: "TimelineProjectUpdate" });
 export const TimelineBlockWrite = Schema.Struct({
   id: Schema.String,
   payload: BlockPayload,
@@ -83,13 +115,15 @@ export class TimelineError extends Schema.TaggedError<TimelineError>()(
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
-export const decodeLabelForm = (values: Record<string, string>) =>
-  Schema.decodeUnknownEffect(LabelPayload)({
+export const decodeProjectForm = (values: Readonly<Record<string, string>>) =>
+  Schema.decodeUnknownEffect(ProjectPayload)({
     name: values.name?.trim(),
+    status: values.status ?? "planned",
+    notes: values.notes?.trim() ?? "",
     goalType: values.goalType ?? "minimum",
-    goalMinutes: Number(values.goalMinutes),
+    goalMinutes: Number(values.goalMinutes ?? "0"),
     weeklyGoalMinutes: Number(values.weeklyGoalMinutes ?? "0"),
-    color: values.color,
+    color: values.color || defaultProjectColor,
   });
 export const decodeBlockForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(BlockPayload)({

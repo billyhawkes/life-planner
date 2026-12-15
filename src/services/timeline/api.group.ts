@@ -9,6 +9,7 @@ import {
 import {
   BlockPayload,
   LabelPayload,
+  ProjectPayload,
   StartTimerPayload,
   TimeBlock,
   TimeLabel,
@@ -22,6 +23,28 @@ const mutationErrors = [
 ];
 
 export const TimelineApiGroup = HttpApiGroup.make("timeline")
+  .add(
+    HttpApiEndpoint.post("createProject", "/api/projects", {
+      payload: ProjectPayload,
+      success: HttpApiSchema.Empty(204),
+      error: mutationErrors,
+    }).annotate(OpenApi.Exclude, true),
+  )
+  .add(
+    HttpApiEndpoint.patch("updateProject", "/api/projects/:id", {
+      params: TimeId,
+      payload: ProjectPayload,
+      success: HttpApiSchema.Empty(204),
+      error: mutationErrors,
+    }).annotate(OpenApi.Exclude, true),
+  )
+  .add(
+    HttpApiEndpoint.delete("deleteProject", "/api/projects/:id", {
+      params: TimeId,
+      success: HttpApiSchema.Empty(204),
+      error: mutationErrors,
+    }).annotate(OpenApi.Exclude, true),
+  )
   .add(
     HttpApiEndpoint.post("createLabel", "/api/timeline/labels", {
       payload: LabelPayload,
@@ -50,7 +73,7 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       error: mutationErrors,
     }).annotate(
       OpenApi.Summary,
-      "Remove a time goal from active tracking without deleting its recorded blocks",
+      "Archive a project without deleting its recorded blocks",
     ),
   )
   .add(

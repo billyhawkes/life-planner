@@ -14,5 +14,5 @@ export const DayView = <Msg>(
     )
     .children(
       todayPlan(h, day, options),
-      dayTimeline(h, day, now, options, options.data.labels[0]?.id),
+      dayTimeline(h, day, now, options, options.data.projects[0]?.id),
     );

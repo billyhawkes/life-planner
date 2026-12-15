@@ -22,7 +22,14 @@ describe("planner navigation", () => {
       PlannerRoute.week.href(),
       PlannerRoute.calendar.href(),
       PlannerRoute.workouts.href(),
+      "/projects/:id",
     ]);
+  });
+
+  it("round-trips project links", () => {
+    const project = PlannerRoute.project({ params: { id: "focus" } });
+    expect(PlannerRoute.print(project)).toBe("/projects/focus");
+    expect(PlannerRoute.parse("/projects/focus")).toMatchObject({ value: project });
   });
 
   it("links to the preceding and following weeks from a midweek day", () => {

@@ -1,6 +1,6 @@
 # Life Planner
 
-A local, single-user planner for tasks, habits, goals, time tracking, and Apple Health workouts. Built with Bun, Effect UI HTML, and PostgreSQL.
+A local, single-user planner for tasks, habits, projects, time tracking, and Apple Health workouts. Built with Bun, Effect UI HTML, and PostgreSQL.
 
 ## Quick start
 

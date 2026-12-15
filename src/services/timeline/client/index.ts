@@ -3,7 +3,7 @@ import type { PlannerApi } from "@/lib/api-client";
 import { plannerLocalDateTime, plannerWallTime } from "@/lib/planner-date";
 import {
   decodeBlockForm,
-  decodeLabelForm,
+  decodeProjectForm,
   TimelineTimestamp,
   type StartTimerPayload,
 } from "../schema";
@@ -37,16 +37,16 @@ export const blockFormInstants = (
 };
 
 export const timelineWrites = {
-  saveLabel: (
+  saveProject: (
     api: PlannerApi["timeline"],
     id: string | null,
     fields: Readonly<Record<string, string>>,
   ) =>
-    decodeLabelForm(fields).pipe(
+    decodeProjectForm(fields).pipe(
       Effect.flatMap((payload) =>
         id
-          ? api.updateTimeLabel({ params: { id }, payload })
-          : api.createLabel({ payload }),
+          ? api.updateProject({ params: { id }, payload })
+          : api.createProject({ payload }),
       ),
     ),
   saveBlock: (

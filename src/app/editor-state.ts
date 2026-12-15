@@ -7,10 +7,9 @@ import { UpdateTaskRequest } from "@/services/tasks/schema";
 const Kind = Schema.Literals([
   "task",
   "habit",
-  "goal",
+  "project",
   "workout",
   "block",
-  "label",
 ]);
 
 export const DeleteTarget = Schema.Struct({

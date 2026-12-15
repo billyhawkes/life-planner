@@ -1,12 +1,12 @@
 import { Schema } from "effect";
-import { Goal } from "@/services/goals/schema";
 import { HabitOccurrence } from "@/services/habits/schema";
 import { Task } from "@/services/tasks/schema";
-import { TimeBlock, TimeLabel } from "@/services/timeline/schema";
+import { Project, TimeBlock } from "@/services/timeline/schema";
 import { Workout } from "@/services/workouts/schema";
 
 export const PlannerView = Schema.Literals([
   "dashboard",
+  "project",
   "today",
   "week",
   "calendar",
@@ -23,6 +23,7 @@ export const PlannerFilters = Schema.Struct({
   activity: Schema.String,
   range: Schema.String,
   sort: Schema.String,
+  projectId: Schema.optionalKey(Schema.NonEmptyString),
 }).annotate({ identifier: "PlannerFilters" });
 
 export const PlannerSnapshot = Schema.Struct({
@@ -34,9 +35,8 @@ export const PlannerSnapshot = Schema.Struct({
       habits: Schema.Array(HabitOccurrence),
     }),
   ),
-  goals: Schema.Array(Goal),
   tasks: Schema.Array(Task),
-  labels: Schema.Array(TimeLabel),
+  projects: Schema.Array(Project),
   blocks: Schema.Array(TimeBlock),
   overview: Schema.NullOr(
     Schema.Struct({

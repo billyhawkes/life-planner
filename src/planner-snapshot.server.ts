@@ -2,15 +2,13 @@ import { Clock, Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { AppApi } from "@/api";
 import type { PlannerSnapshot } from "@/planner-snapshot";
-import { Goals } from "@/services/goals";
-import type { Goal } from "@/services/goals/schema";
 import { Habits } from "@/services/habits";
 import type { HabitOccurrence } from "@/services/habits/schema";
 import { Tasks } from "@/services/tasks";
 import type { Task } from "@/services/tasks/schema";
 import { Timeline } from "@/services/timeline";
 import { selectedDay } from "@/services/timeline/helpers";
-import type { TimeLabel, TimeBlock } from "@/services/timeline/schema";
+import type { Project, TimeBlock } from "@/services/timeline/schema";
 import { Workouts } from "@/services/workouts";
 import {
   dateKey,
@@ -24,15 +22,14 @@ type PlannerDay = WorkoutDay & {
   readonly tasks: ReadonlyArray<Task>;
 };
 type TimelineData = {
-  readonly labels: readonly TimeLabel[];
+  readonly projects: readonly Project[];
   readonly blocks: readonly TimeBlock[];
 };
 type DashboardData =
   | { readonly view: "menu"; readonly timeline: TimelineData }
   | {
-      readonly view: "dashboard";
+      readonly view: "dashboard" | "project";
       readonly tasks: ReadonlyArray<Task>;
-      readonly goals: ReadonlyArray<Goal>;
       readonly timeline: TimelineData;
     }
   | {
@@ -51,12 +48,14 @@ type DashboardData =
 const loadDashboard = Effect.fn("Planner.loadSnapshot")(function* (
   options: ViewOptions,
   today: string,
+  projectId?: string,
 ) {
   const tracker = yield* Timeline;
   const timeline = {
-    labels: yield* tracker.listLabels({}),
+    projects: yield* tracker.listProjects({}),
     blocks: yield* tracker.listBlocks({
-      runningOnly: options.view === "calendar" || options.view === "menu",
+      runningOnly: options.view === "calendar" || options.view === "menu" ||
+        options.view === "project",
     }),
   };
   if (options.view === "menu")
@@ -80,15 +79,19 @@ const loadDashboard = Effect.fn("Planner.loadSnapshot")(function* (
     } satisfies DashboardData;
   }
   const tasks = yield* Tasks;
+  if (options.view === "project")
+    return {
+      view: "project",
+      tasks: projectId ? yield* tasks.list({ projectId }) : [],
+      timeline,
+    } satisfies DashboardData;
   const allTasks = yield* tasks.list({});
   const search = options.search.trim().toLowerCase();
   const matchesTask = (task: Task) =>
     `${task.title} ${task.notes}`.toLowerCase().includes(search);
   if (options.view === "dashboard") {
-    const goals = yield* Goals;
     return {
       view: "dashboard",
-      goals: yield* goals.list({}),
       tasks: allTasks.filter(matchesTask),
       timeline,
     } satisfies DashboardData;
@@ -153,6 +156,7 @@ export const plannerHandler = HttpApiBuilder.group(
         const data = yield* loadDashboard(
           readOptions(query, today),
           selectedDay(query.day, today),
+          query.projectId,
         );
         return {
           days:
@@ -161,9 +165,8 @@ export const plannerHandler = HttpApiBuilder.group(
             data.view === "calendar"
               ? data.days.map((day) => ({ ...day, date: dateKey(day.date) }))
               : [],
-          tasks: data.view === "dashboard" ? data.tasks : [],
-          goals: data.view === "dashboard" ? data.goals : [],
-          labels: data.timeline?.labels ?? [],
+          tasks: data.view === "dashboard" || data.view === "project" ? data.tasks : [],
+          projects: data.timeline.projects,
           blocks: data.timeline?.blocks ?? [],
           overview:
             data.view === "stats"

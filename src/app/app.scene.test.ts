@@ -35,9 +35,8 @@ it.effect("retries the failed planner query for the page being viewed", () =>
       .loaded("planner", {
         days: [],
         tasks: [],
-        goals: [],
         overview: null,
-        labels: [],
+        projects: [],
         blocks: [],
       })
       .expectMount(TrackTimelinePointer({ timeZone }))

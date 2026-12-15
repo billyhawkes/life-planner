@@ -17,14 +17,14 @@ export class Goals extends Context.Service<Goals>()("Goals", {
       Request: Schema.Struct({}).annotate({ identifier: "ListGoalsRequest" }),
       Result: Goal,
       execute: () => sql`
-        SELECT id, title, notes, status FROM goals
+        SELECT id, title, notes, status FROM projects WHERE NOT archived
         ORDER BY (status = 'achieved'), created_at, id`,
     });
     const getQuery = SqlSchema.findOneOption({
       Request: GoalId,
       Result: Goal,
       execute: ({ id }) => sql`
-        SELECT id, title, notes, status FROM goals WHERE id = ${id}`,
+        SELECT id, title, notes, status FROM projects WHERE NOT archived AND id = ${id}`,
     });
     const createQuery = SqlSchema.findOne({
       Request: GoalPayload,
@@ -33,7 +33,7 @@ export class Goals extends Context.Service<Goals>()("Goals", {
         random.uuidV7().pipe(
           Effect.flatMap(
             (id) => sql`
-          INSERT INTO goals (id, title, notes, status)
+          INSERT INTO projects (id, title, notes, status)
           VALUES (${id}, ${title}, ${notes}, ${status})
           RETURNING id, title, notes, status`,
           ),
@@ -48,13 +48,13 @@ export class Goals extends Context.Service<Goals>()("Goals", {
       }),
       Result: Goal,
       execute: ({ id, payload }) => sql`
-        UPDATE goals SET title = ${payload.title}, notes = ${payload.notes}, status = ${payload.status}
-        WHERE id = ${id} RETURNING id, title, notes, status`,
+        UPDATE projects SET title = ${payload.title}, notes = ${payload.notes}, status = ${payload.status}
+        WHERE NOT archived AND id = ${id} RETURNING id, title, notes, status`,
     });
     const removeQuery = SqlSchema.findOneOption({
       Request: GoalId,
       Result: GoalId,
-      execute: ({ id }) => sql`DELETE FROM goals WHERE id = ${id} RETURNING id`,
+      execute: ({ id }) => sql`UPDATE projects SET archived = true WHERE NOT archived AND id = ${id} RETURNING id`,
     });
 
     return {

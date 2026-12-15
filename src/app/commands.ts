@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
-import { goalWrites } from "@/services/goals/client";
 import { habitWrites } from "@/services/habits/client";
 import { taskWrites } from "@/services/tasks/client";
 import { timelineWrites } from "@/services/timeline/client";
@@ -16,12 +15,10 @@ const save = (http: PlannerApi, { kind, id, fields }: Editor) => {
       return taskWrites.save(http.tasks, id, fields);
     case "habit":
       return habitWrites.save(http.habits, id, fields);
-    case "goal":
-      return goalWrites.save(http.goals, id, fields);
+    case "project":
+      return timelineWrites.saveProject(http.timeline, id, fields);
     case "workout":
       return workoutWrites.save(http.workouts, id, fields);
-    case "label":
-      return timelineWrites.saveLabel(http.timeline, id, fields);
     case "block":
       return timelineWrites.saveBlock(http.timeline, id, fields);
   }
@@ -116,17 +113,14 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                   case "habit":
                     yield* habitWrites.remove(http.habits, id);
                     break;
-                  case "goal":
-                    yield* goalWrites.remove(http.goals, id);
+                  case "project":
+                    yield* http.timeline.deleteProject({ params: { id } });
                     break;
                   case "workout":
                     yield* workoutWrites.remove(http.workouts, id);
                     break;
                   case "block":
                     yield* timelineWrites.removeBlock(http.timeline, id);
-                    break;
-                  case "label":
-                    yield* http.timeline.deleteTimeLabel({ params: { id } });
                     break;
                 }
                 break;

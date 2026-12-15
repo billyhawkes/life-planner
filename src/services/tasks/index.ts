@@ -4,6 +4,7 @@ import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseLive, DatabaseTest } from "@/db";
 import { dateKey } from "@/services/workouts/helpers";
 import {
+  ListTasksRequest,
   Task,
   TaskDataError,
   TaskIdParams,
@@ -21,17 +22,18 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
       Effect.provide(SecureRandom.layerWebCrypto),
     );
     const listQuery = SqlSchema.findAll({
-      Request: Schema.Struct({}).annotate({ identifier: "ListTasksRequest" }),
+      Request: ListTasksRequest,
       Result: Task,
-      execute: () => sql`
-        SELECT id, title, date::text, notes, completed FROM tasks
+      execute: ({ projectId }) => sql`
+        SELECT id, title, date::text, notes, completed, project_id AS "projectId" FROM tasks
+        ${projectId === undefined ? sql`` : sql`WHERE project_id = ${projectId}`}
         ORDER BY completed, date NULLS FIRST, created_at, id`,
     });
     const getQuery = SqlSchema.findOneOption({
       Request: TaskIdParams,
       Result: Task,
       execute: ({ id }) => sql`
-        SELECT id, title, date::text, notes, completed FROM tasks WHERE id = ${id}`,
+        SELECT id, title, date::text, notes, completed, project_id AS "projectId" FROM tasks WHERE id = ${id}`,
     });
     const createQuery = SqlSchema.findOne({
       Request: Schema.Struct({ payload: TaskPayload }).annotate({
@@ -42,9 +44,9 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         random.uuidV7().pipe(
           Effect.flatMap(
             (id) => sql`
-        INSERT INTO tasks (id, title, date, notes)
-        VALUES (${id}, ${payload.title}, ${payload.date}::date, ${payload.notes})
-        RETURNING id, title, date::text, notes, completed`,
+        INSERT INTO tasks (id, title, date, notes, project_id)
+        VALUES (${id}, ${payload.title}, ${payload.date}::date, ${payload.notes}, ${payload.projectId ?? null})
+        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`,
           ),
         ),
     });
@@ -55,19 +57,21 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         UPDATE tasks SET title = COALESCE(${payload.title ?? null}, title),
           notes = COALESCE(${payload.notes ?? null}, notes),
           completed = COALESCE(${payload.completed ?? null}, completed),
+          project_id = CASE WHEN ${payload.projectId !== undefined}
+            THEN ${payload.projectId ?? null}::text ELSE project_id END,
           date = CASE WHEN COALESCE(${payload.completed ?? null}, completed)
             THEN COALESCE(${payload.date ?? null}::date, date, ${dateKey(new Date())}::date)
             WHEN ${payload.date !== undefined} THEN ${payload.date ?? null}::date
             ELSE date END
         WHERE id = ${id}
-        RETURNING id, title, date::text, notes, completed`,
+        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`,
     });
     const removeQuery = SqlSchema.findAll({
       Request: TaskIdParams,
       Result: TaskIdParams,
       execute: ({ id }) => sql`DELETE FROM tasks WHERE id = ${id} RETURNING id`,
     });
-    const list = Effect.fn("Tasks.list")((input: {}) =>
+    const list = Effect.fn("Tasks.list")((input: typeof ListTasksRequest.Type) =>
       listQuery(input).pipe(Effect.mapError(databaseError)),
     );
     const get = Effect.fn("Tasks.get")((input: { readonly id: string }) =>

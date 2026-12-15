@@ -45,8 +45,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           Effect.all([
             sql`DELETE FROM tasks WHERE title = ${fixture}`,
             sql`DELETE FROM habits WHERE name = ${fixture}`,
-            sql`DELETE FROM goals WHERE title = ${fixture}`,
-            sql`DELETE FROM time_labels WHERE name = ${fixture}`,
+            sql`DELETE FROM projects WHERE title = ${fixture}`,
             sql`DELETE FROM workouts WHERE activity_type = ${fixture}`,
           ]).pipe(Effect.orDie),
         );
@@ -78,7 +77,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
-        const snapshot = (view: string, day: string) =>
+        const snapshot = (view: string, day: string, projectId?: string) =>
           request(
             `/api/planner?${new URLSearchParams({
               view,
@@ -89,6 +88,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
               activity: "running",
               range: "all",
               sort: "-startDate",
+              ...(projectId ? { projectId } : {}),
             })}`,
           );
 
@@ -98,6 +98,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           "/week",
           "/calendar",
           "/workouts",
+          "/projects/focus",
         ]) {
           const page = yield* request(route);
           expect(page.status).toBe(200);
@@ -161,13 +162,18 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             completed: true,
           })).status,
         ).toBe(200);
+        const project = {
+          name: fixture,
+          notes: "A project with a time target",
+          status: "active",
+          color: "#327b68",
+          goalType: "minimum",
+          goalMinutes: 0,
+          weeklyGoalMinutes: 90,
+        };
         expect(
-          (yield* json("/api/goals", "POST", {
-            title: fixture,
-            notes: "",
-            status: "planned",
-          })).status,
-        ).toBe(200);
+          (yield* json("/api/projects", "POST", project)).status,
+        ).toBe(204);
         expect(
           (yield* json("/api/workouts", "POST", {
             activityType: fixture,
@@ -193,14 +199,35 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
 
         const dashboard = yield* snapshot("dashboard", day);
         expect(dashboard.status).toBe(200);
+        const dashboardData = yield* Effect.promise(() => dashboard.json());
+        expect(dashboardData.projects).toContainEqual(expect.objectContaining(project));
+        const projectId = dashboardData.projects.find(
+          (item: { name: string }) => item.name === fixture,
+        ).id;
+        const linkTask = (projectId: string | null) =>
+          json(`/api/tasks/${taskId}`, "PATCH", { projectId });
+        const assigned = yield* linkTask(projectId);
+        expect(assigned.status).toBe(200);
+        expect(yield* Effect.promise(() => assigned.json())).toMatchObject({ projectId });
+        const projectSnapshot = yield* snapshot("project", day, projectId);
+        expect(projectSnapshot.status).toBe(200);
+        expect((yield* Effect.promise(() => projectSnapshot.json())).tasks).toEqual([
+          expect.objectContaining({ id: taskId, completed: true, projectId }),
+        ]);
+        const otherProject = yield* snapshot("project", day, "missing-project");
+        expect((yield* Effect.promise(() => otherProject.json())).tasks).toEqual([]);
         expect(
-          (yield* Effect.promise(() => dashboard.json())).goals,
-        ).toContainEqual(expect.objectContaining({ title: fixture }));
+          (yield* json(`/api/projects/${projectId}`, "PATCH", {
+            ...project,
+            status: "achieved",
+            weeklyGoalMinutes: 120,
+          })).status,
+        ).toBe(204);
         const today = yield* snapshot("today", day);
         expect(today.status).toBe(200);
         const { days } = yield* Effect.promise(() => today.json());
         expect(days[0].tasks).toContainEqual(
-          expect.objectContaining({ id: taskId, completed: true }),
+          expect.objectContaining({ id: taskId, completed: true, projectId }),
         );
         expect(days[0].habits).toContainEqual(
           expect.objectContaining({
@@ -209,22 +236,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             habit: expect.objectContaining({ id: habitId }),
           }),
         );
-        expect(
-          (yield* json("/api/timeline/labels", "POST", {
-            name: fixture,
-            color: "#327b68",
-            goalType: "minimum",
-            goalMinutes: 0,
-            weeklyGoalMinutes: 0,
-          })).status,
-        ).toBe(204);
         const calendar = yield* snapshot("calendar", day);
         expect(calendar.status).toBe(200);
         const calendarData = yield* Effect.promise(() => calendar.json());
-        expect(calendarData.labels).toContainEqual(
-          expect.objectContaining({ name: fixture }),
+        expect(calendarData.projects).toContainEqual(
+          expect.objectContaining({
+            id: projectId, name: fixture, status: "achieved", weeklyGoalMinutes: 120,
+          }),
         );
         expect(calendarData.blocks).toEqual([]);
+        expect((yield* request(`/api/projects/${projectId}`, { method: "DELETE" })).status).toBe(204);
+        expect((yield* timeline.listProjects({})).find(({ id }) => id === projectId)?.archived).toBe(true);
+        expect((yield* tasks.get({ id: taskId }))?.projectId).toBe(projectId);
+        const unassigned = yield* linkTask(null);
+        expect(unassigned.status).toBe(200);
+        expect(yield* Effect.promise(() => unassigned.json())).toMatchObject({ projectId: null });
 
         const chunks = yield* Stream.make(
           Zip.file(
