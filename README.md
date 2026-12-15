@@ -59,6 +59,14 @@ coordinate background work through Effect Cluster and shared PostgreSQL.
 Originals live in the bucket; document metadata and extracted text live in
 PostgreSQL. Protect both in your backups.
 
+## Deployment
+
+The root [`alchemy.run.ts`](alchemy.run.ts) manages Life Planner on Kubernetes,
+with private R2 storage and Cloudflare Access. It uses the shared CloudNativePG
+database and Barman backups managed in `nixconf`. See the
+[deployment guide](docs/deployment.md) for prerequisites, verification, and
+cutover from the old `nixconf` deployment.
+
 ## Where to make changes
 
 | To change                       | Start here                                                                                                                                    |
