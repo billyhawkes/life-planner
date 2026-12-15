@@ -15,7 +15,7 @@
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
     "deploy:plan": "alchemy plan alchemy.run.ts --stage production",
-    "deploy": "alchemy deploy alchemy.run.ts --stage production",
+    "deploy": "sh scripts/deploy.sh",
     "lint": "oxlint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",

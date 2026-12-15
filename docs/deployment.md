@@ -57,8 +57,12 @@ from `nixconf` and verify the app's GHCR package allows anonymous pulls. Deploy
 the app stack with `LIFE_PLANNER_IMAGE=ghcr.io/billyhawkes/life-planner:main`.
 This rolls the app to the current `main` image.
 
-Opt the Deployment into polling. These annotations are on the Deployment
-itself, not its pod template. Reapply them if the Deployment is recreated.
+`bun run deploy` applies the Keel polling annotations to the Deployment after
+Alchemy finishes. It enables polling for `:main` and disables updates for
+digest-pinned releases. This step requires `kubectl` and permission to patch
+the Deployment. Custom Alchemy flags other than `--yes` and `--no-input` bypass
+this step. If you deploy `:main` directly with Alchemy, apply the annotations
+to the Deployment itself, not its pod template:
 
 ```sh
 kubectl --context desktop-02 -n life-planner annotate deployment/life-planner-app \
@@ -105,5 +109,5 @@ kubectl --context desktop-02 -n life-planner annotate deployment/life-planner-ap
 
 Redeploy a previous image digest from the Container image workflow that
 supports the networked workflow runner and the current schema. Do not destroy
-the stack to roll back. To resume automatic releases once `main` is safe,
-redeploy with `:main` and reapply the polling annotations above.
+the stack to roll back. To resume automatic releases once `main` is safe, run
+`bun run deploy` with the `:main` image again.
