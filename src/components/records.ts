@@ -214,6 +214,9 @@ const notesClass = "mt-1 block truncate text-sm text-muted-foreground";
 const badgeClass =
   "inline-flex items-center rounded-sm bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground";
 
+const completionIconClass = (checked: boolean) =>
+  buttonVariants({ variant: checked ? "default" : "outline", size: "icon-sm" });
+
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
   options: Options<Msg>,
@@ -221,7 +224,7 @@ const completionCheckbox = <Msg>(
   label: string,
   checked: boolean,
   change: (checked: boolean) => Action,
-  visuallyHidden = false,
+  appearance?: { class?: string; icon?: View.Content<Msg> },
 ) =>
   Checkbox(h, {
     key,
@@ -230,10 +233,21 @@ const completionCheckbox = <Msg>(
       disabled: options.busy || options.pendingCheckboxes.includes(key),
     },
     onEmit: { Toggled: ({ checked }) => options.act(change(checked), key) },
-    view: (checkbox) =>
-      CheckboxRoot(h, checkbox, { class: visuallyHidden ? "sr-only" : "size-4.5" })
+    view: (checkbox) => {
+      const icon = appearance?.icon;
+      return CheckboxRoot(h, checkbox, {
+        class: cn(
+          appearance?.class ?? "size-4.5",
+          icon !== undefined && "data-[unchecked]:text-foreground",
+        ),
+      })
         .attr("aria-label", label)
-        .children(CheckboxIndicator(h, checkbox)),
+        .children(
+          icon !== undefined
+            ? h.span.class("contents [&_svg]:size-3").attr("aria-hidden", "true").children(icon)
+            : CheckboxIndicator(h, checkbox),
+        );
+    },
   });
 
 const recordItem = <Msg>(
@@ -241,33 +255,44 @@ const recordItem = <Msg>(
   options: Options<Msg>,
   item: {
     name: string;
-    checkbox: View.Content<Msg>;
     checked: boolean;
+    completionKey: string;
+    onCompletion: (checked: boolean) => Action;
   } & (
-    | { size: "icon"; icon: View.Content<Msg> }
+    | { variant: "habit"; size: "icon"; icon: View.Content<Msg> }
     | {
         size?: "small" | "large";
         editor: Editor;
-        icon?: View.Content<Msg>;
         notes?: string;
         drag?: { type: string; id: string } | undefined;
-      }
+      } & (
+        | { variant: "task"; icon?: never }
+        | { variant: "workout" | "habit"; icon: View.Content<Msg> }
+      )
   ),
 ) => {
+  const checkbox = completionCheckbox(
+    h,
+    options,
+    item.completionKey,
+    `Complete ${item.name}`,
+    item.checked,
+    item.onCompletion,
+    item.variant === "habit"
+      ? (item.size === "icon" ? { class: "sr-only" } : undefined)
+      : { class: "size-5", ...(item.variant === "workout" && { icon: item.icon }) },
+  );
   if (item.size === "icon")
     return h.label
       .class(
-        buttonVariants({
-          variant: item.checked ? "default" : "outline",
-          size: "icon-sm",
-          class:
-            "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
-        }),
+        completionIconClass(item.checked),
+        "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
       )
       .attr("title", item.name)
-      .children(item.checkbox, item.icon, h.span.class("sr-only").children(item.name));
+      .children(checkbox, item.icon, h.span.class("sr-only").children(item.name));
 
-  const { name, editor, checkbox, checked, icon, notes, size, drag } = item;
+  const { name, editor, checked, notes, size, drag } = item;
+  const icon = item.variant === "habit" && item.icon;
   const small = size === "small";
   return h.div
     .class(cn(rowClass, small && cn(compactRowSpacing, "rounded-none")))
@@ -301,7 +326,7 @@ const recordItem = <Msg>(
         ),
       drag && !options.busy &&
         h.span
-          .class("relative z-2 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
+          .class("relative z-2 -ms-1 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
           .attrs({ "aria-hidden": "true", title: "Drag to another day" })
           .draggable({ [drag.type]: drag.id }, { effectAllowed: "move" })
           .children(GripVertical(h, { size: 14 })),
@@ -329,16 +354,15 @@ const tasks = <Msg>(
           },
         };
         return h.li.key(task.id).children(recordItem(h, options, {
+          variant: "task",
           name: task.title,
           checked: task.completed,
           editor,
           notes: compact ? "" : task.notes,
           size: compact ? "small" : "large",
           drag: compact ? { type: taskDragType, id: task.id } : undefined,
-          checkbox: completionCheckbox(
-            h, options, `task-${task.id}`, `Complete ${task.title}`, task.completed,
-            (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
-          ),
+          completionKey: `task-${task.id}`,
+          onCompletion: (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
         }));
       }),
     );
@@ -577,19 +601,17 @@ const workoutList = <Msg>(
       const { label } = workoutActivity(workout.activityType);
       const Icon = workoutActivityIcon(workout.activityType);
       return h.li.key(workout.id).children(recordItem(h, options, {
+        variant: "workout",
         name: label,
         checked: workout.status === "completed",
         editor: workoutEditor(workout),
-        icon: Icon(h, { size: 16 }),
         size: compact ? "small" : "large",
         drag: compact ? { type: workoutDragType, id: workout.id } : undefined,
-        checkbox: completionCheckbox(
-          h, options, `workout-${workout.id}`, `Complete ${label}`,
-          workout.status === "completed",
-          (checked) => Action.UpdateWorkout({
-            id: workout.id, payload: { status: checked ? "completed" : "planned" },
-          }),
-        ),
+        completionKey: `workout-${workout.id}`,
+        onCompletion: (checked) => Action.UpdateWorkout({
+          id: workout.id, payload: { status: checked ? "completed" : "planned" },
+        }),
+        icon: Icon(h, { size: 16 }),
       }));
     }),
   );
@@ -660,16 +682,6 @@ export const dayPlan = <Msg>(
               { value: "edit", label: "Edit" },
               { value: "delete", label: "Delete" },
             ];
-            const checkbox = completionCheckbox(
-              h,
-              options,
-              `habit-${habit.id}-${date}`,
-              `Complete ${habit.name}`,
-              completed,
-              (checked) =>
-                Action.CompleteHabit({ id: habit.id, date, completed: checked }),
-              compact,
-            );
             return h.li
               .key(habit.id)
               .children(
@@ -691,21 +703,16 @@ export const dayPlan = <Msg>(
                     contextMenu
                       .trigger(h.div.attr("data-habit", habit.name))
                       .children(
-                         today
-                           ? recordItem(h, options, {
-                               name: habit.name,
-                               checked: completed,
-                               editor,
-                               checkbox,
-                               icon: HabitIconView(h, habit.icon),
-                             })
-                           : recordItem(h, options, {
-                               size: "icon",
-                               name: habit.name,
-                               checkbox,
-                               icon: HabitIconView(h, habit.icon),
-                               checked: completed,
-                             }),
+                         recordItem(h, options, {
+                           variant: "habit",
+                           ...(today ? { editor } : { size: "icon" as const }),
+                           name: habit.name,
+                           checked: completed,
+                           completionKey: `habit-${habit.id}-${date}`,
+                           onCompletion: (checked) =>
+                             Action.CompleteHabit({ id: habit.id, date, completed: checked }),
+                           icon: HabitIconView(h, habit.icon),
+                         }),
                         ContextMenuPositioner(h, contextMenu).children(
                           ContextMenuPopup(h, contextMenu)
                             .attr("aria-label", `Actions for ${habit.name}`)
