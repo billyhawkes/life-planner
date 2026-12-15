@@ -546,6 +546,13 @@ it.layer(
       const taskCheckbox = HtmlLocator.role("checkbox", {
         name: "Complete Plan the week",
       });
+      yield* play.expect(Locator.and(checkbox, Locator.className("size-6"))).toExist();
+      yield* play.expect(Locator.and(taskCheckbox, Locator.className("size-6"))).toExist();
+      yield* play
+        .expect(Locator.inside(taskCheckbox, Locator.className("data-[unchecked]:hidden")))
+        .toExist();
+      yield* play.expect(Locator.inside(checkbox, Locator.tag("svg"))).toExist();
+      yield* play.expect(Locator.inside(button("Read"), Locator.tag("svg"))).toBeAbsent();
       yield* play.expect(checkbox).toBeChecked();
       yield* play.click(checkbox);
       yield* play.expect(checkbox).toBeChecked(false);
@@ -576,27 +583,22 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         .toHaveAttribute("src", "/icon.svg");
     }),
   );
-  it.effect("edits and toggles a personal goal independently", () =>
+  it.effect("changes personal goal status from the editor without a row checkbox", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
-      const checkbox = HtmlLocator.role("checkbox", {
-        name: "Complete Read a book",
-      });
+      const row = Locator.attr("data-slot", "goal-row");
       yield* play
-        .expect(Locator.inside(Locator.attr("data-slot", "goal-row"), checkbox))
-        .toExist();
+        .expect(Locator.inside(row, HtmlLocator.role("checkbox")))
+        .toBeAbsent();
       yield* play.click(button("Read a book"));
       yield* play.expect(dialog("Edit personal goal")).toExist();
-      yield* play.click(button("Close"));
-      yield* play.expect(checkbox).toBeChecked(false);
-      yield* play.click(checkbox);
+      yield* play.click(HtmlLocator.role("combobox", { name: "Status" }));
+      yield* play.click(HtmlLocator.role("option", { name: "Achieved" }));
+      yield* play.click(button("Save"));
       yield* play.expect(dialog("Edit personal goal")).toBeAbsent();
-      yield* play.expect(checkbox).toBeChecked();
       yield* play
         .expect(Locator.attr("data-status", "achieved"))
         .toHaveText("Achieved");
-      yield* play.click(checkbox);
-      yield* play.expect(checkbox).toBeChecked(false);
     }),
   );
   it.effect(
@@ -617,6 +619,13 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         yield* play
           .expect(Locator.inside(dialog("Edit time goal"), button("Delete")))
           .toExist();
+        yield* play.click(button("Close"));
+        yield* play.click(button("Start timer for Focus"));
+        yield* play.expect(dialog("Edit time goal")).toBeAbsent();
+        const { actions } = yield* Fixture;
+        expect((yield* Ref.get(actions)).at(-1)).toEqual(
+          Action.Start({ labelId: "focus", confirmMaximum: false }),
+        );
       }),
   );
   it.effect("creates, checks off, and deletes a task using the editor", () =>

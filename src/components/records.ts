@@ -189,15 +189,17 @@ export const CreateMenu = <Msg>(
   });
 };
 
-const recordRowClass =
-  "flex min-w-0 items-center hover:bg-muted focus-within:bg-muted";
-const recordRowSpacing =
-  "min-h-11 gap-1.5 rounded-md px-2 py-0.5 pointer-fine:min-h-9";
-const rowClass = cn(recordRowClass, recordRowSpacing, "relative isolate");
-const compactRowSpacing = "min-h-11 gap-1.5 px-2 py-1 text-xs pointer-fine:min-h-8";
+type RecordRowSize = "small" | "large";
+const rowClass = (size: RecordRowSize) =>
+  cn(
+    "relative isolate flex min-w-0 items-center hover:bg-muted focus-within:bg-muted",
+    size === "small"
+      ? "min-h-11 gap-1.5 px-2 py-1 text-xs pointer-fine:min-h-8"
+      : "min-h-12 gap-2 rounded-md px-3 py-2 text-sm",
+  );
+const checkboxSize = { small: "size-5", large: "size-6" };
 const compactLeadingWidth = "w-5.5";
 const checkboxSlotClass = "grid w-7 shrink-0 place-items-center self-stretch";
-const checkboxLabelClass = cn(checkboxSlotClass, "relative z-2 cursor-pointer");
 const checkboxOnlyClass = cn(
   checkboxSlotClass,
   "pointer-events-none relative z-2 [&>[role=checkbox]]:pointer-events-auto",
@@ -208,14 +210,9 @@ const roundedEditFocusClass =
   "after:rounded-md focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring";
 const compactEditFocusClass =
   "focus-visible:outline-hidden focus-visible:after:border-2 focus-visible:after:border-ring";
-const wrapEditClass = "flex-wrap gap-y-1";
-const titleClass = "font-medium wrap-anywhere";
 const notesClass = "mt-1 block truncate text-sm text-muted-foreground";
 const badgeClass =
   "inline-flex items-center rounded-sm bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground";
-
-const completionIconClass = (checked: boolean) =>
-  buttonVariants({ variant: checked ? "default" : "outline", size: "icon-sm" });
 
 const completionCheckbox = <Msg>(
   h: Html.H<Msg>,
@@ -224,7 +221,7 @@ const completionCheckbox = <Msg>(
   label: string,
   checked: boolean,
   change: (checked: boolean) => Action,
-  appearance?: { class?: string; icon?: View.Content<Msg> },
+  appearance: { class: string; icon?: View.Content<Msg> },
 ) =>
   Checkbox(h, {
     key,
@@ -234,102 +231,111 @@ const completionCheckbox = <Msg>(
     },
     onEmit: { Toggled: ({ checked }) => options.act(change(checked), key) },
     view: (checkbox) => {
-      const icon = appearance?.icon;
+      const { icon } = appearance;
       return CheckboxRoot(h, checkbox, {
         class: cn(
-          appearance?.class ?? "size-4.5",
+          appearance.class,
           icon !== undefined && "data-[unchecked]:text-foreground",
         ),
       })
         .attr("aria-label", label)
         .children(
           icon !== undefined
-            ? h.span.class("contents [&_svg]:size-3").attr("aria-hidden", "true").children(icon)
+            ? h.span.class("contents [&_:is(svg,img)]:size-3").attr("aria-hidden", "true").children(icon)
             : CheckboxIndicator(h, checkbox),
         );
     },
   });
 
+type RecordCompletion = {
+  checked: boolean;
+  completionKey: string;
+  onCompletion: (checked: boolean) => Action;
+};
+
 const recordItem = <Msg>(
   h: Html.H<Msg>,
   options: Options<Msg>,
-  item: {
-    name: string;
-    checked: boolean;
-    completionKey: string;
-    onCompletion: (checked: boolean) => Action;
-  } & (
-    | { variant: "habit"; size: "icon"; icon: View.Content<Msg> }
+  item: { name: string } & (
+    | { variant: "habit"; size: "icon"; icon: View.Content<Msg> } & RecordCompletion
     | {
-        size?: "small" | "large";
+        size: RecordRowSize;
         editor: Editor;
         notes?: string;
         drag?: { type: string; id: string } | undefined;
       } & (
-        | { variant: "task"; icon?: never }
-        | { variant: "workout" | "habit"; icon: View.Content<Msg> }
+        | {
+            variant: "goal";
+             detail: View.Content<Msg>;
+            action?: View.Content<Msg>;
+            meter?: View.Content<Msg>;
+          }
+        | RecordCompletion & (
+            | { variant: "task" }
+            | { variant: "workout" | "habit"; icon: View.Content<Msg> }
+          )
       )
   ),
 ) => {
-  const checkbox = completionCheckbox(
-    h,
-    options,
-    item.completionKey,
-    `Complete ${item.name}`,
-    item.checked,
-    item.onCompletion,
-    item.variant === "habit"
-      ? (item.size === "icon" ? { class: "sr-only" } : undefined)
-      : { class: "size-5", ...(item.variant === "workout" && { icon: item.icon }) },
+  const checkbox = item.variant !== "goal" && completionCheckbox(
+    h, options, item.completionKey, `Complete ${item.name}`, item.checked, item.onCompletion,
+    item.size === "icon"
+      ? { class: "sr-only" }
+      : {
+          class: checkboxSize[item.size],
+          ...(item.variant !== "task" && { icon: item.icon }),
+        },
   );
   if (item.size === "icon")
     return h.label
       .class(
-        completionIconClass(item.checked),
+        buttonVariants({ variant: item.checked ? "default" : "outline", size: "icon-sm" }),
         "relative cursor-pointer has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-ring",
       )
       .attr("title", item.name)
       .children(checkbox, item.icon, h.span.class("sr-only").children(item.name));
 
-  const { name, editor, checked, notes, size, drag } = item;
-  const icon = item.variant === "habit" && item.icon;
+  const { name, editor, notes, size, drag } = item;
   const small = size === "small";
+  const goal = item.variant === "goal";
+  const checked = !goal && item.checked;
+  const { detail, action, meter } = goal ? item : {};
   return h.div
-    .class(cn(rowClass, small && cn(compactRowSpacing, "rounded-none")))
+    .class(cn(rowClass(size), meter !== undefined && "flex-wrap gap-y-1"))
     .children(
-      h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
+      checkbox && h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
       KitButton(h, { onPress: options.edit(editor) })
         .class(
           cn(
             editClass,
-            "justify-start gap-x-1",
+            goal ? "flex-wrap gap-y-1" : "justify-start gap-x-1",
             small ? compactEditFocusClass : roundedEditFocusClass,
           ),
         )
         .attr("aria-label", name)
         .children(
-          icon &&
+          h.span.class(goal ? "min-w-0 flex-[1_1_5rem]" : "min-w-0 flex-1").children(
             h.span
               .class(
-                "grid size-5.5 shrink-0 place-items-center [&_svg]:size-4",
+                "font-medium",
+                goal ? "wrap-anywhere" : "block truncate",
                 checked && "text-muted-foreground",
               )
-              .attr("aria-hidden", "true")
-              .children(icon),
-          h.span.class("min-w-0 flex-1").children(
-            h.span
-              .class("block truncate font-medium", checked && "text-muted-foreground")
               .attr("title", name)
               .children(name),
             notes && h.small.class(notesClass).attr("title", notes).children(notes),
           ),
+          detail,
         ),
-      drag && !options.busy &&
-        h.span
-          .class("relative z-2 -ms-1 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
-          .attrs({ "aria-hidden": "true", title: "Drag to another day" })
-          .draggable({ [drag.type]: drag.id }, { effectAllowed: "move" })
-          .children(GripVertical(h, { size: 14 })),
+      action !== undefined
+        ? h.span.class("relative z-2 shrink-0").children(action)
+        : drag && !options.busy &&
+          h.span
+            .class("relative z-2 -ms-1 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
+            .attrs({ "aria-hidden": "true", title: "Drag to another day" })
+            .draggable({ [drag.type]: drag.id }, { effectAllowed: "move" })
+            .children(GripVertical(h, { size: 14 })),
+      meter !== undefined && h.div.class("min-w-0 basis-full").children(meter),
     );
 };
 
@@ -337,10 +343,10 @@ const tasks = <Msg>(
   h: Html.H<Msg>,
   items: Day["tasks"],
   options: Options<Msg>,
-  compact = false,
+  size: RecordRowSize,
 ) =>
   h.ul
-    .class(!compact && "divide-y")
+    .class(size !== "small" && "divide-y")
     .attr("data-slot", "task-list")
     .children(
       items.map((task) => {
@@ -358,9 +364,9 @@ const tasks = <Msg>(
           name: task.title,
           checked: task.completed,
           editor,
-          notes: compact ? "" : task.notes,
-          size: compact ? "small" : "large",
-          drag: compact ? { type: taskDragType, id: task.id } : undefined,
+          notes: size === "small" ? "" : task.notes,
+          size,
+          drag: size === "small" ? { type: taskDragType, id: task.id } : undefined,
           completionKey: `task-${task.id}`,
           onCompletion: (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
         }));
@@ -444,54 +450,24 @@ export const goals = <Msg>(h: Html.H<Msg>, options: Options<Msg>) => {
             };
             return h.li
               .key(goal.id)
-              .class(rowClass)
               .attr("data-slot", "goal-row")
               .children(
-                h.label
-                  .class(checkboxLabelClass)
-                  .children(
-                    completionCheckbox(
-                      h,
-                      options,
-                      `goal-${goal.id}`,
-                      `Complete ${goal.title}`,
-                      goal.status === "achieved",
-                      (completed) =>
-                        Action.Save({
-                          editor: {
-                            ...editor,
-                            fields: {
-                              ...editor.fields,
-                              status: completed ? "achieved" : "active",
-                            },
-                          },
-                        }),
-                    ),
-                  ),
-                KitButton(h, { onPress: options.edit(editor) })
-                   .class(editClass, roundedEditFocusClass, wrapEditClass)
-                  .attr("aria-label", goal.title)
-                  .children(
-                    h.span
-                      .class("min-w-0 flex-[1_1_5rem]")
-                      .children(
-                        h.span.class(titleClass).children(goal.title),
-                        goal.notes &&
-                          h.small
-                            .class(notesClass)
-                            .attr("title", goal.notes)
-                            .children(goal.notes),
+                recordItem(h, options, {
+                  variant: "goal",
+                  size: "large",
+                  name: goal.title,
+                  notes: goal.notes,
+                  editor,
+                  detail: h.span
+                    .class(
+                      cn(
+                        badgeClass,
+                        "flex-none bg-muted text-muted-foreground data-[status=active]:bg-brand-soft data-[status=active]:text-brand-soft-foreground data-[status=achieved]:bg-accent data-[status=achieved]:text-accent-foreground",
                       ),
-                    h.span
-                      .class(
-                        cn(
-                          badgeClass,
-                          "flex-none bg-muted text-muted-foreground data-[status=active]:bg-brand-soft data-[status=active]:text-brand-soft-foreground data-[status=achieved]:bg-accent data-[status=achieved]:text-accent-foreground",
-                        ),
-                      )
-                      .attr("data-status", goal.status)
-                      .children(goalStatuses[goal.status]),
-                  ),
+                    )
+                    .attr("data-status", goal.status)
+                    .children(goalStatuses[goal.status]),
+                }),
               );
           }),
         ),
@@ -518,7 +494,7 @@ export const taskPanel = <Msg>(
     h,
     title,
     items.length > 0
-      ? tasks(h, items, options)
+      ? tasks(h, items, options, "large")
       : emptyRecords(h, {
           icon: inbox ? "inbox" : "calendar",
           title: inbox ? "Your inbox is empty" : "No tasks scheduled",
@@ -705,7 +681,7 @@ export const dayPlan = <Msg>(
                       .children(
                          recordItem(h, options, {
                            variant: "habit",
-                           ...(today ? { editor } : { size: "icon" as const }),
+                           ...(today ? { editor, size: "large" as const } : { size: "icon" as const }),
                            name: habit.name,
                            checked: completed,
                            completionKey: `habit-${habit.id}-${date}`,
@@ -730,7 +706,7 @@ export const dayPlan = <Msg>(
           }),
         ),
       ),
-      compact && item.tasks.length > 0 && tasks(h, item.tasks, options, compact),
+      compact && item.tasks.length > 0 && tasks(h, item.tasks, options, "small"),
       dayPanel(
         "workout",
         item.workouts.length > 0,
@@ -783,7 +759,7 @@ export const timeGoals = <Msg>(
           description: "Set a target for how you want to spend your time.",
           action: add,
         })
-      : h.ul.class("grid gap-3").children(
+      : h.ul.class("divide-y").children(
           labels.map((label) => {
             const blocks = options.data.blocks.filter(
               (block) => block.labelId === label.id,
@@ -803,92 +779,71 @@ export const timeGoals = <Msg>(
               label.goalType === "maximum" && target > 0 && minutes > target;
             return h.li
               .key(label.id)
-              .class("grid min-w-0 gap-1.5")
               .attr("style", `--goal-color:${label.color}`)
               .children(
-                h.div
-                  .class(
-                    "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs",
-                  )
-                  .children(
-                    Button(h, {
-                      variant: "ghost",
-                      size: "sm",
-                      class:
-                        "h-auto min-h-7 min-w-0 max-w-full justify-self-start px-1.5 text-start leading-normal whitespace-normal wrap-anywhere",
-                      onPress: options.edit({
-                        kind: "label",
-                        id: label.id,
-                        fields: {
-                          name: label.name,
-                          color: label.color,
-                          goalType: label.goalType,
-                          goalMinutes: String(label.goalMinutes),
-                          weeklyGoalMinutes: String(label.weeklyGoalMinutes),
-                        },
-                      }),
-                    }).children(label.name),
-                    h.span
-                      .class(
-                        "text-center tabular-nums",
-                        over ? "text-destructive" : "text-muted-foreground",
-                      )
-                      .children(
-                        `${daily ? "Day: " : ""}${formatNumber(minutes / 60)}h${target > 0 ? ` / ${formatNumber(target / 60)}h` : ""}`,
-                      ),
-                    Button(h, {
-                      variant: session ? "secondary" : "ghost",
-                      size: "icon-sm",
-                      class: "justify-self-end",
-                      props: { disabled: options.busy },
-                      onPress: options.act(
-                        session
-                          ? Action.Stop({ id: session.id })
-                          : Action.Start({
-                              labelId: label.id,
-                              confirmMaximum: false,
-                            }),
-                      ),
+                recordItem(h, options, {
+                  variant: "goal",
+                  size: "large",
+                  name: label.name,
+                  editor: {
+                    kind: "label",
+                    id: label.id,
+                    fields: {
+                      name: label.name,
+                      color: label.color,
+                      goalType: label.goalType,
+                      goalMinutes: String(label.goalMinutes),
+                      weeklyGoalMinutes: String(label.weeklyGoalMinutes),
+                    },
+                  },
+                  detail: h.span
+                    .class("tabular-nums", over ? "text-destructive" : "text-muted-foreground")
+                    .children(
+                      `${daily ? "Day: " : ""}${formatNumber(minutes / 60)}h${target > 0 ? ` / ${formatNumber(target / 60)}h` : ""}`,
+                    ),
+                  action: Button(h, {
+                    variant: session ? "secondary" : "ghost",
+                    size: "icon-sm",
+                    props: { disabled: options.busy },
+                    onPress: options.act(
+                      session
+                        ? Action.Stop({ id: session.id })
+                        : Action.Start({ labelId: label.id, confirmMaximum: false }),
+                    ),
+                  })
+                    .attrs({
+                      "aria-label": session
+                        ? `Stop timer for ${label.name}`
+                        : `Start timer for ${label.name}`,
+                      title: session ? "Stop and save" : "Start timer",
                     })
-                      .attrs({
-                        "aria-label": session
-                          ? `Stop timer for ${label.name}`
-                          : `Start timer for ${label.name}`,
-                        title: session ? "Stop and save" : "Start timer",
-                      })
-                      .children(RecordIcon(h, session ? "stop" : "play")),
-                  ),
-                target > 0
-                  ? Progress(h, {
-                      key: label.id,
-                      props: {
-                        max: target,
-                        value: minutes,
-                        valueText: `${duration(minutes)} tracked of ${duration(target)} ${label.goalType}`,
-                      },
-                      view: (progress) =>
-                        ProgressRoot(h, progress, {
-                          class: "block",
+                    .children(RecordIcon(h, session ? "stop" : "play")),
+                  meter:
+                    target > 0
+                      ? Progress(h, {
+                          key: label.id,
+                          props: {
+                            max: target,
+                            value: minutes,
+                            valueText: `${duration(minutes)} tracked of ${duration(target)} ${label.goalType}`,
+                          },
+                          view: (progress) =>
+                            ProgressRoot(h, progress, { class: "block" })
+                              .attr("aria-label", `${label.name} ${daily ? "daily" : "weekly"} goal`)
+                              .children(
+                                ProgressTrack(h, progress, {
+                                  class: "bg-muted ring-1 ring-border ring-inset",
+                                }).children(
+                                  ProgressIndicator(h, progress, {
+                                    class: over ? "bg-destructive" : "bg-[color:var(--goal-color)]",
+                                  }),
+                                ),
+                              ),
                         })
-                          .attr(
-                            "aria-label",
-                            `${label.name} ${daily ? "daily" : "weekly"} goal`,
-                          )
-                          .children(
-                            ProgressTrack(h, progress, {
-                              class: "bg-muted ring-1 ring-border ring-inset",
-                            }).children(
-                              ProgressIndicator(h, progress, {
-                                class: over
-                                  ? "bg-destructive"
-                                  : "bg-[color:var(--goal-color)]",
-                              }),
-                            ),
-                          ),
-                    })
-                  : h.p
-                      .class("text-center text-xs text-muted-foreground")
-                      .children("Set a target to see progress."),
+                      : h.p
+                          .class("text-center text-xs text-muted-foreground")
+                          .children("Set a target to see progress."),
+                }),
               );
           }),
         ),
