@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Kubernetes from "@alchemy.run/kubernetes";
+import * as Cnpg from "@krak-stack/registry/provider-cnpg";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
@@ -10,30 +11,15 @@ const postgresNamespace = "postgres-system";
 const postgresCluster = "postgres-prod";
 const databaseName = "life_planner";
 const name = "life-planner-app";
-const connectorName = "life-planner-cloudflared";
+const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
 const day = 24 * 60 * 60;
 const pinnedImage = Schema.String.check(
   Schema.isPattern(/^[\w./:-]+@sha256:[0-9a-f]{64}$/),
 ).annotate({ identifier: "PinnedContainerImage" });
-const newHostname = Schema.String.check(
-  Schema.isPattern(/^(?!life\.billyhawkes\.com$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/),
-).annotate({ identifier: "NewLifePlannerHostname" });
-
 const deploymentConfig = Config.all({
-  hostname: Config.schema(newHostname, "LIFE_PLANNER_HOSTNAME"),
-  teamName: Config.NonEmptyString("CLOUDFLARE_ACCESS_TEAM"),
-  owner: Config.schema(
-    Schema.String.check(
-      Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
-    ).annotate({
-      identifier: "AccessLoginEmail",
-    }),
-    "LIFE_PLANNER_ACCESS_EMAIL",
-  ),
   image: Config.schema(pinnedImage, "LIFE_PLANNER_IMAGE"),
-  connectorImage: Config.schema(pinnedImage, "CLOUDFLARED_IMAGE"),
   databasePassword: Config.Redacted("LIFE_PLANNER_DB_PASSWORD"),
   context: Config.String("LIFE_PLANNER_KUBE_CONTEXT").pipe(
     Config.withDefault("desktop-02"),
@@ -53,19 +39,10 @@ export default Alchemy.Stack(
     state: Cloudflare.state(),
   },
   Effect.gen(function* () {
-    const {
-      hostname,
-      teamName,
-      owner,
-      image,
-      connectorImage,
-      context,
-      active,
-      databasePassword,
-    } = yield* deploymentConfig;
+    const { image, context, active, databasePassword } = yield* deploymentConfig;
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
-    const url = `https://${hostname}`;
     const cluster = Kubernetes.KubeConfig({ context });
+    const postgres = { name: postgresCluster, namespace: postgresNamespace };
 
     const appNamespace = yield* Kubernetes.Manifest("Namespace", {
       cluster,
@@ -88,34 +65,22 @@ export default Alchemy.Stack(
         },
       },
     });
-    const role = yield* Kubernetes.Manifest("DatabaseRole", {
+    const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
       cluster,
-      manifest: {
-        apiVersion: "postgresql.cnpg.io/v1",
-        kind: "DatabaseRole",
-        metadata: { name, namespace: postgresNamespace },
-        spec: {
-          cluster: { name: postgresCluster },
-          name: databaseName,
-          login: true,
-          passwordSecret: { name: roleSecret.name },
-          databaseRoleReclaimPolicy: "retain",
-        },
-      },
+      target: postgres,
+      resourceName: name,
+      name: databaseName,
+      login: true,
+      passwordSecret: roleSecret.name,
+      reclaimPolicy: "retain",
     });
-    const database = yield* Kubernetes.Manifest("Database", {
-      cluster: role.connection,
-      manifest: {
-        apiVersion: "postgresql.cnpg.io/v1",
-        kind: "Database",
-        metadata: { name, namespace: postgresNamespace },
-        spec: {
-          cluster: { name: postgresCluster },
-          name: databaseName,
-          owner: databaseName,
-          databaseReclaimPolicy: "retain",
-        },
-      },
+    const database = yield* Cnpg.Database("Database", {
+      cluster,
+      target: postgres,
+      resourceName: name,
+      name: databaseName,
+      owner: role.roleName,
+      reclaimPolicy: "retain",
     });
     const dbSecret = yield* Kubernetes.Manifest("DatabaseConnection", {
       cluster: database.connection,
@@ -136,7 +101,7 @@ export default Alchemy.Stack(
       forceDestroy: false,
       cors: [
         {
-          allowedOrigins: [url],
+          allowedOrigins: [siteUrl],
           allowedMethods: ["PUT", "GET", "HEAD"],
           allowedHeaders: ["content-type", "range"],
         },
@@ -197,9 +162,10 @@ export default Alchemy.Stack(
             {
               from: [
                 {
-                  podSelector: {
-                    matchLabels: { "app.kubernetes.io/name": connectorName },
+                  namespaceSelector: {
+                    matchLabels: { "kubernetes.io/metadata.name": "media" },
                   },
+                  podSelector: { matchLabels: { app: "cloudflared" } },
                 },
               ],
               ports: [{ protocol: "TCP", port }],
@@ -212,7 +178,7 @@ export default Alchemy.Stack(
         },
       },
     });
-    const planner = yield* Kubernetes.Deployment("Planner", {
+    yield* Kubernetes.Deployment("Planner", {
       cluster: network.connection,
       name,
       namespace,
@@ -235,7 +201,7 @@ export default Alchemy.Stack(
               envFrom: [{ secretRef: { name: appSecrets.name } }],
               env: [
                 { name: "PORT", value: String(port) },
-                { name: "SITE_URL", value: url },
+                { name: "SITE_URL", value: siteUrl },
                 { name: "ASSETS_ENABLED", value: "true" },
                 {
                   name: "AWS_ENDPOINT_URL",
@@ -281,58 +247,8 @@ export default Alchemy.Stack(
       },
     });
 
-    const zoneId = yield* Cloudflare.Zone.resolveZoneId({
-      accountId,
-      hostname,
-      zone: undefined,
-    }).pipe(Effect.orDie);
-    const access = yield* Cloudflare.Access.Application("Access", {
-      type: "self_hosted",
-      name: `Life Planner (${hostname})`,
-      domain: hostname,
-      sessionDuration: "24h",
-      policies: [
-        {
-          name: `Life Planner owner (${hostname})`,
-          decision: "allow",
-          include: [{ email: owner }],
-        },
-      ],
-    });
-    const tunnel = yield* Cloudflare.Tunnel.Tunnel("Tunnel", {
-      name: `planner-${hostname}`,
-    });
-    yield* Kubernetes.Deployment("Cloudflared", {
-      cluster: appNamespace.connection,
-      name: connectorName,
-      namespace,
-      image: connectorImage,
-      serviceType: "ClusterIP",
-      args: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:2000", "run"],
-      env: { TUNNEL_TOKEN: tunnel.token },
-      podTemplate: { spec: { automountServiceAccountToken: false } },
-    });
-    const ingress = yield* Cloudflare.Tunnel.Configuration("Ingress", {
-      tunnelId: tunnel.tunnelId,
-      ingress: [
-        {
-          hostname,
-          service: Output.interpolate`http://${planner.serviceName}.${namespace}.svc.cluster.local:${port}`,
-          originRequest: {
-            access: { required: true, teamName, audTag: [access.aud] },
-          },
-        },
-      ],
-    });
-    yield* Cloudflare.DNS.Record("Dns", {
-      zoneId,
-      name: hostname,
-      type: "CNAME",
-      content: Output.interpolate`${ingress.tunnelId}.cfargotunnel.com`,
-      proxied: true,
-    });
     return {
-      url,
+      url: siteUrl,
       namespace,
       active,
       assetsBucket: assets.bucketName,

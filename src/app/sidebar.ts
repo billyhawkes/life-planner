@@ -2,7 +2,7 @@ import { AppBrand } from "@krak-stack/registry/app-brand/html";
 import {
   CalendarDays,
   CalendarRange,
-  ChartColumn,
+  Dumbbell,
   FolderOpen,
   LayoutGrid,
   Sun,
@@ -24,7 +24,7 @@ const items = [
     [labels.day, PlannerRoute.day.href(), Sun],
     [labels.week, PlannerRoute.week.href(), CalendarRange],
     [labels.calendar, PlannerRoute.calendar.href(), CalendarDays],
-    [labels.workouts, PlannerRoute.workouts.href(), ChartColumn],
+    [labels.workouts, PlannerRoute.workouts.href(), Dumbbell],
     ["Assets", assetsPath, FolderOpen],
  ] as const;
 
