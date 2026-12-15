@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Kubernetes from "@alchemy.run/kubernetes";
-import * as Cnpg from "@krak-stack/registry/provider-cnpg";
+import * as Cnpg from "@krak-stack/registry/providers/cnpg";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
@@ -42,7 +42,8 @@ export default Alchemy.Stack(
     const { image, context, active, databasePassword } = yield* deploymentConfig;
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
     const cluster = Kubernetes.KubeConfig({ context });
-    const postgres = { name: postgresCluster, namespace: postgresNamespace };
+    const postgres = { name: postgresCluster };
+    const databaseMetadata = { name, namespace: postgresNamespace };
 
     const appNamespace = yield* Kubernetes.Manifest("Namespace", {
       cluster,
@@ -67,20 +68,25 @@ export default Alchemy.Stack(
     });
     const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
       cluster,
-      target: postgres,
-      resourceName: name,
-      name: databaseName,
-      login: true,
-      passwordSecret: roleSecret.name,
-      reclaimPolicy: "retain",
+      metadata: databaseMetadata,
+      spec: {
+        cluster: postgres,
+        name: databaseName,
+        login: true,
+        passwordSecret: { name: roleSecret.name },
+        databaseRoleReclaimPolicy: "retain",
+      },
     });
     const database = yield* Cnpg.Database("Database", {
       cluster,
-      target: postgres,
-      resourceName: name,
-      name: databaseName,
-      owner: role.roleName,
-      reclaimPolicy: "retain",
+      metadata: databaseMetadata,
+      spec: {
+        cluster: postgres,
+        name: databaseName,
+        // PostgreSQL role name differs from the Kubernetes object's name.
+        owner: Output.map(role.name, () => databaseName),
+        databaseReclaimPolicy: "retain",
+      },
     });
     const dbSecret = yield* Kubernetes.Manifest("DatabaseConnection", {
       cluster: database.connection,
