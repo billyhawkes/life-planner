@@ -1,5 +1,5 @@
 import { StatsCard } from "@krak-stack/registry/stats-card/html";
-import { UiSchema } from "effect/ui";
+import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Select, Tabs } from "effect/ui/kit";
 import {
@@ -276,7 +276,7 @@ export const StatsView = <Msg>(
   change: (search: Search) => Msg,
   rangePopup: { open: boolean; opened: Msg; closed: Msg },
   timeZone: string,
-) => {
+): View.Content<Msg> => {
   if (!overview) return h.p.children("No workout data.");
   const selectedActivity = workoutActivity(search.activity ?? defaultWorkoutActivity.value);
   const activity = selectedActivity.value;

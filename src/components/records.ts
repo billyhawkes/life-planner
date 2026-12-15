@@ -727,7 +727,7 @@ export const dayPlan = <Msg>(
       dayPanel(
         "workout",
         item.workouts.length > 0,
-        item.workouts.length > 0 && workoutList(h, item.workouts, options, compact),
+        workoutList(h, item.workouts, options, compact),
       ),
     );
 };

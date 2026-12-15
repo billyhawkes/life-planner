@@ -250,6 +250,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               },
             ]);
             const beforeToggle = yield* service.get({ id: imported.id });
+            if (!beforeToggle) throw new Error("Imported workout not found");
             yield* service.update({ id: imported.id, payload: { status: "planned" } });
             expect(yield* service.get({ id: imported.id })).toEqual({
               ...beforeToggle,
@@ -261,13 +262,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               id: imported.id,
               payload: { startDate: nextStart },
             });
-            expect(new Date(moved?.startDate ?? "").toISOString()).toBe(nextStart);
-            expect(new Date(moved?.endDate ?? "").toISOString()).toBe(nextEnd);
+            if (!moved) throw new Error("Rescheduled workout not found");
+            expect(new Date(moved.startDate).toISOString()).toBe(nextStart);
+            expect(new Date(moved.endDate).toISOString()).toBe(nextEnd);
             expect(moved).toEqual({
               ...beforeToggle,
               status: "planned",
-              startDate: moved?.startDate,
-              endDate: moved?.endDate,
+              startDate: moved.startDate,
+              endDate: moved.endDate,
             });
             expect(
               yield* service.import([
@@ -282,8 +284,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             expect(rows).toHaveLength(1);
             expect(rows[0]).toMatchObject({
               status: "planned",
-              startDate: moved?.startDate,
-              endDate: moved?.endDate,
+              startDate: moved.startDate,
+              endDate: moved.endDate,
               distanceKilometres: 5,
               notes: "Updated notes",
               heartRate: { average: 140 },

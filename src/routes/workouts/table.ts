@@ -1,6 +1,7 @@
 import { DataTable } from "@krak-stack/registry/data-table/html";
 import { workoutActivityIcon } from "@/components/workout-icon";
 import { workoutActivity } from "@/services/workouts/activities";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { Workout } from "@/services/workouts/schema";
 
@@ -11,6 +12,8 @@ export const workoutTable = <Msg>(
 ) =>
   h.section.class("grid min-w-0 gap-2").children(
     h.h2.class("font-semibold").children("Recent workouts"),
+    // The registry declaration leaves requirements untyped. This client-side
+    // table uses static rows and does not require an external service.
     DataTable(h, {
       props: {
         label: "Recent workouts",
@@ -80,5 +83,5 @@ export const workoutTable = <Msg>(
           },
         })),
       },
-    }),
+    }) as View.Child<Msg>,
   );

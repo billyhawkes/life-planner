@@ -205,7 +205,14 @@ const TestServices = Layer.merge(
                 const task = [...data.tasks, ...data.days.flatMap((day) => day.tasks)]
                   .find(({ id }) => id === action.id);
                 if (!task) return data;
-                const updated = { ...task, ...action.payload };
+                const { title, date, notes, completed } = action.payload;
+                const updated = {
+                  ...task,
+                  title: title ?? task.title,
+                  date: date === undefined ? task.date : date,
+                  notes: notes ?? task.notes,
+                  completed: completed ?? task.completed,
+                };
                 const days = updated.date && !data.days.some(({ date }) => date === updated.date)
                   ? [...data.days, { date: updated.date, tasks: [], workouts: [], habits: [] }]
                   : data.days;
@@ -394,7 +401,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
           ...data,
           overview: {
             ...overview,
-            trends: [{ ...workout, activityType: "Tai Chi", status: "completed" }],
+            trends: [{ ...workout, activityType: "Tai Chi", status: "completed" as const }],
           },
         };
       });
