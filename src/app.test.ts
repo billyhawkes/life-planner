@@ -2,16 +2,33 @@ import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { BlobWriter, TextReader, ZipWriter } from "@zip.js/zip.js";
 import { Effect, Layer } from "effect";
-import { HttpRouter } from "effect/http";
+import { HttpRouter, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { applicationRoutes } from "@/app";
 import { DatabaseTest } from "@/db";
+import { pageRoutes } from "@/http";
 import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
 import { Tasks } from "@/services/tasks";
 import { Timeline } from "@/services/timeline";
 import { Workouts } from "@/services/workouts";
 import { dateKey, weekStart } from "@/services/workouts/helpers";
+
+it("serves Workouts instead of the retired Stats and Menu pages", async () => {
+  const web = HttpRouter.toWebHandler(
+    pageRoutes(HttpServerResponse.text("Planner")),
+    { disableLogger: true },
+  );
+  const request = (path: string) =>
+    web.handler(new Request(`http://localhost${path}`));
+  try {
+    expect((await request("/workouts?activity=running&range=90")).status).toBe(200);
+    expect((await request("/stats?activity=running&range=90")).status).toBe(404);
+    expect((await request("/menu")).status).toBe(404);
+  } finally {
+    await web.dispose();
+  }
+});
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
   it("serves the client shell and saves planner data through the JSON API", async () => {
@@ -80,8 +97,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           "/day",
           "/week",
           "/calendar",
-          "/stats",
-          "/menu",
+          "/workouts",
         ]) {
           const page = yield* request(route);
           expect(page.status).toBe(200);
@@ -92,7 +108,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         }
         for (const route of [
           "/timeline",
-          "/workouts",
+          "/menu",
           "/dialogs.js",
           "/charts.js",
           "/timeline.js",

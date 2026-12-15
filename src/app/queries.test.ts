@@ -9,13 +9,13 @@ describe("planner query filters", () => {
   it("keeps display-only stats changes out of the query key", () => {
     expect(
       queryFiltersFor(
-        PlannerRoute.stats({ search: { metric: "distance" } }),
+        PlannerRoute.workouts({ search: { metric: "distance" } }),
         today,
       ),
-    ).toEqual(queryFiltersFor(PlannerRoute.stats(), today));
+    ).toEqual(queryFiltersFor(PlannerRoute.workouts(), today));
     expect(
       queryFiltersFor(
-        PlannerRoute.stats({ search: { activity: "cycling", range: "90" } }),
+        PlannerRoute.workouts({ search: { activity: "cycling", range: "90" } }),
         today,
       ),
     ).toMatchObject({ activity: "cycling", range: "90" });

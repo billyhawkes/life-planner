@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "bun ./node_modules/vite/bin/vite.js dev",
+    "dev:fixture": "bun scripts/health-fixture.ts",
     "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
     "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist",
     "start": "bun run build:css && NODE_ENV=production bun src/server.ts",

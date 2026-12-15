@@ -15,19 +15,24 @@ bun run dev
 
 Open [localhost:3000](http://localhost:3000). One Vite process serves both the app and API, with hot reload. Database migrations run automatically before requests are handled.
 
-To import workouts, open **Menu → Import Apple Health** and choose your Apple Health export ZIP.
+To import workouts, open **Workouts → Import Apple Health**. You can also choose
+a compatible file already saved in Assets when document intake is enabled.
 
 ## Document intake
 
 Run `bun dev` as usual; it reads `.env`. For local Assets, use either a private
 development R2 bucket with bucket-scoped credentials or local RustFS.
-Never point your local app at the production bucket.
+Never point your local app at the production bucket. Use
+`bun run dev:fixture` to generate `tmp/apple-health-fixture.zip`, then select
+it in **Workouts → Import Apple Health** to import one synthetic workout.
 
 **Assets** in the sidebar opens a private KrakStack library for
 original statements and exports. You can upload files in batches, search by
 filename, download originals, and delete files. Uploading does not add
 transactions to the planner or run the Apple Health importer. Use **Upload**
-in the Assets header for original files. The file library does not accept new ZIP uploads.
+in the Assets header for original files. In **Workouts**, import an Apple Health
+ZIP directly or pick an existing ZIP or workout JSON file from Assets. The file
+library does not accept new ZIP uploads.
 
 Intake is off by default. To enable it:
 
@@ -58,6 +63,9 @@ defaults to a single workflow runner. On Kubernetes the two planner pods
 coordinate background work through Effect Cluster and shared PostgreSQL.
 Originals live in the bucket; document metadata and extracted text live in
 PostgreSQL. Protect both in your backups.
+
+See the [import pipeline and Cash Flow plan](docs/import-pipeline.md) for the
+workout and statement import flows.
 
 ## Deployment
 

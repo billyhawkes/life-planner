@@ -2,7 +2,10 @@ import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { expect, it } from "@effect/vitest";
-import { Context, Effect, Layer, Ref, Schema } from "effect";
+import { RunAssetUpload } from "@krak-stack/assets/asset-input/html";
+import { AssetsClient } from "@krak-stack/assets/client";
+import { assetLibraryLayer } from "@krak-stack/assets/commands";
+import { Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
@@ -10,6 +13,7 @@ import { AppApi } from "@/api";
 import { taskDragType } from "@/components/records";
 import type { PlannerSnapshot } from "@/planner-snapshot";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
+import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
 import { MutatePlanner } from "./commands";
@@ -149,10 +153,6 @@ const TestServices = Layer.merge(
         ({ action }) =>
           Effect.gen(function* () {
             yield* Ref.update(actions, (previous) => [...previous, action]);
-            if (action._tag === "Import")
-              return yield* new PlannerMutationError({
-                message: "Choose a valid Apple Health ZIP archive.",
-              });
             if (action._tag === "Save" && action.editor.kind === "task") {
               const { fields, id } = action.editor;
               const date = fields.date || null;
@@ -249,11 +249,25 @@ const TestServices = Layer.merge(
   ),
 ).pipe(Layer.provideMerge(Fixture.layer));
 
+const TestWorkoutImport = Layer.mergeAll(
+  assetLibraryLayer.pipe(
+    Layer.provide(AssetsClient.layer({ baseUrl: "http://planner.test" })),
+    Layer.provide(
+      Layer.succeed(HttpClient.HttpClient, HttpClient.make((request) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }))),
+      )),
+    ),
+  ),
+  RunAssetUpload.toLayer(Effect.succeed(() => Stream.empty)),
+  ImportWorkoutAsset.toLayer(Effect.succeed(() => Effect.void)),
+);
+
 const TestApp = (url: string) =>
   Layer.mergeAll(
     TestServices,
     Router.memory({ routes: PlannerRoute, url }),
     TestHost.layer(),
+    TestWorkoutImport,
   );
 const playApp = HtmlPlay.make(
   App,
@@ -267,12 +281,15 @@ const playApp = HtmlPlay.make(
 );
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
-it.layer(TestApp("/stats"), { buildPerTest: true })("Stats", (it) => {
+it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
   it.effect(
     "shows the overview, filter tabs, and keyboard-accessible trends",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
+        yield* play.expect(HtmlLocator.role("heading", { name: "Workouts" })).toExist();
+        yield* play.expect(button("Import Apple Health")).toExist();
+        yield* play.expect(HtmlLocator.role("link", { name: "Menu" })).toBeAbsent();
         yield* play.expect(Locator.text("Workouts this week")).toExist();
         yield* play.expect(Locator.text("Distance this week")).toExist();
         yield* play.expect(Locator.text("Current running pace")).toExist();
@@ -291,7 +308,7 @@ it.layer(TestApp("/stats"), { buildPerTest: true })("Stats", (it) => {
         yield* play.expect(HtmlLocator.role("status")).toHaveText(/5:00 \/km/);
         const router = yield* Router.Router;
         yield* play.click(HtmlLocator.role("tab", { name: "Distance" }));
-        expect(router.location().url).toBe("/stats?metric=distance");
+        expect(router.location().url).toBe("/workouts?metric=distance");
         yield* play
           .expect(
             HtmlLocator.role("group", { name: "Distance across 2 sessions" }),
@@ -382,6 +399,7 @@ it.layer(
     ),
     Router.memory({ routes: PlannerRoute, url: "/" }),
     TestHost.layer(),
+    TestWorkoutImport,
   ).pipe(Layer.provideMerge(MutationTraffic.layer)),
   { buildPerTest: true },
 )("Planner HTTP commands", (it) => {
@@ -971,25 +989,6 @@ it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
             HtmlLocator.role("progressbar", { name: "Focus weekly goal" }),
           )
           .toHaveAttribute("aria-valuenow", "60");
-      }),
-    );
-  },
-);
-
-it.layer(TestApp("/menu"), { buildPerTest: true })(
-  "Apple Health import",
-  (it) => {
-    it.effect("shows the import error returned for a dropped archive", () =>
-      Effect.gen(function* () {
-        const play = yield* playApp;
-        yield* play.drop(HtmlLocator.label("Choose ZIP"), {
-          files: [
-            new File(["invalid"], "export.zip", { type: "application/zip" }),
-          ],
-        });
-        yield* play
-          .expect(HtmlLocator.role("alert"))
-          .toHaveText("Choose a valid Apple Health ZIP archive.");
       }),
     );
   },

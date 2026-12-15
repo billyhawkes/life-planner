@@ -9,6 +9,7 @@
 @source "../routes";
 @source "../components";
 @source "../services/assets/client";
+@source "../services/workouts/client";
 
 @theme inline {
   --color-sidebar: var(--card);

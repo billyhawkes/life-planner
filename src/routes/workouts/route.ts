@@ -7,4 +7,4 @@ export const StatsSearch = Schema.Struct({
   range: Schema.optionalKey(Schema.Literals(["all", "30", "90", "365"])),
 }).annotate({ identifier: "PlannerStatsSearch" });
 
-export const StatsRoute = Route.make("/stats", { search: StatsSearch.fields });
+export const WorkoutsRoute = Route.make("/workouts", { search: StatsSearch.fields });

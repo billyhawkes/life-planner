@@ -5,7 +5,6 @@ import {
   ChartColumn,
   FolderOpen,
   LayoutGrid,
-  Menu,
   Sun,
 } from "@krak-stack/registry/lucide-effect";
 import type { Html } from "effect/ui/html";
@@ -17,8 +16,7 @@ export const labels = {
   day: "Day",
   week: "Week",
   calendar: "Calendar",
-  stats: "Stats",
-  menu: "Menu",
+  workouts: "Workouts",
 };
 
 const items = [
@@ -26,8 +24,7 @@ const items = [
     [labels.day, PlannerRoute.day.href(), Sun],
     [labels.week, PlannerRoute.week.href(), CalendarRange],
     [labels.calendar, PlannerRoute.calendar.href(), CalendarDays],
-    [labels.stats, PlannerRoute.stats.href(), ChartColumn],
-    [labels.menu, PlannerRoute.menu.href(), Menu],
+    [labels.workouts, PlannerRoute.workouts.href(), ChartColumn],
     ["Assets", assetsPath, FolderOpen],
  ] as const;
 

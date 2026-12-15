@@ -1,9 +1,17 @@
-import { BrowserHost, BrowserRouter } from "effect/ui/html";
-import { Router } from "effect/ui";
+import { AssetsClient } from "@krak-stack/assets/client";
+import { assetLibraryLayer } from "@krak-stack/assets/commands";
 import { Clock, Effect, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { Router } from "effect/ui";
+import { BrowserHost, BrowserRouter } from "effect/ui/html";
+import { PlannerHttp } from "@/lib/api-client";
 import { defaultPlannerTimeZone } from "@/lib/planner-date";
-import { App } from "./app";
 import { PlannerRoute } from "@/router";
+import {
+  healthArchiveUpload,
+  ImportWorkoutAsset,
+} from "@/services/workouts/client/import-form";
+import { App } from "./app";
 import { PlannerClientLive } from "./client";
 import { readTheme } from "./theme";
 
@@ -29,6 +37,13 @@ export const mountPlanner = (devTools: Layer.Layer<never> = Layer.empty) => {
   ).pipe(
     Layer.provide(BrowserRouter.layer({ routes: PlannerRoute })),
     Layer.provide(PlannerClientLive),
+    Layer.provide(
+      Layer.mergeAll(assetLibraryLayer, healthArchiveUpload, ImportWorkoutAsset.live).pipe(
+        Layer.provide(AssetsClient.layer({ baseUrl: window.location.origin })),
+        Layer.provide(PlannerHttp.live),
+        Layer.provide(FetchHttpClient.layer),
+      ),
+    ),
     Layer.provide(devTools),
     Layer.launch,
     Effect.runFork,

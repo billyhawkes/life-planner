@@ -42,7 +42,6 @@ export const Action = UiSchema.TaggedEnum({
   Start: { labelId: Schema.String, confirmMaximum: Schema.Boolean },
   Stop: { id: Schema.String },
   CancelTimer: { id: Schema.String },
-  Import: { file: Schema.instanceOf(File) },
 });
 export type Action = typeof Action.Type;
 

@@ -117,13 +117,6 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
               case "CancelTimer":
                 yield* timelineWrites.cancel(http.timeline, action.id);
                 break;
-              case "Import": {
-                const result = yield* workoutWrites.importArchive(
-                  http.workouts,
-                  action.file,
-                );
-                return `Imported ${result.imported} workouts; replaced ${result.plansReplaced} plans.`;
-              }
             }
             return "";
           }).pipe(
@@ -138,10 +131,7 @@ export class MutatePlanner extends Command.Service<MutatePlanner>()(
                       ? error.message
                       : error._tag === "SchemaError"
                         ? "Check the entered values and try again."
-                        : action._tag === "Import" &&
-                            error._tag === "BadRequest"
-                          ? "Choose a valid Apple Health ZIP archive."
-                          : "The change could not be saved. Please try again.",
+                        : "The change could not be saved. Please try again.",
                 }),
             ),
             Effect.tap(() =>

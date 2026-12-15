@@ -39,9 +39,9 @@ import {
 import { CalendarView } from "@/routes/calendar/view";
 import { DashboardView } from "@/routes/dashboard/view";
 import { DayView } from "@/routes/day/view";
-import { MenuView } from "@/routes/menu/view";
-import { StatsSearch } from "@/routes/stats/route";
-import { StatsView } from "@/routes/stats/view";
+import { StatsSearch } from "@/routes/workouts/route";
+import { StatsView } from "@/routes/workouts/view";
+import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
 import { MutatePlanner } from "./commands";
 import { LoadPlanner, RetryPlanner, queryFiltersFor } from "./queries";
@@ -86,8 +86,7 @@ const descriptions = {
   day: "See what’s planned and track how you spend your day.",
   week: "Plan workouts, tasks, and habits across the week.",
   calendar: "Browse your plans and activity by date.",
-  stats: "See how your training is trending.",
-  menu: "Import and manage your workout data.",
+  workouts: "See how your training is trending and import workout records.",
 };
 const dayTitle = (day: string) =>
   new Date(`${day}T12:00`).toLocaleDateString("en", {
@@ -259,7 +258,7 @@ export const App = Html.component({
         taskDropDay: null,
       }),
     ChangedStatsFilter: ($, { search }) =>
-      $.model.route._tag === "stats"
+      $.model.route._tag === "workouts"
         ? $.run(
             Router.patchSearch(PlannerRoute, $.model.route, search, {
               history: "push",
@@ -491,16 +490,11 @@ export const App = Html.component({
         week: () => WeekView(h, weekDay, model.now, opts),
         day: () => DayView(h, day, model.now, opts),
         calendar: () => CalendarView(h, filter.month, today, opts),
-        stats: (route) =>
+        workouts: (route) =>
           StatsView(h, data.overview, route.search, patch, {
             open: model.openMenu === "stats-range",
             opened: opts.menuOpened("stats-range"),
             closed: opts.menuClosed("stats-range"),
-          }),
-        menu: () =>
-          MenuView(h, {
-            busy: model.busy,
-            onImport: (file) => opts.act(Action.Import({ file })),
           }),
       });
     return SidebarLayout(h, {
@@ -564,8 +558,7 @@ export const App = Html.component({
                   ),
                 ),
             result._tag === "Success" &&
-              view !== "menu" &&
-              view !== "stats" &&
+              view !== "workouts" &&
               CreateMenu(h, opts, createDay, {
                 dashboard: view === "dashboard",
                 compact: session !== undefined,
@@ -586,7 +579,7 @@ export const App = Html.component({
               description: descriptions[view],
             },
             slots: {
-              actions: period?.navigation,
+              actions: view === "workouts" ? WorkoutsImport(h, { props: {} }) : period?.navigation,
             },
           }),
           model.notice && h.p.attr("role", "status").children(model.notice),

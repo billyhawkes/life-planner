@@ -13,7 +13,7 @@ export const queryFiltersFor = (
     route.search,
     today,
   );
-  const view = route._tag === "day" ? "today" : route._tag;
+  const view = route._tag === "day" ? "today" : route._tag === "workouts" ? "stats" : route._tag;
   const scheduled = view === "today" || view === "week" || view === "calendar";
   return {
     view,

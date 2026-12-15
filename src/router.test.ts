@@ -4,10 +4,10 @@ import { dayLinks, PlannerRoute, plannerPaths, weekLinks } from "./router";
 describe("planner navigation", () => {
   it("ignores unrelated or invalid search fields without rejecting the page", () => {
     expect(
-      PlannerRoute.parse("/stats?day=2026-08-19&range=invalid&metric=distance"),
+      PlannerRoute.parse("/workouts?day=2026-08-19&range=invalid&metric=distance"),
     ).toMatchObject({
       _tag: "Some",
-      value: { _tag: "stats", search: { metric: "distance" } },
+      value: { _tag: "workouts", search: { metric: "distance" } },
     });
     expect(PlannerRoute.parse("/day?day=2026-02-30")).toMatchObject({
       _tag: "Some",
@@ -21,8 +21,7 @@ describe("planner navigation", () => {
       PlannerRoute.day.href(),
       PlannerRoute.week.href(),
       PlannerRoute.calendar.href(),
-      PlannerRoute.stats.href(),
-      PlannerRoute.menu.href(),
+      PlannerRoute.workouts.href(),
     ]);
   });
 
