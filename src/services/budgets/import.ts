@@ -1,6 +1,6 @@
 import { Effect, Schema, Stream } from "effect";
 import { Csv } from "effect/encoding";
-import { BudgetImportError, BudgetRow, maxBudgetRows, type TransactionType } from "./schema";
+import { BudgetImportError, BudgetRow, maxBudgetRows, PostedDate, type TransactionType } from "./schema";
 
 const invalid = (message: string) => new BudgetImportError({ message });
 const dateHeader = ["date", "description", "amount"];
@@ -53,12 +53,14 @@ export const parseBudgetCsv = Effect.fn("Budgets.parseCsv")(function* (text: str
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const monthNumber = (month: string) => months.indexOf(month.slice(0, 3)) + 1;
+const isoDate = (year: string | number, month: string, day: string) =>
+  `${year}-${String(monthNumber(month)).padStart(2, "0")}-${day.padStart(2, "0")}`;
 const monthDay = (value: string, year: number, endMonth: number, afterYearEnd = false) => {
   const [month, day] = value.split(/\s+/);
   const number = monthNumber(month);
   const postedYear = afterYearEnd && number === 1 && endMonth === 12 ? year + 1
     : number > endMonth + 1 ? year - 1 : year;
-  return `${postedYear}-${String(number).padStart(2, "0")}-${day.padStart(2, "0")}`;
+  return isoDate(postedYear, month, day);
 };
 const entry = (
   date: string, description: string, amount: number, type: typeof TransactionType.Type = "unclassified",
@@ -124,29 +126,137 @@ const parseRunningBalance = Effect.fn("Budgets.parseRunningBalance")(function* (
   ));
 });
 
+const parseRunningBalanceColumns = Effect.fn("Budgets.parseRunningBalanceColumns")(function* (lines: readonly string[]) {
+  const activity = lines.indexOf("Activity details");
+  const datesAt = lines.findIndex((line, index) => index > activity && /^Date(?: Description)?$/.test(line));
+  const joinedDates = lines[datesAt] === "Date Description";
+  const descriptionsAt = joinedDates ? datesAt : lines.indexOf("Description", datesAt + 1);
+  const withdrawalsAt = lines.findIndex((line, index) => index > descriptionsAt && /^Withdrawals(?: Deposits)?$/.test(line));
+  const joinedAmounts = lines[withdrawalsAt] === "Withdrawals Deposits";
+  const depositsAt = joinedAmounts ? withdrawalsAt : lines.indexOf("Deposits", withdrawalsAt + 1);
+  const balanceAt = lines.indexOf("Balance", depositsAt + 1);
+  const pageAt = lines.indexOf("Page 1 of 1", balanceAt + 1);
+  if (activity < 0 || datesAt < 0 ||
+      descriptionsAt < 0 || withdrawalsAt < 0 || depositsAt < 0 || balanceAt < 0 || pageAt < 0)
+    return yield* reconciliation();
+
+  const periodPattern = /^([A-Z][a-z]{2,8}) (\d{1,2}), (\d{4}) to ([A-Z][a-z]{2,8}) (\d{1,2}), (\d{4})$/;
+  const period = lines.find((line) => periodPattern.test(line))?.match(periodPattern);
+  if (!period) return yield* reconciliation();
+  const [, startMonth, startDay, startYear, endMonth, endDay, endYear] = period;
+  const start = isoDate(startYear, startMonth, startDay);
+  const end = isoDate(endYear, endMonth, endDay);
+  if (!Schema.is(PostedDate)(start) || !Schema.is(PostedDate)(end) || start > end ||
+      Number(endYear) - Number(startYear) > 1)
+    return yield* reconciliation();
+  const nextDay = new Date(`${end}T00:00:00Z`);
+  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+  const dayAfterEnd = nextDay.toISOString().slice(0, 10);
+
+  // The extractor can put the summary amounts after the dates, and some
+  // deposit amounts on the same line as their running balance.
+  const datePattern = /^[A-Z][a-z]{2} \d{1,2}$/;
+  const parseAmounts = (values: readonly string[]) => values
+    .map((line) => line.replace(/^([+=−–-])\s+/, "$1").replace(/^=/, ""))
+    .filter((line) => moneyLine.test(line)).map(cents);
+  const amountColumn = (start: number, end: number) => parseAmounts(lines.slice(start, end));
+  const summary = joinedDates
+    ? parseAmounts(lines.slice(0, activity).flatMap((line) => {
+      const match = /^(?:Opening balance|Total deposits|Total withdrawals|Closing balance) (.+)$/.exec(line);
+      return match ? [match[1]] : [];
+    }))
+    : amountColumn(datesAt + 1, descriptionsAt);
+  const [opening, deposits, withdrawals, closing] = summary;
+  const footerAt = lines.indexOf("Questions?", descriptionsAt + 1);
+  const bodyEnd = footerAt >= 0 && footerAt < withdrawalsAt ? footerAt : withdrawalsAt;
+  const joinedRows = joinedDates ? lines.slice(datesAt + 1, bodyEnd).flatMap((line) => {
+    const match = /^([A-Z][a-z]{2} \d{1,2}) (.+)$/.exec(line);
+    return match ? [{ date: match[1], description: match[2] }] : [];
+  }) : [];
+  const dates = joinedDates ? joinedRows.map(({ date }) => date)
+    : lines.slice(datesAt + 1, descriptionsAt).filter((line) => datePattern.test(line));
+  const descriptions = joinedDates ? joinedRows.map(({ description }) => description)
+    : lines.slice(descriptionsAt + 1, bodyEnd).filter((line) => line !== period[0]);
+  const balanceRows = lines.slice(balanceAt + 1, pageAt).map((line) => line.split(/\s+/));
+  if (summary.length !== 4 || descriptions.length !== dates.length || balanceRows.length !== dates.length ||
+      balanceRows.some((tokens) => tokens.length > 2 || !tokens.every((token) => moneyLine.test(token))))
+    return yield* reconciliation();
+
+  const balances = balanceRows.map((tokens) => cents(tokens.at(-1) ?? ""));
+  const amounts = balances.map((balance, index) => balance - (balances[index - 1] ?? opening));
+  const debits = amounts.filter((amount) => amount < 0);
+  const separateCredits = amounts.filter((amount, index) => amount > 0 && balanceRows[index].length === 1);
+  const matches = (expected: readonly number[], actual: readonly number[]) =>
+    expected.length === actual.length && expected.every((amount, index) => amount === actual[index]);
+  const combinedColumn = joinedAmounts ? amountColumn(withdrawalsAt + 1, balanceAt) : [];
+  const depositColumn = joinedAmounts ? combinedColumn.filter((amount) => amount >= 0) : amountColumn(depositsAt + 1, balanceAt);
+  const withdrawalColumn = joinedAmounts ? combinedColumn.filter((amount) => amount < 0) : amountColumn(withdrawalsAt + 1, depositsAt);
+  const isInterestCredit = (amount: number, index: number) =>
+    amount > 0 && /^Interest received$/i.test(descriptions[index]);
+  // The sidebar's interest total can appear at the end of the deposits column.
+  const interest = sum(amounts.filter(isInterestCredit));
+  if (lines.slice(descriptionsAt + 1, withdrawalsAt).includes("Total interest earned") &&
+      depositColumn.length === separateCredits.length + 1 && interest > 0 && depositColumn.at(-1) === interest)
+    depositColumn.pop();
+  if (balances.at(-1) !== closing || sum(debits) !== withdrawals ||
+      sum(amounts.filter((amount) => amount > 0)) !== deposits ||
+      !matches(debits, withdrawalColumn) ||
+      !matches(separateCredits, depositColumn) ||
+      balanceRows.some((tokens, index) => tokens.length === 2 && (amounts[index] <= 0 || cents(tokens[0]) !== amounts[index])))
+    return yield* reconciliation();
+
+  const years = [...new Set([startYear, endYear, dayAfterEnd.slice(0, 4)])];
+  const rows = [];
+  for (const [index, date] of dates.entries()) {
+    const [month, day] = date.split(" ");
+    const description = descriptions[index];
+    const amount = amounts[index];
+    const postedDates = years.map((year) => isoDate(year, month, day)).filter((posted) =>
+      Schema.is(PostedDate)(posted) && ((posted >= start && posted <= end) ||
+        (posted === dayAfterEnd && isInterestCredit(amount, index))),
+    );
+    if (postedDates.length !== 1) return yield* reconciliation();
+    rows.push(entry(postedDates[0], description, amount));
+  }
+  return yield* validateRows(rows);
+});
+
 const parseBalanceSummaryColumns = Effect.fn("Budgets.parseBalanceSummaryColumns")(function* (text: string) {
   const end = statementEnd(text, /[A-Z][a-z]{2} \d{1,2}, \d{4} - ([A-Z][a-z]{2}) \d{1,2}, (\d{4})/);
-  const [summary, body] = text.split(/^\s*Transactions\s*$/m);
-  if (!body || !end || !summary.includes("New Amount Owing")) return yield* reconciliation();
+  const [summary, ...sections] = text.split(/^[ \t]*Transactions[ \t]*\r?$/m);
+  if (!sections.length || !end || !summary.includes("New Amount Owing")) return yield* reconciliation();
+  // A missing page can contain offsetting transactions and leave the net total unchanged.
+  const pageNumbers = [...text.matchAll(/^[ \t]*Page (\d+) of (\d+)[ \t]*\r?$/gmi)];
+  if (pageNumbers.some(([, page, total], index) => Number(page) !== index + 1 || Number(total) !== pageNumbers.length))
+    return yield* reconciliation();
   const summaryAmounts = splitLines(summary.split("New Amount Owing")[1] ?? "").filter((line) => moneyLine.test(line)).map(cents);
-  const lines = splitLines(body);
-  const dateHeading = lines.indexOf("Date Posted Date");
-  const descriptionHeading = lines.indexOf("Description");
-  const amountHeading = lines.indexOf("Amount");
-  if (dateHeading < 0 || descriptionHeading <= dateHeading || amountHeading <= descriptionHeading)
+  const rows = [];
+  for (const body of sections) {
+    const lines = splitLines(body);
+    const dateHeading = lines.indexOf("Date Posted Date");
+    // Other statement sections can also be titled "Transactions", but don't
+    // contain the posted-date table for this balance summary.
+    if (dateHeading < 0) continue;
+    const descriptionHeading = lines.indexOf("Description");
+    const amountHeading = lines.indexOf("Amount");
+    if (descriptionHeading <= dateHeading || amountHeading <= descriptionHeading)
+      return yield* reconciliation();
+    const dates = lines.slice(dateHeading + 1, descriptionHeading).flatMap((line) => {
+      const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2})$/.exec(line);
+      return match ? [match[1]] : [];
+    });
+    const descriptionColumn = body.split(/^[ \t]*Amount[ \t]*\r?$/m, 1)[0];
+    const descriptions = descriptionsFrom(descriptionColumn, "\nDescription", dates.length);
+    const amounts = readMoneyColumn(lines.slice(amountHeading + 2));
+    if (!dates.length || dates.length !== amounts.length || descriptions.length !== dates.length)
+      return yield* reconciliation();
+    rows.push(...dates.map((date, index) =>
+      entry(monthDay(date, end.year, end.endMonth), descriptions[index], amounts[index]),
+    ));
+  }
+  if (sum(rows.map((row) => row.cents)) !== summaryAmounts[0] - summaryAmounts[8])
     return yield* reconciliation();
-  const dates = lines.slice(dateHeading + 1, descriptionHeading).flatMap((line) => {
-    const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2})$/.exec(line);
-    return match ? [match[1]] : [];
-  });
-  const descriptions = descriptionsFrom(body, "\nDescription", dates.length);
-  const amounts = readMoneyColumn(lines.slice(amountHeading + 2));
-  if (dates.length !== amounts.length || descriptions.length !== dates.length ||
-      sum(amounts) !== summaryAmounts[0] - summaryAmounts[8])
-    return yield* reconciliation();
-  return yield* validateRows(dates.map((date, index) =>
-    entry(monthDay(date, end.year, end.endMonth), descriptions[index], amounts[index]),
-  ));
+  return yield* validateRows(rows);
 });
 
 const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")(function* (text: string) {
@@ -185,6 +295,9 @@ export const parseBudgetPdfText = Effect.fn("Budgets.parsePdfText")(function* (t
   const lines = splitLines(text);
   if (lines.includes("Date Description") && lines.includes("Deposits Balance"))
     return yield* parseRunningBalance(text);
+  if (lines.includes("Activity details") && lines.includes("Balance") &&
+      lines.some((line) => /^Opening balance(?: |$)/.test(line)))
+    return yield* parseRunningBalanceColumns(lines);
   if (lines.includes("Date Posted Date") && text.includes("New Amount Owing"))
     return yield* parseBalanceSummaryColumns(text);
   if (lines.includes("TRANS. DATE POSTED DATE TYPE") && lines.includes("AMOUNT ($CAD)"))

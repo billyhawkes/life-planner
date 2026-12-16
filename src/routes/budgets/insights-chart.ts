@@ -87,6 +87,7 @@ export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period:
       x: "bucket", y: "cents", color: "category",
       key: ({ bucket, category }) => `${bucket}:${category}`,
       layout: stack({ order: categories }),
+      radius: { end: 4 },
     }),
     decorative(ruleY([0], { stroke: "var(--muted-foreground)", strokeOpacity: 0.5 })),
     ...(average === null ? [] : [

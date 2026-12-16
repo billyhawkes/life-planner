@@ -15,7 +15,6 @@ const row = (description: string, fields: Partial<typeof BudgetRow.Type> = {}) =
 it("suggests categories for known descriptions, including accented and separator-heavy names", () => {
   expect(suggestBudgetCategory(row("Café #487"))).toBe("Dining");
   expect(suggestBudgetCategory(row("UBER*EATS CA"))).toBe("Dining");
-  expect(suggestBudgetCategory(row("GOOGLE *YOUTUBEPREMIUM"))).toBe("Entertainment");
   expect(suggestBudgetCategory(row("CLOUDFLARE SAN FRANCISCO USA"))).toBe("Software");
   expect(suggestBudgetCategory(row("CLOUDFLARE SAN FRANCISCO USA (USD -5.82)"))).toBe("Software");
   expect(suggestBudgetCategory(row("CARD PURCHASE Cloudflare"))).toBe("Software");
@@ -25,10 +24,43 @@ it("suggests categories for known descriptions, including accented and separator
   expect(suggestBudgetCategory(row("Interest received", { type: "income", cents: 100 }))).toBe("Interest");
 });
 
+it("categorizes OVHcloud, GitHub, and YouTube Premium as Software", () => {
+  expect(suggestBudgetCategory(row("OVHcloud Montreal CAN"))).toBe("Software");
+  expect(suggestBudgetCategory(row("GITHUB SAN FRANCISCO USA (USD -10.30)"))).toBe("Software");
+  expect(suggestBudgetCategory(row("GOOGLE *YOUTUBEPREMIUM"))).toBe("Software");
+  expect(suggestBudgetCategory(row("GOOGLE *YouTubePremium HALIFAX CAN"))).toBe("Software");
+  expect(suggestBudgetCategory(row("CARD PURCHASE OVHcloud Montreal CAN"))).toBe("Software");
+  expect(suggestBudgetCategory(row("CARD PURCHASE GITHUB SAN FRANCISCO USA (USD -10.30)"))).toBe("Software");
+  expect(suggestBudgetCategory(row("CARD PURCHASE GOOGLE *YouTubePremium HALIFAX CAN"))).toBe("Software");
+});
+
 it("prefers known transaction types over merchant names", () => {
   expect(suggestBudgetCategory(row("STARBUCKS payment", { type: "transfer" }))).toBe("Transfers");
   expect(suggestBudgetCategory(row("Broker deposit", { type: "investment-contribution" }))).toBe("Investments");
   expect(suggestBudgetCategory(row("POS 923240"))).toBeNull();
+});
+
+it("categorizes the audited Google Services descriptor as Software", () => {
+  expect(suggestBudgetCategory(row("CARD PURCHASE GOOGLE *SERVICES HALIFAX CAN"))).toBe("Software");
+  expect(suggestBudgetCategory(row("GOOGLE *SERVICES"))).toBe("Software");
+});
+
+it("categorizes audited purchases but leaves unidentified merchants uncategorized", () => {
+  expect(suggestBudgetCategory(row("ABC*6759-ANYTIME FITNE TOTTENHAM CAN"))).toBe("Health");
+  expect(suggestBudgetCategory(row("SQ *BELLWOODS - LAMBO' Toronto CAN"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("SQ *HOCKLEY GENERAL ST Orangeville CAN"))).toBe("Groceries");
+  expect(suggestBudgetCategory(row("FOTOHAUS FRITZ LAUENER AG 6.50 CHF • 1.709231 exchange rate"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("SPORTING LIFE 10K LONDON CAN"))).toBe("Entertainment");
+  expect(suggestBudgetCategory(row("SP MUSORA MEDIA"))).toBe("Subscription");
+  expect(suggestBudgetCategory(row("Plug Canna6is TORONTO CAN"))).toBe("Other");
+  expect(suggestBudgetCategory(row("1344 PBC MISSISSAUGA MISSISSAUGA CAN"))).toBeNull();
+});
+
+it("matches shortened merchant aliases across description variants", () => {
+  expect(suggestBudgetCategory(row("ALIBABA'S TORONTO CAN"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("ALIBABA'S #42"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("SQ *HOCKLEY GENERAL STORE"))).toBe("Groceries");
+  expect(suggestBudgetCategory(row("SP MUSORA"))).toBe("Subscription");
 });
 
 it("categorizes the statement merchants without treating subway transit as dining", () => {
@@ -42,6 +74,33 @@ it("categorizes dentistry as a whole word in merchant descriptions", () => {
   expect(suggestBudgetCategory(row("DENTISTRY"))).toBe("Health");
   expect(suggestBudgetCategory(row("SMILES DENTISTRY"))).toBe("Health");
   expect(suggestBudgetCategory(row("DENTISTRYPLUS"))).toBeNull();
+});
+
+it("suggests categories for the year-import merchant descriptors", () => {
+  expect(suggestBudgetCategory(row("POS PET VALU #123"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("POS DOLLARAMA #123"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("WL *STEAM PURCHASE"))).toBe("Entertainment");
+  expect(suggestBudgetCategory(row("PROTON AG"))).toBe("Software");
+  expect(suggestBudgetCategory(row("THISTLE GOLF RETAIL MARKHAM CAN"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("THISTLE GOLF FB MARKHAM CAN"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("COCA COLA BRAMPTON ON"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("AS11 - COMBISHOP M-PIER"))).toBeNull();
+});
+
+it("categorizes OpenAI, ChatGPT, BarBurrito, and LCBO purchases", () => {
+  expect(suggestBudgetCategory(row("OPENAI *CHATGPT SUBSCR"))).toBe("Software");
+  expect(suggestBudgetCategory(row("OPENAI *CHATGPT SUBSCR SAN FRANCISCO"))).toBe("Software");
+  expect(suggestBudgetCategory(row("OPENAI API"))).toBe("Software");
+  expect(suggestBudgetCategory(row("CARD PURCHASE CHATGPT PLUS"))).toBe("Software");
+  expect(suggestBudgetCategory(row("BARBURRITO 1151 WESTON"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("POS QUESADA BURRITOS #123"))).toBe("Dining");
+  expect(suggestBudgetCategory(row("LCBO/RAO #0295"))).toBe("Groceries");
+});
+
+it("defaults Shoppers Drug Mart to Shopping and other pharmacy descriptions to Health", () => {
+  expect(suggestBudgetCategory(row("SHOPPERS DRUG MART #123"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("SHOPPERS DRUG MART PHARMACY"))).toBe("Shopping");
+  expect(suggestBudgetCategory(row("MAIN STREET PHARMACY"))).toBe("Health");
 });
 
 it("prefers exact aliases, then the longest prefix, then whole phrases", () => {

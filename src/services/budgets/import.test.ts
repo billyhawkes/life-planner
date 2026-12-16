@@ -99,6 +99,142 @@ Deposits Balance
     ]);
   });
 
+  it("reconciles all posted-date tables in a multi-page balance-summary statement", async () => {
+    const offsettingPage = `Transactions
+Date Posted Date
+Nov 2 Nov 2
+Nov 2 Nov 3
+Page 3 of 5
+Description
+Returned purchase
+
+Refund
+
+Amount
+CAD
+-4.00
+4.00
+`;
+    const text = `Nov 1, 2026 - Nov 30, 2026
+Page 1 of 5
+New Amount Owing
+5.00
+0.00
+0.00
+0.00
+0.00
+0.00
+0.00
+0.00
+10.00
+Transactions
+Date Posted Date
+Nov 1 Nov 2
+Page 2 of 5
+Description
+Coffee Shop
+Amount
+CAD
+-7.00
+${offsettingPage}Transactions
+Date Posted Date
+Nov 3 Nov 4
+Page 4 of 5
+Description
+Payment Received - Thank You
+Amount
+CAD
+2.00
+Transactions
+Account information
+Page 5 of 5
+Amount`;
+    const rows = await Effect.runPromise(parseBudgetPdfText(text));
+    expect(rows.map(({ date, description, cents }) => [date, description, cents])).toEqual([
+      ["2026-11-02", "Coffee Shop", -700],
+      ["2026-11-02", "Returned purchase", -400],
+      ["2026-11-03", "Refund", 400],
+      ["2026-11-04", "Payment Received - Thank You", 200],
+    ]);
+    const error = await Effect.runPromise(Effect.flip(parseBudgetPdfText(text.replace("CAD\n2.00", "CAD\n3.00"))));
+    expect(error.message).toContain("Could not reconcile the statement");
+    const missingPage = await Effect.runPromise(Effect.flip(parseBudgetPdfText(text.replace(offsettingPage, ""))));
+    expect(missingPage.message).toContain("Could not reconcile the statement");
+  });
+
+  it("reconciles split running-balance columns and ignores the sidebar interest total", async () => {
+    const text = `May 2026 Statement
+Your activity summary
+Opening balance
+Total deposits
+Total withdrawals
+Closing balance
+Activity details
+Date
+May 2
+May 12
+May 25
+Jun 1
+$10.00
++ $27.00
+- $3.00
+= $34.00
+Description
+Withdrawal
+First deposit
+Second deposit
+Interest received
+Questions?
+Total interest earned
+Withdrawals
+- $3.00
+May 1, 2026 to May 31, 2026
+Deposits
+$20.00
+1-800-555-0100
+$2.00
+Balance
+$7.00
+$27.00
+$5.00 $32.00
+$2.00 $34.00
+Page 1 of 1`;
+    const rows = await Effect.runPromise(parseBudgetPdfText(text));
+    expect(rows.map(({ date, description, cents }) => [date, description, cents])).toEqual([
+      ["2026-05-02", "Withdrawal", -300],
+      ["2026-05-12", "First deposit", 2000],
+      ["2026-05-25", "Second deposit", 500],
+      ["2026-06-01", "Interest received", 200],
+    ]);
+    const yearEnd = text.replaceAll("May", "Dec").replace("Jun 1", "Jan 1");
+    expect((await Effect.runPromise(parseBudgetPdfText(yearEnd))).at(-1)?.date).toBe("2027-01-01");
+    const joinedAmounts = text.replace(
+      "Withdrawals\n- $3.00\nMay 1, 2026 to May 31, 2026\nDeposits\n$20.00",
+      "May 1, 2026 to May 31, 2026\nWithdrawals Deposits\n$20.00\n- $3.00",
+    );
+    expect(await Effect.runPromise(parseBudgetPdfText(joinedAmounts))).toEqual(rows);
+    const joinedDates = text
+      .replace("Opening balance\nTotal deposits\nTotal withdrawals\nClosing balance", "Opening balance $10.00\nTotal deposits + $27.00\nTotal withdrawals - $3.00\nClosing balance = $34.00")
+      .replace(
+        "Date\nMay 2\nMay 12\nMay 25\nJun 1\n$10.00\n+ $27.00\n- $3.00\n= $34.00\nDescription\nWithdrawal\nFirst deposit\nSecond deposit\nInterest received",
+        "Date Description\nMay 2 Withdrawal\nMay 12 First deposit\nMay 25 Second deposit\nJun 1 Interest received",
+      );
+    expect(await Effect.runPromise(parseBudgetPdfText(joinedDates))).toEqual(rows);
+    for (const broken of [
+      text.replace("$20.00", "$19.00"),
+      text.replace("$5.00 $32.00\n", ""),
+      text.replace("Page 1 of 1", "Page 1 of 2"),
+      text.replace("= $34.00", "= $35.00"),
+      text.replace("May 12\n", "Jul 12\n"),
+      text.replace("Jun 1\n", "Jun 30\n"),
+      text.replace("May 1, 2026 to May 31, 2026", "May 3, 2026 to May 31, 2026"),
+      text.replace("Interest received", "Third deposit").replace("$2.00\nBalance", "Balance"),
+    ]) {
+      const error = await Effect.runPromise(Effect.flip(parseBudgetPdfText(broken)));
+      expect(error.message).toContain("Could not reconcile the statement");
+    }
+  });
+
   it("reads explicit types in an issuer-free typed-activity layout", async () => {
     const text = `Nov 1 — Nov 30, 2026
 8.25
