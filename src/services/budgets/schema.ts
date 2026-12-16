@@ -83,6 +83,8 @@ export const BudgetRow = Schema.Struct({
   Schema.makeFilter(({ cents, type }) => typesForAmount(cents).includes(type)),
 ).annotate({ identifier: "BudgetImportRow" });
 
+export const BudgetTransactionId = Schema.String.check(Schema.isUUID()).annotate({ identifier: "BudgetTransactionId" });
+
 export const BudgetTransaction = Schema.Struct({
   ...BudgetRow.fields,
   id: Schema.String,
@@ -100,23 +102,55 @@ export const BudgetAssetRequest = Schema.Struct({
 export const maxBudgetRows = 2000;
 export const maxBudgetBytes = 5 * 1024 ** 2;
 
+export const BudgetMatch = Schema.Struct({
+  ...BudgetRow.fields,
+  id: BudgetTransactionId,
+}).annotate({ identifier: "BudgetTransactionMatch" });
+
+const BudgetConfirmationId = Schema.String.check(Schema.isUUID()).annotate({ identifier: "BudgetConfirmationId" });
+
 export const BudgetPreview = Schema.Struct({
   ...BudgetAssetRequest.fields,
   account: BudgetAccountName,
   hash: FileHash,
-  alreadyImported: Schema.Boolean,
-  rows: Schema.Array(Schema.Struct({ ...BudgetRow.fields, possibleDuplicate: Schema.Boolean })),
+  confirmationId: BudgetConfirmationId,
+  matchGroups: Schema.Array(Schema.Array(BudgetMatch)),
+  rows: Schema.Array(Schema.Struct({
+    ...BudgetRow.fields,
+    matchGroup: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  })),
 }).annotate({ identifier: "BudgetPreview" });
+
+export type BudgetPreview = typeof BudgetPreview.Type;
+
+export const budgetMatches = (preview: BudgetPreview, row: BudgetPreview["rows"][number]) =>
+  row.matchGroup === null ? [] : preview.matchGroups[row.matchGroup] ?? [];
+
+const BudgetExpectedMatch = Schema.Struct({
+  id: BudgetTransactionId,
+  type: BudgetRow.fields.type,
+  categories: BudgetRow.fields.categories,
+}).annotate({ identifier: "BudgetExpectedMatch" });
+
+const BudgetSelectedRow = BudgetRow.mapFields((fields) => ({
+  ...fields,
+  sourceIndex: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: maxBudgetRows - 1 })),
+  updateMatch: Schema.optionalKey(BudgetExpectedMatch),
+  updateMatches: Schema.optionalKey(Schema.NonEmptyArray(BudgetExpectedMatch)),
+  allowDuplicate: Schema.optionalKey(Schema.Literal(true)),
+}), { unsafePreserveChecks: true }).annotate({ identifier: "BudgetSelectedRow" });
 
 export const BudgetConfirmation = Schema.Struct({
   ...BudgetAssetRequest.fields,
   hash: FileHash,
-  rows: Schema.Array(BudgetRow).check(Schema.isMinLength(1), Schema.isMaxLength(maxBudgetRows)),
+  confirmationId: BudgetConfirmationId,
+  rows: Schema.Array(BudgetSelectedRow).check(Schema.isMinLength(1), Schema.isMaxLength(maxBudgetRows)),
 }).annotate({ identifier: "BudgetConfirmation" });
 
 export const BudgetImportResult = Schema.Struct({
   imported: Schema.Int,
-  alreadyImported: Schema.Boolean,
+  updated: Schema.Int,
+  skipped: Schema.Int,
 }).annotate({ identifier: "BudgetImportResult" });
 
 export class BudgetImportError extends Schema.TaggedError<BudgetImportError>()(

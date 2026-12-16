@@ -6,6 +6,7 @@ import { BudgetIntakeApi } from "./api.group";
 import { readBudgetAsset } from "./asset";
 import { budgetRowKey, Budgets } from "./index";
 import { BudgetImportError } from "./schema";
+import { executeBudgetImport } from "./workflows";
 
 const unavailable = () => new HttpApiError.InternalServerError({});
 const duplicateAccount = () => new BudgetImportError({ message: "An account with that name already exists." });
@@ -42,31 +43,26 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
       const { organizationId } = yield* CurrentActor;
       if (organizationId === null) return yield* unavailable();
       const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
-      const preview = yield* service.preview({ ...statement, ...payload }).pipe(
+      const preview = yield* service.preview({ ...statement, accountId: payload.accountId }).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
-      return { ...preview, assetId: payload.assetId };
+      const confirmationId = yield* Effect.sync(() => crypto.randomUUID());
+      return { ...preview, confirmationId, assetId: payload.assetId };
     }))
     .handle("applyImport", ({ payload }) => Effect.gen(function* () {
-      const service = yield* Budgets;
       const { organizationId } = yield* CurrentActor;
       if (organizationId === null) return yield* unavailable();
       const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
       if (statement.hash !== payload.hash)
         return yield* new BudgetImportError({ message: "The asset changed. Preview it again before importing." });
-      const permitted = new Map<string, number>();
-      for (const row of statement.rows) {
-        const key = budgetRowKey(row);
-        permitted.set(key, (permitted.get(key) ?? 0) + 1);
-      }
+      const selected = new Set<number>();
       for (const row of payload.rows) {
-        const key = budgetRowKey(row);
-        const count = permitted.get(key) ?? 0;
-        if (count === 0)
+        const original = statement.rows[row.sourceIndex];
+        if (!original || selected.has(row.sourceIndex) || budgetRowKey(original) !== budgetRowKey(row))
           return yield* new BudgetImportError({ message: "Selected transactions no longer match the asset. Preview it again." });
-        permitted.set(key, count - 1);
+        selected.add(row.sourceIndex);
       }
-      return yield* service.applyImport(payload).pipe(
+      return yield* executeBudgetImport(payload, statement.rows).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
     })),

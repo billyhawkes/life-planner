@@ -1,4 +1,4 @@
-import { ArrowLeft, FolderOpen } from "@krak-stack/registry/lucide-effect";
+import { ArrowLeft, FolderOpen, Landmark } from "@krak-stack/registry/lucide-effect";
 import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
 import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetList } from "@krak-stack/registry/assets/queries";
@@ -20,13 +20,13 @@ import {
 } from "@/components/effectcn/select";
 import { PlannerRoute } from "@/router";
 import { BudgetAccounts, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
-import { BudgetAccount, budgetCategories, BudgetAssetId, BudgetAssetRequest, BudgetImportResult, BudgetPreview, BudgetStatementMime, NewBudgetAccount, TransactionType, typesForAmount } from "@/services/budgets/schema";
+import { BudgetAccount, budgetCategories, budgetMatches, BudgetAssetId, BudgetAssetRequest, BudgetImportResult, BudgetPreview, BudgetStatementMime, BudgetTransactionId, NewBudgetAccount, TransactionType, typesForAmount } from "@/services/budgets/schema";
 import { BudgetImportSearch } from "./route";
 import { AccountsTable } from "./accounts-table";
-import { categoryIcon, dollars, statementTable, transactionLabels } from "./table";
+import { categoryIcon, dollars, duplicateOverrides, duplicatesDialog, overrideDuplicates, separateTransaction, statementTable, transactionLabels, transactionTypeIcon } from "./table";
 import { BudgetsView } from "./view";
 
-const EditorSelect = Schema.Literals(["account", "type"]);
+const EditorSelect = Schema.Literals(["account", "type", "match"]);
 const AccountField = Schema.Literals(["name", "notes", "url"]);
 const AccountDraft = Schema.Struct({
   id: Schema.NullOr(Schema.String), name: Schema.String, notes: Schema.String, url: Schema.String,
@@ -34,8 +34,11 @@ const AccountDraft = Schema.Struct({
 });
 export const BudgetCreateKind = Schema.Literals(["statement", "account"]);
 export const BudgetCreateRequest = Schema.Struct({ kind: BudgetCreateKind, sequence: Schema.Number });
+const skipDuplicate = "skip";
+const DuplicateTarget = Schema.Literals([overrideDuplicates, separateTransaction]);
 const EditDraft = Schema.Struct({
   index: Schema.Int, type: TransactionType, categories: Schema.Array(Schema.String),
+  target: Schema.NullOr(DuplicateTarget),
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -45,31 +48,50 @@ const Message = UiSchema.TaggedEnum({
   LeftReview: {},
   RestoreSelection: {},
   CloseStatement: {},
+  StatementExited: {},
   Account: { id: Schema.String },
-  AccountDetails: { id: Schema.NullOr(Schema.String) },
+  AccountDetails: { id: Schema.String },
+  CloseAccountDetails: {},
+  AccountDetailsExited: {},
   AccountField: { field: AccountField, value: Schema.String },
   AccountLogo: { assetId: Schema.NullOr(BudgetAssetId) },
   SaveAccount: {},
   AccountSaved: { account: BudgetAccount },
   Choose: { assetId: Schema.String },
   Preview: {},
-  Previewed: { preview: BudgetPreview },
+  Previewed: { preview: BudgetPreview, restored: Schema.optionalKey(Schema.Literal(true)) },
+  RestoreFailed: { request: BudgetAssetRequest, error: Schema.String },
   Failed: { error: Schema.String },
   Selection: { ids: Schema.Array(Schema.String) },
   EditRow: { index: Schema.Int },
+  CompareDuplicates: { index: Schema.Int },
+  CloseComparison: {},
+  ComparisonExited: {},
   CloseEditor: {},
+  EditorExited: {},
   ApplyEdit: {},
   OpenSelect: { field: Schema.NullOr(EditorSelect) },
   Classify: { type: TransactionType },
+  PickMatch: { target: Schema.NullOr(DuplicateTarget) },
   ToggleCategory: { category: Schema.String, checked: Schema.Boolean },
   Save: {},
   Saved: { result: BudgetImportResult },
 });
 
+const Events = UiSchema.TaggedEnum({ Imported: { notice: Schema.String } });
+
+const restorePreview = (request: typeof BudgetAssetRequest.Type) =>
+  PreviewBudget.make(request).pipe(Command.match({
+    onSuccess: (preview) => Message.Previewed({ preview, restored: true }),
+    onFailure: (error) => Message.RestoreFailed({ request, error }),
+  }));
+
 const initial = {
   statementOpen: false, accountId: "", assetId: "", preview: null, busy: false, error: "", notice: "",
   accountDraft: null, addedAccount: null, accountOnly: false, accountDetailsId: null,
-  excluded: [], editing: null, openSelect: null,
+  excluded: [], targets: {}, editing: null, openSelect: null, comparison: null,
+  statementClosing: false, accountDetailsClosing: false, editorClosing: false, comparisonClosing: false,
+  restoring: false,
 };
 
 export const BudgetImportView = Html.component({
@@ -86,28 +108,44 @@ export const BudgetImportView = Html.component({
     accountDraft: Schema.NullOr(AccountDraft), addedAccount: Schema.NullOr(BudgetAccount),
     accountOnly: Schema.Boolean,
     accountDetailsId: Schema.NullOr(Schema.String),
+    statementClosing: Schema.Boolean,
+    accountDetailsClosing: Schema.Boolean,
+    editorClosing: Schema.Boolean,
+    comparisonClosing: Schema.Boolean,
     busy: Schema.Boolean, error: Schema.String, notice: Schema.String,
+    restoring: Schema.Boolean,
     editing: Schema.NullOr(EditDraft), openSelect: Schema.NullOr(EditorSelect),
     excluded: Schema.Array(Schema.Number),
+    comparison: Schema.NullOr(Schema.Struct({
+       index: Schema.Int, targets: Schema.Array(BudgetTransactionId),
+    })),
+    targets: Schema.Record(Schema.String, DuplicateTarget),
   }),
   message: Message,
+  events: Events,
   queries: {
     accounts: {
       query: BudgetAccounts, restore: false,
-      args: ({ model, props }) => model.statementOpen || props.search?.tab === "accounts" ? {} : undefined,
+      args: ({ model, props }) => model.statementOpen || model.statementClosing ||
+        model.accountDetailsId !== null || props.search?.tab === "accounts" ? {} : undefined,
     },
     library: {
       query: AssetList, restore: false,
-      args: ({ model }) => model.statementOpen
+      args: ({ model }) => model.statementOpen || model.statementClosing
         ? { scopeKey: "planner-owner:intake", showFiles: model.accountDraft !== null }
         : undefined,
     },
   },
 }).make({
-  init: ({ props }) => ({
-    ...initial, statementOpen: props.review,
-    accountId: props.search?.accountId ?? "", assetId: props.search?.assetId ?? "",
-  }),
+  init: ($) => {
+    const { review, search } = $.props;
+    const selection = { accountId: search?.accountId ?? "", assetId: search?.assetId ?? "" };
+    const request = Schema.decodeUnknownOption(BudgetAssetRequest)(selection);
+    const model = { ...initial, ...selection };
+    return review && request._tag === "Some"
+      ? $.set({ ...model, busy: true, restoring: true }).run(restorePreview(request.value))
+      : { ...model, statementOpen: review };
+  },
   onPropsChange: (props, previous) => {
     if (props.create && props.create.sequence !== previous.create?.sequence)
       return props.create.kind === "account" ? Message.OpenAccount() : Message.OpenStatement();
@@ -117,43 +155,61 @@ export const BudgetImportView = Html.component({
   },
   update: {
     OpenStatement: ($) => $.model.busy ? $.model : $.evolve({
-      statementOpen: true, accountId: $.props.search?.accountId ?? $.model.accountId,
+      statementOpen: true, statementClosing: false, accountId: $.props.search?.accountId ?? $.model.accountId,
       assetId: $.props.search?.assetId ?? "",
       error: "", notice: "", accountDraft: null, openSelect: null, accountOnly: false,
     }),
     OpenAccount: ($) => $.model.busy ? $.model : $.evolve({
-      statementOpen: true, accountOnly: true,
+      statementOpen: true, statementClosing: false, accountOnly: true,
       accountDraft: { id: null, name: "", notes: "", url: "", logoAssetId: null }, error: "", notice: "",
     }),
     EditAccount: ($, { account }) => $.model.busy ? $.model : $.evolve({
-      statementOpen: true, accountOnly: true, accountDetailsId: null,
+      statementOpen: true, statementClosing: false, accountOnly: true,
       accountDraft: {
         id: account.id, name: account.name, notes: account.notes ?? "", url: account.url ?? "",
         logoAssetId: account.logoAssetId,
       },
       error: "",
     }),
-    LeftReview: ($) => $.evolve({ preview: null, assetId: "", editing: null, excluded: [], notice: "" }),
+    LeftReview: ($) => $.evolve({
+      preview: null, assetId: "", editing: null, editorClosing: false, excluded: [], targets: {}, notice: "",
+      busy: $.model.restoring ? false : $.model.busy, restoring: false, error: "",
+      comparison: null, comparisonClosing: false,
+    }),
     RestoreSelection: ($) => {
       const { accountId = "", assetId = "" } = $.props.search ?? {};
       const { preview } = $.model;
-      return preview?.accountId === accountId && preview.assetId === assetId ? $.model : $.evolve({
-        accountId, assetId, statementOpen: true, preview: null, editing: null,
-        excluded: [], notice: "", error: "", openSelect: null,
+      if (preview?.accountId === accountId && preview.assetId === assetId) return $.model;
+      const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId, assetId });
+      const restoring = request._tag === "Some";
+      const next = $.evolve({
+        accountId, assetId, statementOpen: !restoring, statementClosing: false, preview: null, editing: null,
+        busy: restoring, restoring, accountOnly: false, accountDraft: null,
+        editorClosing: false, excluded: [], targets: {}, notice: "", error: "", openSelect: null,
+        comparison: null, comparisonClosing: false,
       });
+      return request._tag === "Some" ? next.run(restorePreview(request.value)) : next;
     },
-    CloseStatement: ($) => $.model.busy ? $.model : $.evolve({
-      statementOpen: false, accountOnly: false, error: "", accountDraft: null, openSelect: null,
+    // Keep the content and its queries alive until the dialog's exit settles.
+    CloseStatement: ($) => $.model.busy || !$.model.statementOpen ? $.model : $.evolve({
+      statementOpen: false, statementClosing: true, openSelect: null,
     }),
+    StatementExited: ($) => $.model.statementClosing
+      ? $.evolve({ statementClosing: false, accountOnly: false, error: "", accountDraft: null })
+      : $.model,
     Account: ($, { id }) => $.evolve({ accountId: id, error: "", openSelect: null }),
-    AccountDetails: ($, { id }) => $.evolve({ accountDetailsId: id }),
+    AccountDetails: ($, { id }) => $.evolve({ accountDetailsId: id, accountDetailsClosing: false }),
+    CloseAccountDetails: ($) => $.model.accountDetailsId === null ? $.model : $.evolve({ accountDetailsClosing: true }),
+    AccountDetailsExited: ($) => $.model.accountDetailsClosing || $.props.review || $.props.search?.tab !== "accounts"
+      ? $.evolve({ accountDetailsId: null, accountDetailsClosing: false })
+      : $.model,
     AccountField: ($, { field, value }) => $.model.accountDraft
       ? $.evolve({ accountDraft: { ...$.model.accountDraft, [field]: value }, error: "" }) : $.model,
     AccountLogo: ($, { assetId }) => $.model.accountDraft && !$.model.busy
       ? $.evolve({ accountDraft: { ...$.model.accountDraft, logoAssetId: assetId }, error: "" }) : $.model,
     SaveAccount: ($) => {
       const draft = $.model.accountDraft;
-      if (!draft || $.model.busy) return $.model;
+      if (!draft || $.model.busy || !$.model.statementOpen) return $.model;
       const account = Schema.decodeUnknownOption(NewBudgetAccount)({
         name: draft.name.trim(), notes: draft.notes.trim() || null, url: draft.url.trim() || null,
         logoAssetId: draft.logoAssetId,
@@ -173,8 +229,8 @@ export const BudgetImportView = Html.component({
       const edited = $.model.accountDraft?.id != null;
       const showAccounts = !edited && $.props.search !== null && !$.props.review;
       const next = $.evolve({
-        accountId: edited ? $.model.accountId : account.id, addedAccount: account, accountDraft: null, busy: false,
-        statementOpen: false, accountOnly: false,
+        accountId: edited ? $.model.accountId : account.id, addedAccount: account, busy: false,
+        statementOpen: false, statementClosing: true,
         notice: !edited && !showAccounts ? "Account added." : "",
         preview: $.model.preview?.accountId === account.id
           ? { ...$.model.preview, account: account.name } : $.model.preview,
@@ -195,11 +251,21 @@ export const BudgetImportView = Html.component({
         })),
       );
     },
-    Previewed: ($, { preview }) => {
-      const next = $.evolve({
-        preview, statementOpen: false, busy: false, notice: "", editing: null, openSelect: null,
-        excluded: preview.rows.flatMap((row, index) => row.possibleDuplicate ? [index] : []),
-      });
+      Previewed: ($, { preview, restored }) => {
+       if (restored && (!$.model.restoring || !$.props.review || $.model.accountId !== preview.accountId ||
+         $.model.assetId !== preview.assetId)) return $.model;
+       const targets: Record<string, typeof DuplicateTarget.Type> = Object.fromEntries(
+         [...duplicateOverrides(preview).keys()].map((index) => [index, overrideDuplicates]),
+       );
+       const excluded = preview.rows.flatMap((row, index) =>
+         budgetMatches(preview, row).length && targets[index] === undefined ? [index] : []);
+       const next = $.evolve({
+         preview, statementOpen: false, statementClosing: $.model.statementOpen, busy: false, restoring: false, notice: "",
+        editing: null, editorClosing: false, openSelect: null,
+         excluded, targets,
+        comparison: null, comparisonClosing: false,
+       });
+       if (restored) return next;
       const selection = { accountId: preview.accountId, assetId: preview.assetId };
       const route = PlannerRoute.budgetImport({ search: $.props.search ?? {} });
       return next.run(($.props.review
@@ -207,23 +273,51 @@ export const BudgetImportView = Html.component({
         : Router.push(PlannerRoute, PlannerRoute.budgetImport({ search: { ...route.search, ...selection } }))
       ).pipe(Command.asNoop));
     },
+    RestoreFailed: ($, { request, error }) => $.model.restoring && $.props.review &&
+      $.model.accountId === request.accountId && $.model.assetId === request.assetId
+      ? $.evolve({ busy: false, restoring: false, error }) : $.model,
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
     Selection: ($, { ids }) => {
       const preview = $.model.preview;
       if (!preview || $.model.busy) return $.model;
       const selected = new Set(ids);
-      return $.evolve({ excluded: preview.rows.flatMap((_, index) => selected.has(String(index)) ? [] : [index]) });
+      return $.evolve({ excluded: preview.rows.flatMap((row, index) =>
+        selected.has(String(index)) && (!budgetMatches(preview, row).length || $.model.targets[index] !== undefined) ? [] : [index],
+      ) });
     },
     EditRow: ($, { index }) => {
-      const row = $.model.preview?.rows[index];
-      return !row || $.model.busy ? $.model : $.evolve({
-        editing: { index, type: row.type, categories: row.categories }, openSelect: null,
+      const { preview, busy, targets } = $.model;
+      const row = preview?.rows[index];
+      if (!preview || !row || busy) return $.model;
+      return $.evolve({
+        editing: { index, type: row.type, categories: row.categories, target: targets[index] ?? null },
+        editorClosing: false, openSelect: null,
       });
     },
-    CloseEditor: ($) => $.evolve({ editing: null, openSelect: null }),
+    CompareDuplicates: ($, { index }) => {
+      const { preview, busy, excluded, targets } = $.model;
+      const row = preview?.rows[index];
+      if (busy || !preview || !row || !budgetMatches(preview, row).length) return $.model;
+      const target = targets[index];
+      return $.evolve({
+        comparison: {
+          index,
+          targets: !excluded.includes(index) && target === overrideDuplicates
+            ? (duplicateOverrides(preview).get(index) ?? []).map(({ id }) => id) : [],
+        },
+        comparisonClosing: false,
+      });
+    },
+    CloseComparison: ($) => $.model.comparison === null ? $.model : $.evolve({ comparisonClosing: true }),
+    ComparisonExited: ($) => $.model.comparisonClosing
+      ? $.evolve({ comparison: null, comparisonClosing: false }) : $.model,
+    CloseEditor: ($) => $.model.editing === null ? $.model : $.evolve({ editorClosing: true, openSelect: null }),
+    EditorExited: ($) => $.model.editorClosing ? $.evolve({ editing: null, editorClosing: false }) : $.model,
     OpenSelect: ($, { field }) => $.evolve({ openSelect: field }),
     Classify: ($, { type }) => $.model.editing
       ? $.evolve({ openSelect: null, editing: { ...$.model.editing, type } }) : $.model,
+    PickMatch: ($, { target }) => $.model.editing
+      ? $.evolve({ openSelect: null, editing: { ...$.model.editing, target } }) : $.model,
     ToggleCategory: ($, { category, checked }) => {
       const { editing } = $.model;
       if (!editing) return $.model;
@@ -235,36 +329,59 @@ export const BudgetImportView = Html.component({
     },
     ApplyEdit: ($) => {
       const { editing, preview } = $.model;
-      if (!editing || !preview) return $.model;
-      const { index, type, categories } = editing;
+      if (!editing || $.model.editorClosing || !preview) return $.model;
+      const { index, type, categories, target } = editing;
+      const row = preview.rows[index];
+      if (!row || !typesForAmount(row.cents).includes(type)) return $.model;
+      const { [index]: _previousTarget, ...otherTargets } = $.model.targets;
       return $.evolve({
-        editing: null, openSelect: null,
+        editorClosing: true, openSelect: null,
+        targets: target === null ? otherTargets : { ...otherTargets, [index]: target },
+        excluded: target !== null ? $.model.excluded.filter((value) => value !== index)
+          : budgetMatches(preview, row).length ? [...new Set([...$.model.excluded, index])] : $.model.excluded,
         preview: {
           ...preview,
-          rows: preview.rows.map((row, i) => i === index && typesForAmount(row.cents).includes(type)
-            ? { ...row, type, categories } : row),
+          rows: preview.rows.map((row, i) => i === index ? { ...row, type, categories } : row),
         },
       });
     },
     Save: ($) => {
       const { preview, busy, excluded } = $.model;
-      if (!preview || busy || preview.alreadyImported || $.model.editing || $.model.statementOpen) return $.model;
-      const rows = preview.rows.filter((_, index) => !excluded.includes(index)).map(({ date, description, cents, type, categories }) =>
-        ({ date, description, cents, type, categories }),
-      );
+      if (!preview || busy || ($.model.editing && !$.model.editorClosing) || $.model.statementOpen) return $.model;
+      const overrides = duplicateOverrides(preview);
+      const rows = preview.rows.flatMap((row, index) => {
+        if (excluded.includes(index)) return [];
+        const { date, description, cents, type, categories } = row;
+        const matches = budgetMatches(preview, row);
+        const target = $.model.targets[index];
+        const [first, ...rest] = target === overrideDuplicates ? overrides.get(index) ?? [] : [];
+        if (matches.length && !first && target !== separateTransaction) return [];
+        const expected = ({ id, type, categories }: (typeof matches)[number]) => ({ id, type, categories });
+        return [{
+          date, description, cents, type, categories, sourceIndex: index,
+          ...(first ? { updateMatches: [expected(first), ...rest.map(expected)] as const }
+            : target === separateTransaction ? { allowDuplicate: true as const } : {}),
+        }];
+      });
       if (!rows.length) return $.model;
       return $.evolve({ busy: true, error: "", openSelect: null }).run(
-        ImportBudget.make({ accountId: preview.accountId, assetId: preview.assetId, hash: preview.hash, rows }).pipe(Command.match({
+        ImportBudget.make({
+          accountId: preview.accountId, assetId: preview.assetId, hash: preview.hash, confirmationId: preview.confirmationId, rows,
+        }).pipe(Command.match({
           onSuccess: (result) => Message.Saved({ result }),
           onFailure: (error) => Message.Failed({ error }),
         })),
       );
     },
-    Saved: ($, { result }) => ({
+    Saved: ($, { result }) => $.set({
       ...initial, accountId: $.model.accountId, addedAccount: $.model.addedAccount,
-      notice: result.alreadyImported ? "This statement was already imported."
-        : `Imported ${result.imported} ${result.imported === 1 ? "transaction" : "transactions"}.`,
-    }),
+    }).emit(Events.Imported({
+      notice: [
+        result.imported > 0 && `Imported ${result.imported} ${result.imported === 1 ? "transaction" : "transactions"}.`,
+        result.updated > 0 && `Updated ${result.updated} ${result.updated === 1 ? "transaction" : "transactions"}.`,
+        result.skipped > 0 && `Skipped ${result.skipped} possible ${result.skipped === 1 ? "duplicate" : "duplicates"}.`,
+      ].filter(Boolean).join(" "),
+    })),
   },
   view: (h, model) => {
     const { accountId: _accountId, assetId: _assetId, ...budgetSearch } = h.props.search ?? {};
@@ -279,43 +396,58 @@ export const BudgetImportView = Html.component({
       ? library.value.items.filter(({ mimeType }) => Schema.is(BudgetStatementMime)(mimeType)) : [];
     const logos = library._tag === "Success" ? library.value.items.filter(({ mimeType }) => mimeType.startsWith("image/")) : [];
     const preview = model.preview;
+    const comparison = model.comparison;
+    const comparisonRow = comparison === null ? undefined : preview?.rows[comparison.index];
     const draft = model.editing;
     const editing = draft === null ? undefined : preview?.rows[draft.index];
-    const categoryItems = [...new Set([...budgetCategories, ...(editing?.categories ?? [])])];
+    const editingMatches = preview && editing ? budgetMatches(preview, editing) : [];
+    const categoryItems = [...new Set([...budgetCategories, ...(draft?.categories ?? []), ...(editing?.categories ?? [])])];
+    type SelectChoice = { value: string; label: string; icon?: ReturnType<typeof transactionTypeIcon>; logoAssetId?: string | null };
+    const choiceVisual = (choice: SelectChoice | undefined) => {
+      if (choice?.logoAssetId) return h.img.class("size-[15px] shrink-0 rounded-xs object-contain")
+        .attrs({ src: `/api/assets/${choice.logoAssetId}/file`, alt: "" });
+      return choice?.icon?.(h, { size: 15 });
+    };
     const editSelect = (
       field: typeof EditorSelect.Type,
       label: string,
       value: string | null,
-      items: readonly { value: string; label: string }[],
+      items: readonly SelectChoice[],
       picked: (value: string) => typeof Message.Type | undefined,
-    ) => Select(h, {
-      key: field,
-      props: {
-        value, items, open: model.openSelect === field, disabled: model.busy || items.length === 0,
-        placeholder: field === "account" ? "Choose an account" : undefined,
-        alignItemWithTrigger: false,
-      },
-      onEmit: {
-        RequestedOpen: () => Message.OpenSelect({ field }),
-        RequestedClose: () => Message.OpenSelect({ field: null }),
-        Picked: ({ value }) => typeof value === "string" ? picked(value) : undefined,
-        Settled: () => undefined,
-      },
-      view: (select) => h.div.class("min-w-0").children(
-        SelectLabel(h, select).children(label),
-        SelectTrigger(h, select, { class: "w-full min-w-0" }).children(
-          SelectValue(h, select, { class: "flex-1" }), SelectIcon(h, select),
+    ) => {
+      const selectedChoice = items.find((item) => item.value === value);
+      return Select(h, {
+        key: field,
+        props: {
+          value, items: items.map(({ value, label }) => ({ value, label })),
+          open: model.openSelect === field, disabled: model.busy || items.length === 0,
+          placeholder: field === "account" ? "Choose an account" : undefined,
+          alignItemWithTrigger: false,
+        },
+        onEmit: {
+          RequestedOpen: () => Message.OpenSelect({ field }),
+          RequestedClose: () => Message.OpenSelect({ field: null }),
+          Picked: ({ value }) => typeof value === "string" ? picked(value) : undefined,
+          Settled: () => undefined,
+        },
+        view: (select) => h.div.class("min-w-0").children(
+          SelectLabel(h, select).children(label),
+          SelectTrigger(h, select, { class: "w-full min-w-0" }).children(
+            choiceVisual(selectedChoice),
+            SelectValue(h, select, { class: "flex-1" }), SelectIcon(h, select),
+          ),
+          SelectPositioner(h, select)?.children(
+            SelectPopup(h, select).children(items.map((item) =>
+              SelectItem(h, select, { value: item.value }).children(
+                choiceVisual(item),
+                SelectItemText(h, select).children(item.label),
+                SelectItemIndicator(h, select, { value: item.value }),
+              ),
+            )),
+          ),
         ),
-        SelectPositioner(h, select)?.children(
-          SelectPopup(h, select).children(items.map(({ label, value }) =>
-            SelectItem(h, select, { value }).children(
-              SelectItemText(h, select).children(label),
-              SelectItemIndicator(h, select, { value }),
-            ),
-          )),
-        ),
-      ),
-    });
+      });
+    };
     return h.div.class(h.props.search || model.notice ? "grid min-w-0 gap-4" : "contents").children(
       !h.props.review && h.props.search && BudgetsView(h, {
         props: { search: h.props.search, currentMonth: h.props.currentMonth },
@@ -348,26 +480,39 @@ export const BudgetImportView = Html.component({
           onPress: Message.OpenStatement(),
         }).attr("aria-haspopup", "dialog").children(FolderOpen(h), preview || model.notice ? "Choose another statement" : "Choose statement"),
       ),
-      !model.statementOpen && model.error && h.p.attr("role", "alert").children(model.error),
-      !model.statementOpen && model.busy && h.p.attr("role", "status").children("Saving transactions…"),
-      preview && (preview.alreadyImported
-        ? h.p.attr("role", "status").children("This statement was already imported for this account.")
-        : h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${preview.account}. Possible duplicates start unselected. Use the row’s Actions menu to edit it.`)),
-         preview && !preview.alreadyImported && h.div.class("grid min-w-0 gap-3").children(
-           statementTable(h, preview.rows, {
-             excluded: model.excluded, busy: model.busy,
-             selection: (ids) => Message.Selection({ ids }),
-             edit: (index) => Message.EditRow({ index }),
+       !model.statementOpen && !model.statementClosing && model.error && h.p.attr("role", "alert").children(model.error),
+      !model.statementOpen && model.busy && h.p.attr("role", "status").children(model.restoring ? "Reading statement…" : "Saving transactions…"),
+          preview && h.div.class("grid min-w-0 gap-3").children(
+              h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${preview.account}. Duplicates override saved transactions by default. To skip a duplicate or add it separately, use Actions → Edit → Save to.`),
+             statementTable(h, preview, {
+              excluded: model.excluded, busy: model.busy,
+              targets: model.targets,
+              selection: (ids) => Message.Selection({ ids }),
+              edit: (index) => Message.EditRow({ index }),
+              compare: (index) => Message.CompareDuplicates({ index }),
            }),
            h.div.class("flex justify-end").children(
-            Button(h, { props: { disabled: model.busy || model.excluded.length === preview.rows.length }, onPress: Message.Save() }).children("Confirm import"),
+             Button(h, { props: { disabled: model.busy || model.excluded.length === preview.rows.length }, onPress: Message.Save() })
+               .children("Confirm import"),
           ),
          ),
-      ],
-      Dialog(h, {
+       ],
+        duplicatesDialog(h, preview && comparison && comparisonRow ? {
+          row: comparisonRow, index: comparison.index, matches: budgetMatches(preview, comparisonRow),
+          targets: comparison.targets,
+        } : undefined, {
+          open: h.props.review && !model.comparisonClosing,
+          close: Message.CloseComparison(),
+          exited: Message.ComparisonExited(),
+        }),
+       Dialog(h, {
         key: "statement-picker",
         props: { open: model.statementOpen, disablePointerDismissal: model.busy },
-        onEmit: (event) => event._tag === "RequestedClose" ? Message.CloseStatement() : undefined,
+         onEmit: {
+           RequestedOpen: () => undefined,
+           RequestedClose: () => Message.CloseStatement(),
+           Settled: ({ open }) => open ? undefined : Message.StatementExited(),
+         },
         view: (dialog) => dialog.portal(h.div)?.children(
           DialogBackdrop(h, dialog),
           DialogViewport(h, dialog, { class: "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]" }).children(
@@ -417,7 +562,7 @@ export const BudgetImportView = Html.component({
                     ),
                   ) : h.div.class("grid gap-2").children(
                     editSelect("account", "Account", selectedAccount?.id ?? null,
-                      accounts.map(({ id, name }) => ({ value: id, label: name })),
+                       accounts.map(({ id, name, logoAssetId }) => ({ value: id, label: name, logoAssetId, icon: Landmark })),
                       (id) => accounts.some((account) => account.id === id) ? Message.Account({ id }) : undefined),
                     accountsResult._tag === "Failure" && h.p.attr("role", "alert").children("Could not load budget accounts."),
                     accountsResult._tag === "Success" && !accounts.length &&
@@ -427,7 +572,7 @@ export const BudgetImportView = Html.component({
                       .attrs({ href: selectedAccount.url, target: "_blank", rel: "noopener noreferrer" })
                       .children("Open account URL"),
                   ),
-                model.statementOpen && !model.accountOnly && AssetInput(h, {
+                 !model.accountOnly && AssetInput(h, {
                   key: "statement-upload",
                   props: {
                     label: "Statement file",
@@ -444,7 +589,7 @@ export const BudgetImportView = Html.component({
                   },
                 }),
                  !model.accountOnly && h.p.class("text-xs text-muted-foreground").children("CSV columns: date (YYYY-MM-DD), description, amount (signed CAD). Type and categories are optional."),
-                model.statementOpen && library._tag === "Failure" && h.p.attr("role", "alert").children("Could not load Assets. Check that document intake is enabled."),
+                 library._tag === "Failure" && h.p.attr("role", "alert").children("Could not load Assets. Check that document intake is enabled."),
                 model.error && h.p.attr("role", "alert").children(model.error),
                 model.busy && h.p.attr("role", "status").children(model.accountDraft ? "Saving account…" : "Reading statement…"),
               ),
@@ -459,8 +604,12 @@ export const BudgetImportView = Html.component({
       }),
       Dialog(h, {
         key: "account-details",
-         props: { open: !h.props.review && h.props.search?.tab === "accounts" && !!accountDetails },
-        onEmit: (event) => event._tag === "RequestedClose" ? Message.AccountDetails({ id: null }) : undefined,
+         props: { open: !h.props.review && h.props.search?.tab === "accounts" && !!accountDetails && !model.accountDetailsClosing },
+         onEmit: {
+           RequestedOpen: () => undefined,
+           RequestedClose: () => Message.CloseAccountDetails(),
+           Settled: ({ open }) => open ? undefined : Message.AccountDetailsExited(),
+         },
         view: (dialog) => dialog.portal(h.div)?.children(
           DialogBackdrop(h, dialog),
           DialogViewport(h, dialog).children(
@@ -480,8 +629,12 @@ export const BudgetImportView = Html.component({
       }),
       Dialog(h, {
         key: "transaction-editor",
-        props: { open: h.props.review && !!(draft && editing) },
-        onEmit: (event) => event._tag === "RequestedClose" ? Message.CloseEditor() : undefined,
+         props: { open: h.props.review && !!(draft && editing) && !model.editorClosing },
+         onEmit: {
+           RequestedOpen: () => undefined,
+           RequestedClose: () => Message.CloseEditor(),
+           Settled: ({ open }) => open ? undefined : Message.EditorExited(),
+         },
         view: (dialog) => dialog.portal(h.div)?.children(
           DialogBackdrop(h, dialog),
           DialogViewport(h, dialog, { class: "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]" }).children(
@@ -491,9 +644,17 @@ export const BudgetImportView = Html.component({
               editing && draft && h.form.class("flex min-h-0 flex-col gap-4")
                 .on("submit", Message.ApplyEdit()).children(
                   DialogDescription(h, dialog).class("wrap-anywhere").children(`${editing.description} · ${dollars(editing.cents)}`),
-                  DialogBody(h, { class: "min-h-0 min-w-0 overflow-y-auto" }).children(
+                   DialogBody(h, { class: "min-h-0 min-w-0 overflow-y-auto" }).children(
+                      editingMatches.length > 0 && editSelect("match", "Save to", draft.target ?? skipDuplicate, [
+                        { value: overrideDuplicates, label: "Override duplicates" },
+                        { value: separateTransaction, label: "Add as separate transaction" },
+                        { value: skipDuplicate, label: "Skip duplicate" },
+                      ], (value) => value === skipDuplicate ? Message.PickMatch({ target: null })
+                        : Schema.is(DuplicateTarget)(value) ? Message.PickMatch({ target: value }) : undefined),
                     editSelect("type", "Transaction type", draft.type,
-                      typesForAmount(editing.cents).map((type) => ({ value: type, label: transactionLabels[type] })),
+                       typesForAmount(editing.cents).map((type) => ({
+                         value: type, label: transactionLabels[type], icon: transactionTypeIcon(type),
+                       })),
                       (value) => {
                         const type = Schema.decodeUnknownOption(TransactionType)(value);
                         return type._tag === "Some" ? Message.Classify({ type: type.value }) : undefined;

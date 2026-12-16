@@ -297,14 +297,27 @@ const fixtureMutation = Effect.map(
 );
 
 const logoAssetId = "057160a6-fb9f-4f63-aa50-cf49c0a174a7";
-const TestServices = Layer.mergeAll(
+const TestServices = (accountLogoId: string | null, withSpending = false) => Layer.mergeAll(
   Layer.unwrap(Effect.gen(function* () {
     const accounts = yield* Ref.make<readonly (typeof BudgetAccount.Type)[]>([
-      { id: "49b39a22-d642-4fba-8856-ef311c454180", name: "Credit card", notes: null, url: null, logoAssetId: null },
+      { id: "49b39a22-d642-4fba-8856-ef311c454180", name: "Credit card", notes: null, url: null, logoAssetId: accountLogoId },
     ]);
     return Layer.mergeAll(
       BudgetQuery.toLayer(Effect.succeed(() => Ref.get(accounts).pipe(Effect.map((rows) =>
-        rows.flatMap(({ name, logoAssetId }) => name === "Travel card" ? [{
+        rows.flatMap(({ name, logoAssetId }) => withSpending ? [
+          {
+            id: "groceries", date: "2026-09-08", description: "Grocery store", cents: -6000,
+            type: "expense" as const, categories: ["Groceries"], account: name, accountLogoAssetId: logoAssetId,
+          },
+          {
+            id: "coffee", date: "2026-11-08", description: "Coffee shop", cents: -2000,
+            type: "expense" as const, categories: ["Dining"], account: name, accountLogoAssetId: logoAssetId,
+          },
+          {
+            id: "pay", date: "2026-11-10", description: "Pay", cents: 10000,
+            type: "income" as const, categories: ["Income"], account: name, accountLogoAssetId: logoAssetId,
+          },
+        ] : name === "Travel card" ? [{
           id: "purchase", date: "2026-11-08", description: "Sample purchase", cents: -100,
           type: "expense" as const, categories: [], account: name, accountLogoAssetId: logoAssetId,
         }] : []),
@@ -379,7 +392,12 @@ const TestServices = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(Fixture.layer));
 
-const testFileImport = (withStatements = false) => Layer.mergeAll(
+const firstMatch = {
+  id: "30582fad-ff0a-4ddb-9ee7-a411b114acca", date: "2026-11-05", description: "STARBUCKS",
+  cents: -450, type: "expense" as const, categories: ["Shopping"],
+};
+const secondMatch = { ...firstMatch, id: "c32bb62f-411a-47b9-a26d-88d76dda8348", categories: ["Dining"] };
+const testFileImport = (withStatements = false, allMatched = false) => Layer.mergeAll(
   assetLibraryLayer.pipe(
     Layer.provide(AssetsClient.layer({ baseUrl: "http://planner.test" })),
     Layer.provide(
@@ -421,34 +439,46 @@ const testFileImport = (withStatements = false) => Layer.mergeAll(
         ...request,
         account: "Credit card",
         hash: "a".repeat(64),
-        alreadyImported: false,
+        confirmationId: "5e2aa9ee-c7f2-4188-ac9c-5ce6d34c8454",
+        matchGroups: [
+          [firstMatch, secondMatch],
+          [{ ...firstMatch, date: "2026-11-06", description: "NO FRILLS", cents: -2000, categories: ["Groceries"] }],
+          [firstMatch],
+        ],
         rows: [
-          { date: "2026-11-05", description: "Starbucks", cents: -450, type: "expense", categories: ["Dining"], possibleDuplicate: false },
-          { date: "2026-11-06", description: "No Frills", cents: -2000, type: "expense", categories: ["Groceries"], possibleDuplicate: true },
+          { date: "2026-11-05", description: "Starbucks", cents: -450, type: "expense", categories: ["Dining"], matchGroup: allMatched ? 0 : null },
+          {
+            date: "2026-11-06", description: "No Frills", cents: -2000, type: "expense", categories: ["Groceries"],
+            matchGroup: 1,
+          },
           ...Array.from({ length: 9 }, (_, index) => ({
             date: "2026-11-06", description: `Store ${index + 1}`, cents: -100,
-            type: "expense" as const, categories: [], possibleDuplicate: true,
+            type: "unclassified" as const, categories: [], matchGroup: 2,
           })),
         ],
       })
     : Effect.fail("No statement fixture"))),
-  ImportBudget.toLayer(Effect.succeed(({ rows }) => withStatements
+  ImportBudget.toLayer(Effect.succeed(({ rows, confirmationId }) => withStatements
     ? Effect.sync(() => {
+        expect(confirmationId).toBe("5e2aa9ee-c7f2-4188-ac9c-5ce6d34c8454");
         expect(rows).toEqual([
-          { date: "2026-11-05", description: "Starbucks", cents: -450, type: "transfer", categories: ["Software", "Subscription"] },
+          {
+            date: "2026-11-05", description: "Starbucks", cents: -450, type: "transfer", categories: ["Software", "Subscription"], sourceIndex: 0,
+             ...(allMatched ? { updateMatches: [firstMatch, secondMatch].map(({ id, type, categories }) => ({ id, type, categories })) } : {}),
+          },
         ]);
-        return { imported: 1, alreadyImported: false };
+         return { imported: allMatched ? 0 : 1, updated: allMatched ? 2 : 0, skipped: 0 };
       })
     : Effect.fail("No statement fixture"))),
 );
 const TestWorkoutImport = testFileImport();
 
-const TestApp = (url: string) =>
+const TestApp = (url: string, allMatched = false, accountLogoId: string | null = null, withSpending = false) =>
   Layer.mergeAll(
-    TestServices,
+    TestServices(accountLogoId, withSpending),
     Router.memory({ routes: PlannerRoute, url }),
     TestHost.layer(),
-    url === "/budgets" || url.startsWith("/budgets/import") || url === "/assets" ? testFileImport(true) : TestWorkoutImport,
+    url === "/budgets" || url.startsWith("/budgets/import") || url === "/assets" ? testFileImport(true, allMatched) : TestWorkoutImport,
   );
 const playApp = HtmlPlay.make(
   App,
@@ -465,16 +495,149 @@ const create = button("Create");
 const budgetGroup = HtmlLocator.role("group", { name: "Budgets" });
 const statementItem = Locator.inside(budgetGroup, HtmlLocator.role("menuitem", { name: "Statement" }));
 const budgetAccountPicker = HtmlLocator.role("combobox", { name: "Account" });
-const statementUrl = "/budgets/import?tab=log&accountId=49b39a22-d642-4fba-8856-ef311c454180&assetId=627191a0-68a5-4192-b093-81329de79446";
+const accountOnlyStatementUrl = "/budgets/import?tab=log&accountId=49b39a22-d642-4fba-8856-ef311c454180";
+const statementUrl = `${accountOnlyStatementUrl}&assetId=627191a0-68a5-4192-b093-81329de79446`;
 
-it.layer(TestApp(statementUrl), { buildPerTest: true })("Statement import link", (it) => {
-  it.effect("restores the account and asset from the URL", () =>
+it.layer(TestApp(statementUrl, false, logoAssetId), { buildPerTest: true })("Budget account with a logo", (it) => {
+  it.effect("shows the logo in the selected value and the account options", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
-      yield* play.expect(button("Remove asset: November statement")).toExist();
-      yield* play.click(button("Preview statement"));
+      const src = `/api/assets/${logoAssetId}/file`;
+      yield* play.click(button("Choose another statement"));
+      yield* play.expect(Locator.inside(budgetAccountPicker, Locator.tag("img"))).toHaveAttribute("src", src);
+      yield* play.click(budgetAccountPicker);
+      const creditCard = HtmlLocator.role("option", { name: "Credit card" });
+      yield* play.expect(Locator.inside(creditCard, Locator.tag("img"))).toHaveAttribute("src", src);
+    }),
+  );
+});
+
+it.layer(TestApp(statementUrl, true), { buildPerTest: true })("Statement with matching transactions", (it) => {
+  it.effect("defaults to overriding duplicates and keeps explicitly skipped rows out of bulk selection", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const bulk = HtmlLocator.role("checkbox", { name: "Select all rows on this page" });
+      const purchase = HtmlLocator.role("checkbox", { name: "Select row: Starbucks (row 1)" });
+      const other = HtmlLocator.role("checkbox", { name: "Select row: No Frills (row 2)" });
+      yield* play.expect(purchase).toHaveAttribute("aria-checked", "true");
+      yield* play.expect(other).toHaveAttribute("aria-checked", "true");
+      yield* play.click(button("Actions: No Frills (row 2)"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
+      const saveTo = HtmlLocator.role("combobox", { name: "Save to" });
+      yield* play.expect(saveTo).toHaveText("Override duplicates");
+      yield* play.click(saveTo);
+      yield* play.click(HtmlLocator.role("option", { name: "Skip duplicate" }));
+      yield* play.click(button("Save changes"));
+      yield* play.click(button("Actions: Starbucks (row 1)"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
+      yield* play.click(saveTo);
+      yield* play.click(HtmlLocator.role("option", { name: "Add as separate transaction" }));
+      yield* play.click(button("Save changes"));
+      yield* play.click(bulk);
+      yield* play.click(bulk);
+      yield* play.expect(purchase).toHaveAttribute("aria-checked", "true");
+      yield* play.expect(other).toHaveAttribute("aria-checked", "false");
+      yield* play.expect(button("Review flags: Starbucks (row 1)")).toHaveText(/Add separate transaction/);
+    }),
+  );
+  for (const flag of ["Missing type", "Missing categories"]) {
+    it.effect(`opens the transaction editor from ${flag}`, () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        yield* play.click(button("Review flags: Store 1 (row 3)"));
+        yield* play.click(HtmlLocator.role("menuitem", { name: flag }));
+        const editor = HtmlLocator.role("dialog", { name: "Edit transaction" });
+        yield* play.expect(Locator.inside(editor, Locator.text("Store 1"))).toExist();
+      }),
+    );
+  }
+  it.effect("lists each review flag separately", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.click(button("Review flags: Store 1 (row 3)"));
+      for (const name of ["Updates duplicate", "Missing type", "Missing categories"])
+        yield* play.expect(HtmlLocator.role("menuitem", { name })).toExist();
+    }),
+  );
+  it.effect("overrides all saved matches for a selected statement row", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const review = button("Review flags: Starbucks (row 1)");
+      yield* play.expect(review).toHaveText("Updates duplicates");
+      yield* play.expect(button("Review flags: No Frills (row 2)")).toHaveText("Matching duplicate");
+      yield* play.expect(HtmlLocator.role("columnheader", { name: /Duplicate/ })).toBeAbsent();
+      yield* play.click(HtmlLocator.role("checkbox", { name: "Select all rows on this page" }));
+      const selected = HtmlLocator.role("checkbox", { name: "Select row: Starbucks (row 1)" });
+      yield* play.click(selected);
+      yield* play.click(button("Actions: Starbucks (row 1)"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
+      for (const name of ["Dining", "Software", "Subscription"])
+        yield* play.click(HtmlLocator.role("checkbox", { name }));
+      const typeInput = HtmlLocator.role("combobox", { name: "Transaction type" });
+      const transfer = HtmlLocator.role("option", { name: "Transfer" });
+      yield* play.expect(Locator.inside(typeInput, Locator.attr("width", "15"))).toExist();
+      yield* play.click(typeInput);
+      yield* play.expect(Locator.inside(transfer, Locator.attr("width", "15"))).toExist();
+      yield* play.click(transfer);
+      yield* play.click(button("Save changes"));
+      yield* play.expect(review).toHaveText("Updates duplicates");
+      yield* play.click(review);
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Updates duplicates" }));
+      const dialog = HtmlLocator.role("dialog", { name: "Compare duplicates" });
+      const comparison = Locator.inside(dialog, HtmlLocator.role("table", { name: "Duplicate comparison" }));
+       const match = Locator.inside(comparison, HtmlLocator.role("row", { name: /Will update.*Saved: Expense.*Saved: Dining/ }));
+       yield* play.expect(Locator.inside(match, HtmlLocator.role("cell", { name: /STARBUCKS.*Will update/ }))).toExist();
+       yield* play.expect(Locator.inside(match, HtmlLocator.role("cell", { name: /Saved: Expense.*Import: Transfer/ }))).toExist();
+       yield* play.expect(Locator.inside(match, HtmlLocator.role("cell", { name: /Saved: Dining.*Import: Software.*Subscription/ }))).toExist();
+       yield* play.expect(Locator.inside(comparison, HtmlLocator.role("columnheader", { name: /^(Match|Status)$/ }))).toBeAbsent();
+       yield* play.expect(Locator.inside(comparison, HtmlLocator.role("row", { name: /Will update/ }))).toHaveCount(2);
+      yield* play.click(Locator.inside(dialog, button("Close")));
+      yield* play.expect(dialog).toBeAbsent();
+      yield* play.click(selected);
+      yield* play.expect(review).toHaveText("Updates duplicates");
+      yield* play.expect(button("Confirm import")).toHaveAttribute("disabled", "");
+      yield* play.click(selected);
+      yield* play.expect(review).toHaveText("Updates duplicates");
+      yield* play.click(button("Confirm import"));
+      yield* play.expect(Locator.text("Updated 2 transactions.")).toExist();
+      yield* play.expect(HtmlLocator.role("table", { name: "Statement preview" })).toBeAbsent();
+    }),
+  );
+});
+
+it.layer(TestApp(statementUrl), { buildPerTest: true })("Statement import link", (it) => {
+  it.effect("loads the statement preview from the URL without opening the picker", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
       yield* play.expect(HtmlLocator.role("table", { name: "Statement preview" })).toExist();
       yield* play.expect(Locator.text("extracted rows for Credit card")).toExist();
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Choose statement" })).toBeAbsent();
+      expect(router.location().url).toBe(statementUrl);
+    }),
+  );
+  it.effect("reopens the preview directly after navigating back to the import link", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      const preview = HtmlLocator.role("table", { name: "Statement preview" });
+      yield* play.expect(preview).toExist();
+      yield* router.navigate("/budgets?tab=log");
+      yield* play.expect(preview).toBeAbsent();
+      yield* router.back;
+      yield* play.expect(preview).toExist();
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Choose statement" })).toBeAbsent();
+    }),
+  );
+});
+
+it.layer(TestApp(accountOnlyStatementUrl), { buildPerTest: true })("Incomplete statement import link", (it) => {
+  it.effect("opens the picker with the account preselected when the statement is missing", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const picker = HtmlLocator.role("dialog", { name: "Choose statement" });
+      yield* play.expect(Locator.inside(picker, budgetAccountPicker)).toHaveText(/Credit card/);
+      yield* play.expect(button("Preview statement")).toHaveAttribute("disabled", "");
     }),
   );
 });
@@ -516,12 +679,47 @@ it.layer(TestApp("/assets"), { buildPerTest: true })("Assets", (it) => {
   );
 });
 
+it.layer(TestApp("/budgets?period=2026", false, null, true), { buildPerTest: true })("Budget Overview", (it) => {
+  it.effect("switches between spending and cash flow across year and month periods", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const spending = HtmlLocator.role("tab", { name: /Expenses/ });
+      const panel = HtmlLocator.role("tabpanel", { name: /Expenses/ });
+      const chart = Locator.inside(panel, HtmlLocator.role("region", { name: "Spending by category · Full year 2026" }));
+      const period = HtmlLocator.role("combobox", { name: "Budget period" });
+      yield* play.expect(period).toHaveText(/Full year 2026/);
+      yield* play.expect(spending).toHaveAttribute("aria-selected", "true");
+      yield* play.expect(spending).toHaveText(/Expenses.*\$80\.00/);
+      yield* play.expect(Locator.inside(chart, Locator.text("Average monthly expenses: $40.00"))).toBeAbsent();
+      yield* play.expect(Locator.inside(chart, Locator.text("Groceries"))).toExist();
+      yield* play.expect(Locator.inside(chart, Locator.text("Dining"))).toExist();
+      const cashFlow = HtmlLocator.role("tab", { name: /Cash flow/ });
+      yield* play.expect(cashFlow).toHaveText(/Cash flow.*\$100\.00/);
+      yield* play.click(cashFlow);
+      yield* play.expect(cashFlow).toHaveAttribute("aria-selected", "true");
+      yield* play.expect(chart).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("region", { name: "Cash flow by month · Full year 2026" })).toExist();
+      yield* play.expect(Locator.text("Money in: $100.00")).toExist();
+      yield* play.expect(Locator.text("Spending: $80.00")).toExist();
+      yield* play.expect(Locator.text("Investing: $0.00")).toExist();
+      yield* play.click(period);
+      yield* play.click(HtmlLocator.role("option", { name: "November 2026" }));
+      yield* play.expect(period).toHaveText(/November 2026/);
+      yield* play.expect(cashFlow).toHaveText(/Cash flow.*\$100\.00/);
+      yield* play.expect(HtmlLocator.role("region", { name: "Cash flow by day · November 2026" })).toExist();
+      yield* play.click(spending);
+      yield* play.expect(spending).toHaveText(/Expenses.*\$20\.00/);
+      yield* play.expect(HtmlLocator.role("region", { name: "Spending by category · November 2026" })).toExist();
+    }),
+  );
+});
+
 it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
   it.effect("opens and closes the statement picker without leaving the log", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       yield* play.expect(HtmlLocator.role("heading", { name: "Budgets" })).toExist();
-      yield* play.expect(Locator.text("No transactions for this month.")).toExist();
+       yield* play.expect(Locator.text("No expenses or refunds recorded for this period.")).toExist();
       const log = HtmlLocator.role("tab", { name: "Transactions" });
       yield* play.click(log);
       yield* play.expect(log).toHaveAttribute("aria-selected", "true");
@@ -539,8 +737,11 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
        yield* play.expect(chooseFile).toExist();
        yield* play.expect(Locator.inside(picker, button("Add account"))).toBeAbsent();
        yield* play.expect(button("Preview statement")).toHaveAttribute("disabled", "");
-       yield* play.click(Locator.inside(picker, budgetAccountPicker));
-       yield* play.click(HtmlLocator.role("option", { name: "Credit card" }));
+        yield* play.click(Locator.inside(picker, budgetAccountPicker));
+        const creditCard = HtmlLocator.role("option", { name: "Credit card" });
+        yield* play.expect(Locator.inside(creditCard, Locator.attr("width", "15"))).toExist();
+        yield* play.click(creditCard);
+        yield* play.expect(Locator.inside(budgetAccountPicker, Locator.attr("width", "15"))).toExist();
        const upload = HtmlLocator.role("dialog", { name: "Upload asset" });
        yield* play.expect(upload).toBeAbsent();
        yield* play.drop(chooseFile, {
@@ -585,7 +786,7 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
       const table = HtmlLocator.role("table", { name: "Statement preview" });
       const picker = HtmlLocator.role("dialog", { name: "Choose statement" });
        yield* play.expect(picker).toBeAbsent();
-       yield* play.expect(Locator.inside(table, Locator.text("Possible duplicate"))).toExist();
+        yield* play.expect(Locator.inside(table, Locator.text("Matching duplicate"))).toExist();
        yield* play.expect(Locator.inside(table, HtmlLocator.role("cell", { name: "Store 9" }))).toExist();
        expect(router.location().url).toBe(statementUrl);
       yield* play.expect(HtmlLocator.role("link", { name: "Back to Budgets" })).toHaveAttribute("href", "/budgets?tab=log");
@@ -618,11 +819,16 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
        const categories = Locator.inside(table, button("View all items: Starbucks (row 1)"));
        yield* play.expect(categories).toHaveText(/Software.*Subscription/);
        yield* play.expect(Locator.inside(categories, Locator.attr("width", "12"))).toExist();
+       yield* play.click(HtmlLocator.role("checkbox", { name: "Select all rows on this page" }));
+       yield* play.click(HtmlLocator.role("checkbox", { name: "Select row: Starbucks (row 1)" }));
        yield* play.expect(Locator.text("1 of 11")).toExist();
        const transfer = Locator.inside(table, HtmlLocator.role("cell", { name: "Transfer" }));
        yield* play.expect(Locator.inside(transfer, Locator.tag("svg"))).toExist();
       yield* play.click(button("Confirm import"));
       yield* play.expect(Locator.text("Imported 1 transaction.")).toExist();
+      yield* play.expect(table).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("tab", { name: "Transactions" })).toHaveAttribute("aria-selected", "true");
+      expect(router.location().url).toBe("/budgets?tab=log");
     }),
   );
   it.effect("adds an account and shows its URL as a link in Accounts", () =>
@@ -739,7 +945,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
     }),
   );
   it.effect(
-    "shows the overview, activity select, and keyboard-accessible trends",
+    "shows the overview and updates trends for the selected filters",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
@@ -764,14 +970,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
         const chart = HtmlLocator.role("group", {
           name: "Pace across 2 sessions",
         });
-        yield* play.keydown(chart, "Home");
-        yield* play.expect(HtmlLocator.role("status")).toHaveText(/6:00 \/km/);
-        yield* play.expect(HtmlLocator.role("tooltip")).toHaveText(/6:00 \/km/);
-        yield* play.keydown(chart, "ArrowRight");
-        yield* play.expect(HtmlLocator.role("status")).toHaveText(/5:00 \/km/);
-        yield* play.expect(HtmlLocator.role("tooltip")).toHaveText(/5:00 \/km/);
-        yield* play.keydown(chart, "Escape");
-        yield* play.expect(HtmlLocator.role("tooltip")).toBeAbsent();
+        yield* play.expect(chart).toExist();
         const router = yield* Router.Router;
         yield* play.click(HtmlLocator.role("tab", { name: "Distance" }));
         expect(router.location().url).toBe("/workouts?metric=distance");

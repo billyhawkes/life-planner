@@ -175,10 +175,6 @@ describe("Document intake", () => {
         for (const receipt of receipts)
           expect(await receipt.text()).toContain('"uploadStatus":"published"');
         expect(publications).toBe(1);
-        await peer.dispose();
-        expect(await (await web.handler(complete())).text()).toContain(
-          '"uploadStatus":"published"',
-        );
         const listed = await request(`/api/assets?${new URLSearchParams({ search: name })}`);
         expect(await listed.json()).toMatchObject({ items: [{ id: assetId, name }] });
         const renamed = `renamed-${name}`;
@@ -235,25 +231,44 @@ describe("Document intake", () => {
         if (!preview) throw new Error("Xberg did not finish processing the fixture");
         expect(preview.rows).toEqual([{
           date: "2026-12-01", description: "Coffee, beans", cents: -1234,
-          type: "expense", categories: [], possibleDuplicate: false,
+          type: "expense", categories: [], matchGroup: null,
         }]);
         const renamedWithoutExtension = await request(`/api/assets/${assetId}`, {
           method: "PATCH", headers: writeHeaders, body: JSON.stringify({ name: "December statement" }),
         });
         expect(renamedWithoutExtension.status).toBe(204);
-        const confirm = () => request("/api/budgets/import", {
+        const confirm = (categories = ["Groceries"]) => new Request(`${siteUrl}/api/budgets/import`, {
           method: "POST", headers: writeHeaders, body: JSON.stringify({
             ...preview,
-            rows: [{ date: "2026-12-01", description: "Coffee, beans", cents: -1234, type: "expense", categories: ["Groceries"] }],
+            rows: [{ date: "2026-12-01", description: "Coffee, beans", cents: -1234, type: "expense", categories, sourceIndex: 0 }],
           }),
         });
-        const results = await Promise.all([confirm(), confirm()]);
+        const results = await Promise.all([web.handler(confirm()), peer.handler(confirm())]);
         expect(results.map(({ status }) => status)).toEqual([200, 200]);
-        expect(await Promise.all(results.map((response) => response.json()))).toEqual(
-          expect.arrayContaining([{ imported: 1, alreadyImported: false }, { imported: 0, alreadyImported: true }]),
-        );
+        const receipt = { imported: 1, updated: 0, skipped: 0 };
+        expect(await Promise.all(results.map((response) => response.json()))).toEqual([receipt, receipt]);
+        await peer.dispose();
+        expect(await (await web.handler(complete())).text()).toContain('"uploadStatus":"published"');
+        expect(await (await web.handler(confirm())).json()).toEqual(receipt);
+        const conflict = await web.handler(confirm(["Other"]));
+        expect(conflict.status).toBe(400);
+        expect(await conflict.text()).toContain("different selection");
         const repeat = await request(previewPath, { method: "POST", headers: writeHeaders, body: previewPayload });
-        expect(await repeat.json()).toMatchObject({ alreadyImported: true });
+        expect(repeat.status).toBe(200);
+        const previous = Schema.decodeUnknownSync(BudgetPreview)(await repeat.json());
+        const match = previous.matchGroups[0]?.[0];
+        if (!match) throw new Error("Expected the saved transaction to match");
+        expect(match).toMatchObject({
+          date: "2026-12-01", description: "Coffee, beans", cents: -1234, type: "expense", categories: ["Groceries"],
+        });
+        const update = await request("/api/budgets/import", {
+          method: "POST", headers: writeHeaders, body: JSON.stringify({
+            accountId: previous.accountId, assetId: previous.assetId, hash: previous.hash, confirmationId: previous.confirmationId,
+            rows: previous.rows.map((row, sourceIndex) => ({ ...row, sourceIndex, updateMatch: match, type: "transfer", categories: ["Transfers"] })),
+          }),
+        });
+        expect(update.status).toBe(200);
+        expect(await update.json()).toEqual({ imported: 0, updated: 1, skipped: 0 });
         const removed = await request("/api/assets", {
           method: "DELETE",
           headers: writeHeaders,

@@ -1,21 +1,26 @@
 import { LayoutGrid, ReceiptText, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Loading } from "@krak-stack/registry/loading/html";
 import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
-import { StatsCard } from "@krak-stack/registry/stats-card/html";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Tabs } from "effect/ui/kit";
-import { Button, buttonVariants } from "@/components/effectcn/button";
+import { Select, Tabs } from "effect/ui/kit";
+import { Button } from "@/components/effectcn/button";
+import { SelectIcon, SelectItem, SelectItemIndicator, SelectItemText, SelectPopup, SelectPositioner, SelectTrigger, SelectValue } from "@/components/effectcn/select";
 import { TabsIndicator, TabsList, TabsPanel, TabsRoot, TabsTab } from "@/components/effectcn/tabs";
-import { adjacentMonth, PlannerRoute } from "@/router";
+import { PlannerRoute } from "@/router";
 import { BudgetQuery, RefreshBudgets } from "@/services/budgets/client";
-import { BudgetSearch, BudgetTab } from "./route";
-import { budgetSummary } from "./summary";
-import { budgetTable, dollars } from "./table";
+import { budgetInsightsView, budgetPeriodLabel } from "./insights-chart";
+import { BudgetPeriod, BudgetSearch, BudgetTab } from "./route";
+import { budgetPeriodOptions } from "./summary";
+import { budgetTable } from "./table";
 
+const Metric = Schema.Literals(["spending", "cash-flow"]);
 const Message = UiSchema.TaggedEnum({
   Tab: { tab: BudgetTab },
+  Metric: { metric: Metric },
+  Period: { period: BudgetPeriod },
+  PeriodMenu: { open: Schema.Boolean },
   Retry: {},
 });
 
@@ -24,52 +29,61 @@ export const BudgetsView = Html.component({
   restore: false,
   props: Schema.Struct({ search: BudgetSearch, currentMonth: Schema.String }),
   slots: ["accounts"],
-  model: Schema.Null,
+  model: Schema.Struct({ metric: Metric, periodMenuOpen: Schema.Boolean }),
   message: Message,
   queries: { budget: { query: BudgetQuery, restore: false, args: ({ props }) => props.search.tab === "accounts" ? undefined : {} } },
 }).make({
-  init: () => null,
+  init: () => ({ metric: "spending", periodMenuOpen: false }),
   update: {
     Tab: ($, { tab }) => $.run(Router.patchSearch(
       PlannerRoute, PlannerRoute.budgets({ search: $.props.search }), { tab }, { history: "push" },
     ).pipe(Command.asNoop)),
+    Metric: ($, { metric }) => $.set({ ...$.model, metric }),
+    PeriodMenu: ($, { open }) => $.set({ ...$.model, periodMenuOpen: open }),
+    Period: ($, { period }) => $.set({ ...$.model, periodMenuOpen: false }).run(Router.patchSearch(
+      PlannerRoute, PlannerRoute.budgets({ search: $.props.search }), { period, month: undefined }, { history: "push" },
+    ).pipe(Command.asNoop)),
     Retry: ($) => $.run(RefreshBudgets.make({})),
   },
-  view: (h) => {
+  view: (h, model) => {
     const { search, currentMonth } = h.props;
-    const month = search.month ?? currentMonth;
-    const monthTitle = new Date(`${month}-01T00:00:00Z`).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
+    const period = search.period ?? search.month ?? currentMonth.slice(0, 4);
     const result = h.queries.budget;
     const rows = result._tag === "Success" ? result.value : [];
-    const totals = budgetSummary(rows, month);
-    const monthLink = (offset: -1 | 1) => PlannerRoute.budgets.href({ search: { ...search, month: adjacentMonth(month, offset) } });
-    const overview = h.section.class("grid gap-4").children(
-      h.nav.class("flex flex-wrap items-center gap-2").attr("aria-label", "Budget month").children(
-        h.a.class(buttonVariants({ variant: "outline", size: "sm" })).attr("href", monthLink(-1)).children("Previous month"),
-        h.h2.class("px-1 text-base font-semibold").children(monthTitle),
-        h.a.class(buttonVariants({ variant: "outline", size: "sm" })).attr("href", monthLink(1)).children("Next month"),
+    const items = budgetPeriodOptions(rows, currentMonth, period)
+      .map((value) => ({ value, label: budgetPeriodLabel(value) }));
+    const overview = h.section.class("grid min-w-0 gap-4").attr("aria-label", "Budget overview").children(
+      h.header.class("flex flex-wrap items-center justify-between gap-2").children(
+        h.h2.class("text-base font-semibold").children("Budget insights"),
+        Select(h, {
+          key: "budget-period",
+          props: { value: period, items, open: model.periodMenuOpen, alignItemWithTrigger: false },
+          onEmit: {
+            RequestedOpen: () => Message.PeriodMenu({ open: true }),
+            RequestedClose: () => Message.PeriodMenu({ open: false }),
+            Picked: ({ value }) => Schema.is(BudgetPeriod)(value) ? Message.Period({ period: value }) : undefined,
+            Settled: () => undefined,
+          },
+          view: (select) => h.div.children(
+            SelectTrigger(h, select, { size: "sm" }).attr("aria-label", "Budget period")
+              .children(SelectValue(h, select), SelectIcon(h, select)),
+            SelectPositioner(h, select)?.children(
+              SelectPopup(h, select, { size: "sm" }).children(items.map(({ value, label }) =>
+                SelectItem(h, select, { value }).children(
+                  SelectItemText(h, select).children(label), SelectItemIndicator(h, select, { value }),
+                ))),
+            ),
+          ),
+        }),
       ),
-      totals.count === 0 ? h.p.class("text-muted-foreground").children("No transactions for this month.") :
-        h.div.class("grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4").children(
-          ([
-            ["Income", totals.income, "Classified income"],
-            ["Spending", totals.spending, "Expenses after refunds"],
-            ["Net cash flow", totals.net, "Income minus spending"],
-            ["Investment contributions", totals.contributions, "Excluded from cash flow"],
-            ["Investment withdrawals", totals.withdrawals, "Excluded from cash flow"],
-          ] as const).map(([title, cents, description]) => StatsCard(h, {
-            key: title, props: { title, value: dollars(cents), description, size: "sm" },
-          })),
-        ),
-      totals.unclassified > 0 && h.p.class("text-sm text-muted-foreground").children(
-        `${totals.unclassified} ${totals.unclassified === 1 ? "transaction needs review and is" : "transactions need review and are"} not counted in totals.`,
-      ),
+      budgetInsightsView(h, rows, period, model.metric,
+        (metric) => Schema.is(Metric)(metric) ? Message.Metric({ metric }) : undefined),
     );
     return h.div.class("grid min-w-0 gap-4").children(
       SidebarPageHeader(h, {
         props: {
           title: "Budgets",
-          description: "Review monthly cash flow and import bank and credit card transactions.",
+          description: "Review spending and cash flow, and import bank and credit card transactions.",
         },
       }),
       Tabs(h, {
@@ -89,7 +103,8 @@ export const BudgetsView = Html.component({
               h.p.attr("role", "alert").children("Could not load transactions."),
               Button(h, { onPress: Message.Retry() }).children("Try again"),
             ) : result._tag !== "Success" ? Loading(h, { props: { variant: "inline", label: "Loading transactions…" } })
-              : search.tab === "log" ? budgetTable(h, rows) : overview,
+              : search.tab === "log" ? budgetTable(h, rows)
+                 : overview,
           ),
         ),
       }),

@@ -5,6 +5,9 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { assetsRuntime } from "./index";
 import { assetsPath } from "@/routes/assets/route";
 import { budgetIntakeRoutes } from "@/services/budgets/api.builder";
+import { Budgets } from "@/services/budgets";
+import { budgetImportWorkflowLayer } from "@/services/budgets/workflows";
+import { DatabaseLive, DatabaseTest } from "@/db";
 
 const browserHeaders = {
   "cache-control": "private, no-store",
@@ -81,7 +84,12 @@ export const intakeRoutes = (
               ).pipe(
                 Layer.provide(protectIntake(url.origin)),
                 // Build the runner outside the browser middleware's context.
-                HttpRouter.provideRequest(assetsRuntime(database)),
+                 HttpRouter.provideRequest(budgetImportWorkflowLayer.pipe(
+                   Layer.provide(Budgets.baseLayer.pipe(Layer.provide(
+                     database === "TEST_DATABASE_URL" ? DatabaseTest : DatabaseLive,
+                   ))),
+                   Layer.provideMerge(assetsRuntime(database)),
+                 )),
               );
             })
           : Effect.succeed(

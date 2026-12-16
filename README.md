@@ -15,9 +15,10 @@ bun run dev
 
 Open [localhost:3000](http://localhost:3000). One Vite process serves both the app and API, with hot reload. Database migrations run automatically before requests are handled.
 
-Effect UI DevTools recording is off by default. Set `VITE_SYNTHETIC_DATA_DEVTOOLS=true`
-only on a local instance using synthetic data: recording can capture account
-details, statement transactions, and filenames from dialogs on any page.
+Effect UI DevTools is enabled by default on localhost in development, except on
+the Assets page. It uses the shared server at `http://127.0.0.1:4774`. Recordings
+can include account details, transactions, and filenames, and are readable
+through the local DevTools MCP endpoint.
 
 To import workouts, open **Create → Workout**, then select **Import Apple Health**.
 You can also choose a compatible file already saved in Assets when document

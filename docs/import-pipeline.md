@@ -64,8 +64,9 @@ Use the optional `categories` column for semicolon-separated labels, or
 and then reads the original CSV to preserve quoted cells and delimiters.
 Statements are limited to 5 MB and 2,000 transactions.
 
-The import receipt records the source asset ID and the SHA-256 verified by
-Assets. A unique account/checksum constraint prevents repeat imports,
-including concurrent confirmation and renamed copies. Overlapping files
-are flagged by matching account, date, amount, and description. Those rows
-start deselected; repeated purchases within one statement are not merged.
+Statements can be imported again. Budgets flags likely duplicates by
+matching the account, posted date, amount, and description against saved
+transactions. **Override duplicates** is selected by default and updates
+only the type and categories of saved matches. To skip a duplicate or add
+it separately, change **Actions → Edit → Save to**. Then choose
+**Confirm import**. Identical purchases within one statement are not merged.

@@ -1,18 +1,35 @@
 import { BunServices } from "@effect/platform-bun";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { BudgetAccount, BudgetAccountId, BudgetConfirmation, BudgetImportError, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "./schema";
+import { BudgetAccount, BudgetAccountId, type BudgetConfirmation, BudgetImportError, type BudgetMatch, type BudgetPreview, BudgetRow, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "./schema";
 import { loadMerchantMatcher, suggestBudgetDefaults } from "./categories";
 
 const Empty = Schema.Struct({}).annotate({ identifier: "ListBudgetTransactions" });
 const AccountRequest = Schema.Struct({ accountId: BudgetAccountId })
   .annotate({ identifier: "BudgetAccountRequest" });
-const Id = Schema.Struct({ id: Schema.String }).annotate({ identifier: "BudgetRecordId" });
-const ImportLookup = Schema.Struct({ accountId: BudgetAccountId, hash: BudgetConfirmation.fields.hash })
-  .annotate({ identifier: "BudgetImportLookup" });
-
 export const budgetRowKey = (row: { date: string; cents: number; description: string }) =>
   JSON.stringify([row.date, row.cents, row.description.toLowerCase().replace(/\s+/g, " ")]);
+
+const rowOccurrences = (rows: readonly (typeof BudgetRow.Type)[]) => {
+  const counts = new Map<string, number>();
+  return rows.map((row) => {
+    const key = budgetRowKey(row);
+    const position = (counts.get(key) ?? 0) + 1;
+    counts.set(key, position);
+    return position;
+  });
+};
+
+const matchesByKey = (rows: readonly BudgetTransaction[]) => {
+  const matches = new Map<string, BudgetTransaction[]>();
+  for (const row of rows) {
+    const key = budgetRowKey(row);
+    const bucket = matches.get(key);
+    if (bucket) bucket.push(row);
+    else matches.set(key, [row]);
+  }
+  return matches;
+};
 
 export class Budgets extends Context.Service<Budgets>()("Budgets", {
   make: Effect.gen(function* () {
@@ -57,8 +74,7 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
       SELECT t.id, t.posted_date::text AS date, t.description, t.amount_cents AS cents,
         t.type, t.categories, a.name AS account, a.logo_asset_id AS "accountLogoAssetId"
       FROM budget_transactions t
-      JOIN budget_imports i ON i.id = t.import_id
-      JOIN budget_accounts a ON a.id = i.account_id
+      JOIN budget_accounts a ON a.id = t.account_id
     `;
     const list = SqlSchema.findAll({
       Request: Empty,
@@ -68,56 +84,108 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
     const listAccount = SqlSchema.findAll({
       Request: AccountRequest,
       Result: BudgetTransaction,
-      execute: ({ accountId }) => sql`${transactions} WHERE i.account_id = ${accountId}`,
+      execute: ({ accountId }) => sql`${transactions} WHERE t.account_id = ${accountId} ORDER BY t.id`,
     });
-    const findImport = SqlSchema.findOneOption({
-      Request: ImportLookup,
-      Result: Id,
-      execute: ({ accountId, hash }) => sql`
-        SELECT id FROM budget_imports WHERE account_id = ${accountId} AND file_hash = ${hash}
-      `,
-    });
-    const applyImport = Effect.fn("Budgets.applyImport")((input: typeof BudgetConfirmation.Type) =>
+    const applyImport = Effect.fn("Budgets.applyImport")((
+      input: typeof BudgetConfirmation.Type,
+      sourceRows: readonly (typeof BudgetRow.Type)[],
+    ) =>
       sql.withTransaction(Effect.gen(function* () {
-        yield* requireAccount(input.accountId);
-        const [batch] = yield* sql<{ id: string }>`
-          INSERT INTO budget_imports (account_id, file_hash, source_asset_id)
-          VALUES (${input.accountId}, ${input.hash}, ${input.assetId})
-          ON CONFLICT (account_id, file_hash) DO NOTHING RETURNING id
+        // Confirmations for one account must check for matches after earlier writes commit.
+        const [account] = yield* sql`SELECT id FROM budget_accounts WHERE id = ${input.accountId} FOR UPDATE`;
+        if (!account) return yield* new BudgetImportError({ message: "Choose an existing budget account." });
+        const { accountId, confirmationId, rows } = input;
+        const saved = yield* listAccount({ accountId });
+        const matches = matchesByKey(saved);
+        const savedIds = new Set(saved.map(({ id }) => id));
+        // The workflow can replay after the SQL commit but before recording the
+        // activity result. Stable IDs protect even forced duplicate inserts.
+        const insertIds = new Map((yield* sql<{ sourceIndex: number; id: string }>`
+          SELECT source_index AS "sourceIndex",
+            (substr(hash, 1, 12) || '8' || substr(hash, 14, 3) || '8' || substr(hash, 18, 15))::uuid AS id
+          FROM unnest(${rows.filter((row) => !row.updateMatch && !row.updateMatches).map(({ sourceIndex }) => sourceIndex)}::int[])
+            AS source(source_index)
+          CROSS JOIN LATERAL (SELECT encode(sha256(convert_to(
+            ${`${accountId}:${confirmationId}:`} || source_index::text, 'UTF8'
+          )), 'hex') AS hash) AS digest
+        `).map(({ sourceIndex, id }) => [sourceIndex, id] as const));
+        const occurrences = rowOccurrences(sourceRows);
+        const updates = new Map<string, { id: string; type: typeof BudgetRow.Type.type; categories: string[] }>();
+        const inserts = [];
+        let skipped = 0;
+        let alreadyInserted = 0;
+        for (const row of input.rows) {
+          const candidates = matches.get(budgetRowKey(row)) ?? [];
+          const categories = [...new Set(row.categories)];
+           if (row.updateMatches !== undefined || row.updateMatch !== undefined) {
+             if (row.updateMatches !== undefined && row.updateMatch !== undefined)
+               return yield* new BudgetImportError({ message: "Specify either one saved match or a list of saved matches." });
+             const byId = new Map(candidates.map((match) => [match.id, match]));
+             for (const expected of row.updateMatches ?? (row.updateMatch ? [row.updateMatch] : [])) {
+               const match = byId.get(expected.id);
+               if (!match || updates.has(expected.id))
+                 return yield* new BudgetImportError({ message: "Each update must match a different saved transaction in this account. Preview the statement again." });
+               const savedCategories = new Set(match.categories);
+               const expectedCategories = new Set(expected.categories);
+               if (match.type !== expected.type || savedCategories.size !== expectedCategories.size ||
+                 [...savedCategories].some((category) => !expectedCategories.has(category)))
+                 return yield* new BudgetImportError({ message: "A saved transaction changed after preview. Preview the statement again before updating it." });
+               updates.set(expected.id, { id: expected.id, type: row.type, categories });
+             }
+           } else {
+             const id = insertIds.get(row.sourceIndex);
+             if (!id) return yield* new BudgetImportError({ message: "Selected transactions no longer match the asset. Preview it again." });
+             if (savedIds.has(id)) alreadyInserted++;
+             else if (candidates.length >= occurrences[row.sourceIndex] && !row.allowDuplicate) skipped++;
+             else inserts.push({
+               id, posted_date: row.date, description: row.description, amount_cents: row.cents, type: row.type, categories,
+             });
+          }
+        }
+        if (updates.size > 0) yield* sql`
+          UPDATE budget_transactions t SET type = row.type, categories = row.categories
+          FROM jsonb_to_recordset(${JSON.stringify([...updates.values()])}::jsonb)
+            AS row(id uuid, type text, categories text[])
+          WHERE t.account_id = ${input.accountId} AND t.id = row.id
         `;
-        if (!batch) return { imported: 0, alreadyImported: true };
-        const records = input.rows.map((row) => ({
-          posted_date: row.date,
-          description: row.description,
-          amount_cents: row.cents,
-          type: row.type,
-          categories: [...new Set(row.categories)],
-        }));
-        yield* sql`
-          INSERT INTO budget_transactions (import_id, posted_date, description, amount_cents, type, categories)
-          SELECT ${batch.id}::uuid, row.posted_date, row.description, row.amount_cents, row.type, row.categories
-          FROM jsonb_to_recordset(${JSON.stringify(records)}::jsonb)
-            AS row(posted_date date, description text, amount_cents integer, type text, categories text[])
+        if (inserts.length > 0) yield* sql`
+          INSERT INTO budget_transactions (id, account_id, posted_date, description, amount_cents, type, categories)
+          SELECT row.id, ${accountId}::uuid, row.posted_date, row.description, row.amount_cents, row.type, row.categories
+          FROM jsonb_to_recordset(${JSON.stringify(inserts)}::jsonb)
+            AS row(id uuid, posted_date date, description text, amount_cents integer, type text, categories text[])
         `;
-        return { imported: input.rows.length, alreadyImported: false };
+        return { imported: inserts.length + alreadyInserted, updated: updates.size, skipped };
       })),
     );
-    const preview = Effect.fn("Budgets.preview")(function* (input: typeof BudgetConfirmation.Type) {
+    const preview = Effect.fn("Budgets.preview")(function* (input: Pick<BudgetPreview, "accountId" | "hash"> & {
+      rows: readonly typeof BudgetRow.Type[];
+    }) {
       const account = yield* requireAccount(input.accountId);
-      const receipt = yield* findImport(input);
-      const alreadyImported = Option.isSome(receipt);
-      const keys = alreadyImported ? new Set<string>() : new Set(
-        (yield* listAccount({ accountId: input.accountId })).map(budgetRowKey),
-      );
+      const matches = matchesByKey(yield* listAccount({ accountId: input.accountId }));
+      const matchGroups: (typeof BudgetMatch.Type)[][] = [];
+      const groupByKey = new Map<string, number>();
+      const occurrences = rowOccurrences(input.rows);
+      const rows = input.rows.map((row, index) => {
+        const key = budgetRowKey(row);
+        const candidates = matches.get(key);
+        if (!candidates || candidates.length < occurrences[index])
+          return { ...suggestDefaults(row), matchGroup: null };
+        let matchGroup = groupByKey.get(key);
+        if (matchGroup === undefined) {
+          matchGroup = matchGroups.length;
+          groupByKey.set(key, matchGroup);
+          matchGroups.push(candidates.map(({ id, date, description, cents, type, categories }) => ({
+            id, date, description, cents, type, categories,
+          })));
+        }
+        return { ...suggestDefaults(row), matchGroup };
+      });
       return {
         account: account.name,
         accountId: account.id,
         hash: input.hash,
-        alreadyImported,
-        rows: input.rows.map((row) => ({
-          ...suggestDefaults(row),
-          possibleDuplicate: keys.has(budgetRowKey(row)),
-        })),
+        matchGroups,
+        rows,
       };
     });
     return { list, listAccounts, createAccount, updateAccount, preview, applyImport };

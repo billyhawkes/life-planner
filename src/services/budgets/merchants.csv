@@ -6,6 +6,7 @@ GOOGLE *YOUTUBEPREMIUM,exact,Entertainment
 CLOUDFLARE,contains,Software,expense
 AUTO WITHDRAWAL BY WS INVESTMENTS,exact,Investments,investment-contribution,debit
 DIRECT DEPOSIT FROM KRAK CONSULTANT,exact,Income,income,credit
+PAYMENT RECEIVED THANK YOU,exact,Transfers,transfer,credit
 INTEREST RECEIVED,contains,Interest,income
 INTEREST EARNED,contains,Interest,income
 INTEREST PAID TO YOU,contains,Interest,income

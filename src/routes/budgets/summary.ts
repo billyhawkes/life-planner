@@ -1,6 +1,6 @@
 import type { BudgetRow } from "@/services/budgets/schema";
 
-export const budgetSummary = (rows: readonly (typeof BudgetRow.Type)[], month: string) => {
+const summarize = (rows: readonly (typeof BudgetRow.Type)[]) => {
   let income = 0;
   let spending = 0;
   let contributions = 0;
@@ -8,7 +8,6 @@ export const budgetSummary = (rows: readonly (typeof BudgetRow.Type)[], month: s
   let unclassified = 0;
   let count = 0;
   for (const row of rows) {
-    if (row.date.slice(0, 7) !== month) continue;
     count++;
     switch (row.type) {
       case "income": income += row.cents; break;
@@ -20,4 +19,80 @@ export const budgetSummary = (rows: readonly (typeof BudgetRow.Type)[], month: s
     }
   }
   return { count, income, spending, net: income - spending, contributions, withdrawals, unclassified };
+};
+
+export const budgetSummary = (rows: readonly (typeof BudgetRow.Type)[], month: string) =>
+  summarize(rows.filter((row) => row.date.slice(0, 7) === month));
+
+const monthsOfYear = (year: string) =>
+  Array.from({ length: 12 }, (_, index) =>
+    `${year}-${String(index + 1).padStart(2, "0")}`,
+  );
+
+export const budgetPeriodIsYear = (period: string) => period.length === 4;
+
+export const budgetPeriodOptions = (rows: readonly (typeof BudgetRow.Type)[], currentMonth: string, selected: string) => {
+  const years = [...new Set([currentMonth, selected, ...rows.map(({ date }) => date)]
+    .map((date) => date.slice(0, 4)))].sort().reverse();
+  return years.flatMap((year) => [year, ...monthsOfYear(year).reverse()]);
+};
+
+const daysOfMonth = (month: string) => {
+  const end = new Date(`${month}-01T00:00:00Z`);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return Array.from({ length: end.getUTCDate() }, (_, index) =>
+    `${month}-${String(index + 1).padStart(2, "0")}`,
+  );
+};
+
+export const cashFlowCategories = ["Money in", "Spending", "Investing"] as const;
+
+export const budgetInsights = (rows: readonly (typeof BudgetRow.Type)[], period: string) => {
+  const yearly = budgetPeriodIsYear(period);
+  const buckets = yearly ? monthsOfYear(period) : daysOfMonth(period);
+  const groups = new Map(buckets.map((bucket) => [bucket, new Array<typeof BudgetRow.Type>()]));
+  for (const row of rows) {
+    groups.get(yearly ? row.date.slice(0, 7) : row.date)?.push(row);
+  }
+  const details = new Map([...groups].map(([bucket, entries]) => {
+    const categories = new Map<string, number>();
+    let expenses = 0;
+    let refunds = 0;
+    for (const row of entries) {
+      if (row.type !== "expense" && row.type !== "refund") continue;
+      if (row.type === "expense") expenses -= row.cents;
+      else refunds += row.cents;
+      // Assign each transaction to its primary category to avoid counting it twice.
+      const category = row.categories[0] ?? "Uncategorized";
+      categories.set(category, (categories.get(category) ?? 0) - row.cents);
+    }
+    const summary = summarize(entries);
+    const moneyIn = summary.income + refunds + summary.withdrawals;
+    return [bucket, {
+      ...summary,
+      categories,
+      allocation: {
+        "Money in": moneyIn,
+        Spending: expenses,
+        Investing: summary.contributions,
+      },
+    }];
+  }));
+  const spending = [...details].flatMap(([bucket, { categories }]) =>
+    [...categories].map(([category, cents]) => ({ bucket, category, cents })));
+  const cashFlow = [...details].flatMap(([bucket, { allocation }]) =>
+    cashFlowCategories.flatMap((category) => allocation[category] > 0
+      ? [{ bucket, category, cents: category === "Money in" ? allocation[category] : -allocation[category] }]
+      : []));
+  const cashFlowTotals = new Map<string, number>(cashFlowCategories.map((category) => [
+    category, [...details.values()].reduce((sum, { allocation }) => sum + allocation[category], 0),
+  ]));
+  const totalSpending = [...details.values()].reduce((sum, { spending }) => sum + spending, 0);
+  const recordedBuckets = [...details.values()].filter(({ categories }) => categories.size > 0).length;
+  return {
+    buckets, details, spending, cashFlow, totalSpending,
+    cashFlowTotals,
+    unclassified: [...details.values()].reduce((sum, bucket) => sum + bucket.unclassified, 0),
+    average: recordedBuckets > 0 ? totalSpending / recordedBuckets : null,
+  };
 };

@@ -109,6 +109,15 @@ it("uses catalog defaults for investment contributions, direct deposits, and int
   expect(suggestDefaults(row("Interest charged", unclassified)).type).toBe("expense");
 });
 
+it("recognizes Neo credit card payments as transfers", () => {
+  for (const description of ["Payment Received, Thank you", "Payment Received - Thank You"]) {
+    expect(suggestDefaults(row(description, { type: "unclassified", cents: 2000 })))
+      .toMatchObject({ type: "transfer", categories: ["Transfers"] });
+    expect(suggestDefaults(row(description, { type: "unclassified" })))
+      .toMatchObject({ type: "unclassified", categories: [] });
+  }
+});
+
 it("leaves ambiguous incoming payments for review and preserves known transfers", async () => {
   const [payment] = await Effect.runPromise(parseBudgetCsv(
     "date,description,amount\n2026-11-01,Payment received from customer,500",

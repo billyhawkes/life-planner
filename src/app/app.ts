@@ -80,6 +80,7 @@ const Message = UiSchema.TaggedEnum({
   TimerCancelRequested: { id: Schema.String },
   TimerLimitReached: { labelId: Schema.String, message: Schema.String },
   Saved: { notice: Schema.String },
+  BudgetImported: { notice: Schema.String },
   SaveFailed: { message: Schema.String },
   Tick: { now: Schema.Number },
   ChangedTheme: { theme: PlannerTheme },
@@ -364,6 +365,15 @@ export const App = Html.component({
       openMenu: null,
       budgetCreate: { kind, sequence: ($.model.budgetCreate?.sequence ?? 0) + 1 },
     }),
+    BudgetImported: ($, { notice }) => {
+      const { route } = $.model;
+      const next = $.evolve({ notice });
+      if (route._tag !== "budgetImport") return next;
+      const { month } = route.search;
+      return next.run(Router.replace(PlannerRoute, PlannerRoute.budgets({
+        search: { tab: "log", ...(month === undefined ? {} : { month }) },
+      })).pipe(Command.asNoop));
+    },
     ToggleWorkoutImport: ($, { open }) =>
       $.model.workoutImportBusy ? $.model : $.evolve({ workoutImport: open }),
     WorkoutImportBusy: ($, { busy }) => $.evolve({ workoutImportBusy: busy }),
@@ -769,8 +779,9 @@ export const App = Html.component({
                search: budgetPage ? model.route.search : null,
                currentMonth: today.slice(0, 7),
                review: view === "budgetImport",
-               create: model.budgetCreate,
-             },
+                create: model.budgetCreate,
+              },
+              onEmit: { Imported: ({ notice }) => Message.BudgetImported({ notice }) },
            }),
             view === "dashboard" || view === "assets" || budgetPage ? page()
              : !ready ? loading("planner", "Loading…", loadError)

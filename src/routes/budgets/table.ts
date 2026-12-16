@@ -6,7 +6,10 @@ import {
 } from "@krak-stack/registry/lucide-effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { budgetCategories, type BudgetPreview, type BudgetTransaction, TransactionType } from "@/services/budgets/schema";
+import { Dialog } from "effect/ui/kit";
+import { Badge } from "@/components/effectcn/badge";
+import { DialogBackdrop, DialogBody, DialogCloseIcon, DialogDescription, DialogPopup, DialogTitle, DialogViewport } from "@/components/effectcn/dialog";
+import { budgetCategories, budgetMatches, type BudgetMatch, type BudgetPreview, type BudgetTransaction, TransactionType } from "@/services/budgets/schema";
 
 export const transactionLabels: Record<typeof TransactionType.Type, string> = {
   unclassified: "Needs review",
@@ -27,6 +30,8 @@ const transactionBadges = {
   "investment-contribution": { icon: TrendingUp, variant: "info" },
   "investment-withdrawal": { icon: TrendingDown, variant: "info" },
 } as const satisfies Record<typeof TransactionType.Type, { icon: typeof Tag; variant: string }>;
+
+export const transactionTypeIcon = (type: typeof TransactionType.Type) => transactionBadges[type].icon;
 
 const typeColumn = {
   id: "type", headerName: "Type", type: "text", display: "badge",
@@ -67,14 +72,35 @@ const categoryColumn = (rows: readonly { categories: readonly string[] }[]): Dat
   },
 });
 
+const categoryLabels = (categories: readonly string[]) =>
+  categories.length ? categories : [uncategorized];
+
 const categoryCells = (categories: readonly string[]) =>
-  (categories.length ? categories : [uncategorized]).map((label) => ({ value: label, label }));
+  categoryLabels(categories).map((label) => ({ value: label, label }));
+
+type DiffVariant = "destructive" | "success";
+const categoryBadges = <Msg>(h: Html.H<Msg>, labels: readonly string[], variant?: DiffVariant) =>
+  h.span.class("inline-flex flex-wrap gap-1").children(labels.map((label) =>
+    Badge(h, { variant: variant ?? (label === uncategorized ? "outline" : "secondary") })
+      .key(label).children(categoryBadgeIcon(label)(h), label),
+  ));
+
+const typeBadge = <Msg>(h: Html.H<Msg>, type: typeof TransactionType.Type, change?: DiffVariant) => {
+  const { icon, variant } = transactionBadges[type];
+  return Badge(h, {
+    variant: change ?? (variant === "info" ? "outline" : variant),
+    class: !change && variant === "info"
+      ? "border-blue-200 bg-blue-100 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/50 dark:text-blue-200"
+      : undefined,
+  }).children(icon(h), transactionLabels[type]);
+};
 
 const dateColumn = {
   id: "date", headerName: "Posted date", type: "date", typeOptions: { timeZone: "UTC", dateStyle: "medium" },
 } satisfies DataTableColumn;
 const amountColumn = {
-  id: "amount", headerName: "Amount (CAD)", type: "number", typeOptions: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+  id: "amount", headerName: "Amount (CAD)", type: "number",
+  typeOptions: { locale: "en-CA", style: "currency", currency: "CAD" },
 } satisfies DataTableColumn;
 
 export const budgetTable = <Msg>(h: Html.H<Msg>, rows: readonly BudgetTransaction[]) =>
@@ -82,7 +108,16 @@ export const budgetTable = <Msg>(h: Html.H<Msg>, rows: readonly BudgetTransactio
     props: {
       label: "Transactions",
       status: { empty: "No transactions yet. Import a statement to get started." },
-      features: { search: true, filtering: true, sorting: true, pagination: false },
+      features: {
+        search: true, filtering: true, sorting: true, pagination: false,
+        grouping: {
+          fields: [
+            { id: "type", label: "Type" },
+            { id: "account", label: "Account" },
+            { id: "categories", label: "Category" },
+          ],
+        },
+      },
       initialState: { sort: [{ id: "date", direction: "desc" }] },
       columnDefs: [
         dateColumn,
@@ -92,12 +127,21 @@ export const budgetTable = <Msg>(h: Html.H<Msg>, rows: readonly BudgetTransactio
           typeOptions: { appearance: "resource", imageVariant: "square" },
         },
         typeColumn,
-        categoryColumn(rows),
+        {
+          ...categoryColumn(rows),
+          // A multi-category row can render more than once. The default list menu keys only by row ID.
+           cellRenderer: (h, { row }) => categoryBadges(h, row.groups?.categories ?? []),
+        },
         amountColumn,
       ],
       rowData: rows.map((row) => ({
         id: row.id,
         label: row.description,
+        groups: {
+          type: [transactionLabels[row.type]],
+          account: [row.account],
+          categories: categoryLabels(row.categories),
+        },
         cells: {
           date: `${row.date}T00:00:00Z`,
           description: row.description,
@@ -113,17 +157,163 @@ export const budgetTable = <Msg>(h: Html.H<Msg>, rows: readonly BudgetTransactio
     },
   }) as View.Child<Msg>;
 
+const difference = <Msg>(
+  h: Html.H<Msg>,
+  changed: boolean,
+  saved: (variant?: DiffVariant) => View.Input<Msg>,
+  proposed: (variant: DiffVariant) => View.Input<Msg>,
+) =>
+  changed ? h.div.class("grid gap-1 whitespace-normal wrap-anywhere").children(
+    h.span.children(h.span.class("sr-only").children("Saved: "), saved("destructive")),
+    h.span.children(h.span.class("sr-only").children("Import: "), proposed("success")),
+  ) : saved();
+
+const categoriesChanged = (saved: readonly string[], proposed: readonly string[]) => {
+  const before = new Set(saved);
+  const after = new Set(proposed);
+  return before.size !== after.size || [...before].some((category) => !after.has(category));
+};
+
+export const classificationChanged = (
+  saved: Pick<typeof BudgetMatch.Type, "type" | "categories">,
+  proposed: Pick<typeof BudgetMatch.Type, "type" | "categories">,
+) => saved.type !== proposed.type || categoriesChanged(saved.categories, proposed.categories);
+
+const duplicateReviewLabel = (count: number, updates: boolean) =>
+  `${updates ? "Updates" : "Matching"} ${count === 1 ? "duplicate" : "duplicates"}`;
+const statementRowLabel = (description: string, index: number) => `${description} (row ${index + 1})`;
+export const separateTransaction = "new";
+export const overrideDuplicates = "override";
+
+// Split saved matches among repeated statement rows so each saved transaction
+// is updated at most once, even when several rows have the same match group.
+export const duplicateOverrides = (preview: BudgetPreview) => {
+  const groups = new Map<number, number[]>();
+  const overrides = new Map<number, (typeof BudgetMatch.Type)[]>();
+  preview.rows.forEach(({ matchGroup }, index) => {
+    if (matchGroup === null) return;
+    const group = groups.get(matchGroup);
+    if (group) group.push(index);
+    else groups.set(matchGroup, [index]);
+  });
+  for (const [group, indices] of groups) {
+    preview.matchGroups[group]?.forEach((match, offset) => {
+      const index = indices[offset % indices.length];
+      if (index === undefined) return;
+      const matches = overrides.get(index);
+      if (matches) matches.push(match);
+      else overrides.set(index, [match]);
+    });
+  }
+  return overrides;
+};
+
+export const duplicatesDialog = <Msg>(
+  h: Html.H<Msg>,
+  comparison: { row: BudgetPreview["rows"][number]; matches: readonly (typeof BudgetMatch.Type)[]; index: number; targets: readonly string[] } | undefined,
+  options: { open: boolean; close: Msg; exited: Msg },
+) => {
+    const { open, close, exited } = options;
+    const { type = "unclassified", categories = [] } = comparison?.row ?? {};
+    const matches = comparison?.matches ?? [];
+    const label = comparison ? statementRowLabel(comparison.row.description, comparison.index) : "";
+    const targets = new Set(comparison?.targets);
+    const byId = new Map(matches.map((match) => [match.id, match]));
+    const categoryText = (values: readonly string[]) => values.join(", ") || uncategorized;
+    return Dialog(h, {
+      key: "duplicate-comparison",
+      props: { open: open && comparison !== undefined },
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: () => close,
+        Settled: ({ open }) => open ? undefined : exited,
+      },
+      view: (dialog) => dialog.portal(h.div)?.children(
+          DialogBackdrop(h, dialog),
+          DialogViewport(h, dialog, { class: "grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)]" }).children(
+            DialogPopup(h, dialog, { class: "w-full min-w-0 max-w-5xl max-h-[calc(100dvh-2rem)] overflow-hidden" }).children(
+              DialogTitle(h, dialog, { class: "pr-8" }).children("Compare duplicates"),
+              DialogCloseIcon(h, dialog),
+              DialogDescription(h, dialog).children(
+                `${label}. Only the type and categories can change, and only for matches marked Will update.`,
+              ),
+              DialogBody(h, { class: "min-h-0 min-w-0 overflow-auto" }).children(
+                DataTable(h, {
+                  props: {
+                    label: "Duplicate comparison",
+                    classes: { viewport: "min-w-0 max-w-full" },
+                    features: { pagination: false },
+                    columnDefs: [
+                      dateColumn,
+                      {
+                        id: "description", headerName: "Description", type: "text",
+                        cellRenderer: (h, { row }) => h.div.class("grid justify-items-start gap-1 whitespace-normal wrap-anywhere").children(
+                          byId.get(row.id)?.description,
+                          targets.has(row.id) && Badge(h, { variant: "outline" }).children("Will update"),
+                        ),
+                      },
+                      amountColumn,
+                      {
+                        id: "type", headerName: "Type", type: "text",
+                        cellRenderer: (h, { row }) => {
+                          const match = byId.get(row.id);
+                           return match && difference(h, match.type !== type,
+                             (variant) => typeBadge(h, match.type, variant),
+                             (variant) => typeBadge(h, type, variant));
+                        },
+                      },
+                      {
+                        id: "categories", headerName: "Categories", type: "text",
+                        cellRenderer: (h, { row }) => {
+                          const match = byId.get(row.id);
+                          if (!match) return undefined;
+                           return difference(h, categoriesChanged(match.categories, categories),
+                             (variant) => categoryBadges(h, categoryLabels(match.categories), variant),
+                             (variant) => categoryBadges(h, categoryLabels(categories), variant));
+                        },
+                      },
+                    ],
+                    rowData: matches.map((match, index) => ({
+                      id: match.id,
+                      label: `Saved match ${index + 1}`,
+                      cells: {
+                        date: `${match.date}T00:00:00Z`,
+                        description: match.description,
+                        amount: match.cents / 100,
+                        type: transactionLabels[match.type],
+                        categories: categoryText(match.categories),
+                      },
+                    })),
+                  },
+                }) as View.Child<Msg>,
+              ),
+            ),
+          ),
+        ) ?? h.span.attr("hidden", ""),
+    });
+};
+
 export const statementTable = <Msg>(
   h: Html.H<Msg>,
-  rows: typeof BudgetPreview.Type.rows,
+  preview: BudgetPreview,
   options: {
     excluded: readonly number[];
     busy: boolean;
+    targets: Readonly<Record<string, string>>;
     selection: (ids: readonly string[]) => Msg;
     edit: (index: number) => Msg;
+    compare: (index: number) => Msg;
   },
 ) => {
+  const { rows } = preview;
+  const overrides = duplicateOverrides(preview);
   const excluded = new Set(options.excluded);
+  const reviewFlags = (row: BudgetPreview["rows"][number], index: number, hasMatches: boolean) => [
+    ...(hasMatches && !excluded.has(index) && options.targets[index] === separateTransaction
+       ? [{ value: "separate", label: "Add separate transaction" }] : []),
+     ...(row.type === "unclassified" ? [{ value: "missing-type", label: "Missing type" }] : []),
+     ...(row.categories.length === 0 ? [{ value: "missing-categories", label: "Missing categories" }] : []),
+  ];
   return DataTable(h, {
     props: {
       label: "Statement preview",
@@ -136,26 +326,43 @@ export const statementTable = <Msg>(
         amountColumn,
         typeColumn,
         categoryColumn(rows),
-        { id: "review", headerName: "Review", type: "text", display: "badge" },
-      ],
-      rowData: rows.map((row, index) => ({
-        id: String(index),
-        label: `${row.description} (row ${index + 1})`,
-        selectable: !options.busy,
-         actions: [{ id: "edit", name: "Edit", icon: Pencil, disabled: options.busy }],
-        cells: {
-          date: `${row.date}T00:00:00Z`,
-          description: row.description,
-          amount: row.cents / 100,
-          type: transactionLabels[row.type],
-          categories: categoryCells(row.categories),
-          review: row.possibleDuplicate ? "Possible duplicate" : null,
+        {
+          id: "review", headerName: "Review", type: "list", actionsLabel: "Review flags",
+           directItemAction: true, itemActions: [{ id: "review", name: "Review transaction", disabled: options.busy }],
         },
-      })),
+      ],
+      rowData: rows.map((row, index) => {
+        const target = options.targets[index];
+        const matches = budgetMatches(preview, row);
+        const updates = target === overrideDuplicates &&
+          (overrides.get(index) ?? []).some((match) => classificationChanged(match, row));
+        const review = [
+          ...(matches.length ? [{ value: "duplicates", label: duplicateReviewLabel(matches.length, updates) }] : []),
+           ...reviewFlags(row, index, matches.length > 0),
+        ];
+        return {
+          id: String(index),
+          label: statementRowLabel(row.description, index),
+          selectable: !options.busy && (!matches.length || target !== undefined),
+          actions: [{ id: "edit", name: "Edit", icon: Pencil, disabled: options.busy }],
+          cells: {
+            date: `${row.date}T00:00:00Z`,
+            description: row.description,
+            amount: row.cents / 100,
+            type: transactionLabels[row.type],
+            categories: categoryCells(row.categories),
+            review,
+          },
+        };
+      }),
     },
     onEmit: (event) => {
       if (event._tag === "SelectionChanged") return options.selection(event.selectedRowIds);
       if (event._tag === "RowActionRequested" && event.actionId === "edit") return options.edit(Number(event.rowId));
+       if (event._tag === "ItemActionRequested" && event.columnId === "review" && event.actionId === "review") {
+         if (event.itemId === "duplicates") return options.compare(Number(event.rowId));
+         if (event.itemId === "missing-type" || event.itemId === "missing-categories") return options.edit(Number(event.rowId));
+       }
     },
   }) as View.Child<Msg>;
 };
