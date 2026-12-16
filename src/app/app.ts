@@ -749,7 +749,6 @@ export const App = Html.component({
                projectId: project && !project.archived ? project.id : undefined,
                budgetAction: (kind) => Message.CreateBudget({ kind }),
                assetUploadHref: PlannerRoute.assets.href({ search: { upload: "1" } }),
-               primaryGroup: budgetPage ? "budgets" : view === "assets" ? "assets" : "planner",
              }),
             ThemeSwitcher(h, {
               props: { value: model.theme },

@@ -135,7 +135,6 @@ export const CreateMenu = <Msg>(
     projectId,
     budgetAction,
     assetUploadHref,
-    primaryGroup = "planner",
   }: {
     dashboard?: boolean;
     compact?: boolean;
@@ -143,7 +142,6 @@ export const CreateMenu = <Msg>(
     projectId?: string | undefined;
     budgetAction?: (value: (typeof budgetItems)[number]["value"]) => Msg;
     assetUploadHref?: string;
-    primaryGroup?: CreateGroup;
   } = {},
 ) => {
   const key = dayScoped ? `create:day:${day}` : headerCreateMenuKey;
@@ -169,10 +167,7 @@ export const CreateMenu = <Msg>(
     budgets: { label: "Budgets", items: showBudgets ? budgetItems : [] },
     assets: { label: "Assets", items: showAssets ? [uploadItem] : [] },
   };
-  const visibleGroups = [
-    primaryGroup,
-    ...groupOrder.filter((group) => group !== primaryGroup),
-  ].filter((group) => groups[group].items.length > 0);
+  const visibleGroups = groupOrder.filter((group) => groups[group].items.length > 0);
   const items = visibleGroups.flatMap((group) =>
     groups[group].items.map(({ icon: _icon, ...item }) => item),
   );

@@ -664,7 +664,7 @@ it.layer(TestApp("/assets"), { buildPerTest: true })("Assets", (it) => {
       yield* play.expect(HtmlLocator.role("link", { name: "Assets" })).toHaveAttribute("href", "/assets");
       yield* play.expect(HtmlLocator.role("cell", { name: /November statement/ })).toExist();
       yield* play.click(create);
-      yield* play.expect(createMenu).toHaveText(/Assets.*Upload files.*Planner.*Task.*Budgets.*Statement/s);
+      yield* play.expect(createMenu).toHaveText(/Planner.*Task.*Budgets.*Statement.*Assets.*Upload files/s);
       yield* play.expect(assetUploadItem).toHaveAttribute("href", "/assets?upload=1");
       // HtmlPlay does not follow native links.
       const router = yield* Router.Router;
@@ -731,11 +731,11 @@ it.layer(TestApp("/budgets?period=2026", false, null, true), { buildPerTest: tru
 });
 
 it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
-  it.effect("puts Budgets first and keeps the Assets uploader in global Create", () =>
+  it.effect("keeps global Create in the same order on the Budgets page", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       yield* play.click(create);
-      yield* play.expect(createMenu).toHaveText(/Budgets.*Statement.*Planner.*Task.*Assets.*Upload files/s);
+      yield* play.expect(createMenu).toHaveText(/Planner.*Task.*Budgets.*Statement.*Assets.*Upload files/s);
       yield* play.expect(assetUploadItem).toHaveAttribute("href", "/assets?upload=1");
     }),
   );
