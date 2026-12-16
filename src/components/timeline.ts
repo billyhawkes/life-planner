@@ -1,7 +1,8 @@
+import { Clock } from "@krak-stack/registry/lucide-effect";
 import { DateTime } from "effect";
 import { Component, Mount } from "effect/ui";
 import { Button } from "effect/ui/kit";
-import { panelClass } from "./panel";
+import { panelClass, panelTitle } from "./panel";
 import type { Html } from "effect/ui/html";
 import {
   blockMinutes,
@@ -361,7 +362,7 @@ export const dayTimeline = <Msg>(
         .class("flex items-center justify-between gap-2 px-4")
         .children(
           h.div.children(
-            h.h2.class("font-semibold").children("Daily timeline"),
+            panelTitle(h, "Daily timeline", Clock),
             h.p
               .class("text-sm text-muted-foreground tabular-nums")
               .children(total(day, now, options)),

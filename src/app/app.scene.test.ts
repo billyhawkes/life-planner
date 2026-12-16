@@ -61,9 +61,15 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
     const alert = HtmlLocator.role("alert");
     const inboxLoading = Locator.text("Loading tasks…", { exact: true });
     const projectsLoading = Locator.text("Loading projects…", { exact: true });
+    const panelIcon = (name: string) =>
+      Locator.inside(HtmlLocator.role("heading", { name, exact: true }), Locator.tag("svg"));
 
     scene
       .expectMount(ApplyTheme({ theme: "system" }))
+      .expect(panelIcon("Inbox"))
+      .toHaveAttribute("aria-hidden", "true")
+      .expect(panelIcon("Projects"))
+      .toHaveAttribute("aria-hidden", "true")
       .expect(inboxLoading)
       .toExist()
       .expect(projectsLoading)
@@ -86,6 +92,10 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
       .expectExact(RetryTimeline.make({ scope: "all" }))
       .resolve(RetryTimeline, Component.noop)
       .loaded("timeline", { projects: [], blocks: [] })
+      .expect(panelIcon("Inbox"))
+      .toHaveAttribute("aria-hidden", "true")
+      .expect(panelIcon("Projects"))
+      .toHaveAttribute("aria-hidden", "true")
       .expect(alert)
       .toBeAbsent()
       .expect(task)

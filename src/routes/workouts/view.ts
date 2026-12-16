@@ -1,3 +1,11 @@
+import {
+  ChartNoAxesCombined,
+  Gauge,
+  History,
+  LayoutGrid,
+  Route,
+  Timer,
+} from "@krak-stack/registry/lucide-effect";
 import { StatsCard } from "@krak-stack/registry/stats-card/html";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -12,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/effectcn/select";
-import { panelClass } from "@/components/panel";
+import { panelClass, panelTitle } from "@/components/panel";
 import type { Options } from "@/components/records";
 import { workoutActivityIcon } from "@/components/workout-icon";
 import {
@@ -298,7 +306,6 @@ export const StatsView = <Msg>(
   const workouts = metric === "duration" ? overview.trends : withDistance;
   const overviewContent = h.div.class("grid min-w-0 gap-4").children(
     h.section.children(
-      h.h2.class("mb-[0.65rem] font-[650]").children("Workout overview"),
       h.div
         .class(
           "grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-4",
@@ -335,7 +342,7 @@ export const StatsView = <Msg>(
       .attr("data-size", "sm")
       .children(
         h.header.class("px-4").children(
-          h.h2.class("font-semibold").children("Training trends"),
+          panelTitle(h, "Training trends", ChartNoAxesCombined),
           h.p
             .class("text-sm text-muted-foreground")
             .children(
@@ -429,9 +436,9 @@ export const StatsView = <Msg>(
                 TabsList(h, tabs)
                   .attr("aria-label", "Chart metric")
                   .children(
-                    TabsTab(h, tabs, { value: "pace" }).children("Pace"),
-                    TabsTab(h, tabs, { value: "distance" }).children("Distance"),
-                    TabsTab(h, tabs, { value: "duration" }).children("Duration"),
+                    TabsTab(h, tabs, { value: "pace" }).children(Gauge(h), "Pace"),
+                    TabsTab(h, tabs, { value: "distance" }).children(Route(h), "Distance"),
+                    TabsTab(h, tabs, { value: "duration" }).children(Timer(h), "Duration"),
                     TabsIndicator(h, tabs),
                   ),
                 TabsPanel(h, tabs, { value: metric })?.children(
@@ -463,8 +470,8 @@ export const StatsView = <Msg>(
     view: (tabs) =>
       TabsRoot(h, tabs, { class: "min-w-0" }).children(
         TabsList(h, tabs).attr("aria-label", "Workout views").children(
-          TabsTab(h, tabs, { value: "overview" }).children("Overview"),
-          TabsTab(h, tabs, { value: "log" }).children("Log"),
+          TabsTab(h, tabs, { value: "overview" }).children(LayoutGrid(h), "Overview"),
+          TabsTab(h, tabs, { value: "log" }).children(History(h), "Log"),
           TabsIndicator(h, tabs),
         ),
         TabsPanel(h, tabs, { value: "overview" })?.children(overviewContent),

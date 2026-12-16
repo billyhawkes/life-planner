@@ -11,7 +11,6 @@ export const workoutTable = <Msg>(
   timeZone: string,
 ) =>
   h.section.class("grid min-w-0 gap-2").children(
-    h.h2.class("font-semibold").children("Recent workouts"),
     // The registry declaration leaves requirements untyped. This client-side
     // table uses static rows and does not require an external service.
     DataTable(h, {

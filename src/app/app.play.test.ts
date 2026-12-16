@@ -398,6 +398,10 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
         yield* play.expect(Locator.text("Distance this week")).toExist();
         yield* play.expect(Locator.text("Current running pace")).toExist();
         yield* play.expect(HtmlLocator.role("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+        for (const name of ["Overview", "Log", "Pace", "Distance", "Duration"]) {
+          const tab = HtmlLocator.role("tab", { name, exact: true });
+          yield* play.expect(Locator.inside(tab, Locator.tag("svg"))).toHaveAttribute("aria-hidden", "true");
+        }
         yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toBeAbsent();
         const activity = HtmlLocator.role("combobox", { name: "Chart activity" });
         yield* play.expect(activity).toHaveText("Running");
@@ -443,7 +447,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
           .expect(HtmlLocator.role("tab", { name: "Distance" }))
           .toHaveAttribute("aria-selected", "true");
         yield* play.click(HtmlLocator.role("tab", { name: "Log" }));
-        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toExist();
+        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toBeAbsent();
         yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
         yield* play.expect(HtmlLocator.role("cell", { name: "Planned" })).toExist();
         yield* play.expect(activity).toBeAbsent();

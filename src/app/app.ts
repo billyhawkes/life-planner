@@ -3,6 +3,7 @@ import { Html } from "effect/ui/html";
 import { AlertDialog } from "effect/ui/kit";
 import { Clock, Schema, Stream } from "effect";
 import { Loading } from "@krak-stack/registry/loading/html";
+import { FolderOpen, Inbox } from "@krak-stack/registry/lucide-effect";
 import {
   SidebarLayout,
   SidebarPageHeader,
@@ -614,11 +615,13 @@ export const App = Html.component({
             h, "Inbox", taskError
               ? loading("inbox", "Loading tasks…", taskError)
               : recordListSkeleton(h, { label: "Loading tasks…", variant: "task" }),
+            { icon: Inbox },
           ),
           projects: timeline._tag === "Success" ? undefined : panel(
             h, "Projects", timelineError
               ? loading("projects", "Loading projects…", timelineError)
               : recordListSkeleton(h, { label: "Loading projects…", variant: "project" }),
+            { icon: FolderOpen },
           ),
         }),
         project: () => ProjectView(h, project, opts),

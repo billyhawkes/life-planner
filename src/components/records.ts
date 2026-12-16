@@ -6,7 +6,7 @@ import {
   Progress,
 } from "effect/ui/kit";
 import { DateTime } from "effect";
-import { FolderOpen, GripVertical } from "@krak-stack/registry/lucide-effect";
+import { CircleCheck, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo } from "@krak-stack/registry/lucide-effect";
 import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
@@ -515,6 +515,7 @@ export const taskPanel = <Msg>(
           action: archived ? undefined : add,
         }),
     {
+      icon: inbox ? Inbox : ListTodo,
       action: items.length > 0 && !archived ? add : undefined,
       slot: date === undefined ? undefined : "today-records",
     },
@@ -639,7 +640,7 @@ export const dayPlan = <Msg>(
               : "Plan a workout for this day.",
             action: add,
           }),
-      { action: hasItems ? add : undefined, slot: "today-records" },
+      { icon: habit ? CircleCheck : Dumbbell, action: hasItems ? add : undefined, slot: "today-records" },
     );
   };
   return h.div
@@ -862,6 +863,6 @@ export const projects = <Msg>(
             ),
           ),
         ),
-    { action: active.length > 0 ? add : undefined },
+    { icon: FolderOpen, action: active.length > 0 ? add : undefined },
   );
 };
