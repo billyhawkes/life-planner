@@ -62,6 +62,7 @@ it("skips rules for the opposite direction before applying match precedence", ()
 Card,contains,Shopping
 Store Card,starts_with,Other,expense,debit
 Store Card,exact,Transfers,transfer,credit
+Store Card,exact,Other,expense,debit
 Store Card,exact,Bank fees,expense,debit
 Store Card fee,exact,Transfers,transfer,credit
 `));

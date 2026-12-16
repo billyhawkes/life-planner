@@ -1,7 +1,7 @@
 import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
 import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { AssetLibraryActions } from "@krak-stack/registry/assets/library";
-import { AssetList } from "@krak-stack/registry/assets/queries";
+import { AssetList, type AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { AssetRenamePayloadSchema } from "@krak-stack/registry/assets/schema";
 import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
 import { Effect, Schema, type Layer } from "effect";
@@ -57,7 +57,7 @@ const PlannerAssetTable = Html.component({
     library: {
       query: AssetList,
       restore: false,
-      args: () => ({ scopeKey: tableAccess.scopeKey, showFiles: true }),
+      args: (): typeof AssetListArgsSchema.Type => ({ scopeKey: tableAccess.scopeKey, showFiles: true }),
     },
   },
 }).make({

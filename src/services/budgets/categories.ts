@@ -16,14 +16,15 @@ export const merchantMatcher = Effect.fnUntraced(function* (csv: string) {
   const rules = rows.map(([alias, match, category, type, direction]) => ({
     alias: normalizeMerchant(alias), match, category, type, direction,
   }));
-  const exact = rules.filter(({ match }) => match === "exact");
+  // Check newer exact rules first so later catalog entries can override earlier ones.
+  const exact = rules.filter(({ match }) => match === "exact").reverse();
   const prefixes = rules.filter(({ match }) => match === "starts_with").sort((a, b) => b.alias.length - a.alias.length);
   const phrases = rules.filter(({ match }) => match === "contains");
   return (description: string, cents: number) => {
     const merchant = normalizeMerchant(description);
     const direction = cents > 0 ? "credit" : "debit";
     const applies = (rule: typeof rules[number]) => !rule.direction || rule.direction === direction;
-    return exact.findLast((rule) => applies(rule) && rule.alias === merchant)
+    return exact.find((rule) => applies(rule) && rule.alias === merchant)
       ?? prefixes.find((rule) => applies(rule) && (merchant === rule.alias || merchant.startsWith(`${rule.alias} `)))
       ?? phrases.find((rule) => applies(rule) && ` ${merchant} `.includes(` ${rule.alias} `))
       ?? null;
