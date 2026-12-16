@@ -1,6 +1,14 @@
-FROM oven/bun:1.4.0 AS build
+# syntax=docker/dockerfile:1
+FROM oven/bun:1.4.0 AS base
 WORKDIR /app
+
+FROM base AS manifests
 COPY package.json bun.lock bunfig.toml ./
+
+FROM manifests AS production-deps
+RUN bun install --frozen-lockfile --production
+
+FROM manifests AS build
 RUN bun install --frozen-lockfile
 COPY tsconfig.json index.html ./
 COPY src ./src
@@ -8,11 +16,11 @@ COPY scripts/build-browser.ts ./scripts/build-browser.ts
 COPY public ./public
 RUN bun run build
 
-FROM oven/bun:1.4.0
-WORKDIR /app
-COPY --from=build --chown=bun:bun /app/dist ./
+FROM base AS runtime
 # The Assets service loads Xberg's platform-specific native module at runtime.
-COPY --from=build --chown=bun:bun /app/node_modules ./node_modules
+# Keep dependencies in a layer that can be reused when only app code changes.
+COPY --link --from=production-deps /app/node_modules ./node_modules
+COPY --link --from=build /app/dist ./
 USER bun
 ENV PORT=3000
 ENV NODE_ENV=production
