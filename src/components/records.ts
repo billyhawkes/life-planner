@@ -6,7 +6,7 @@ import {
   Progress,
 } from "effect/ui/kit";
 import { DateTime } from "effect";
-import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo, ReceiptText, Sprout, Wallet } from "@krak-stack/registry/lucide-effect";
+import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo, ReceiptText, Sprout, Upload, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
@@ -22,6 +22,7 @@ import {
   MenuGroup,
   MenuItem,
   MenuLabel,
+  MenuLinkItem,
   MenuPopup,
   MenuPositioner,
   MenuSeparator,
@@ -119,6 +120,8 @@ const budgetItems = [
   { value: "account", label: "Account", icon: Wallet },
 ] as const;
 
+type CreateGroup = "planner" | "budgets" | "assets";
+
 export const headerCreateMenuKey = "create:header";
 
 export const CreateMenu = <Msg>(
@@ -131,12 +134,16 @@ export const CreateMenu = <Msg>(
     dayScoped = false,
     projectId,
     budgetAction,
+    assetUploadHref,
+    primaryGroup = "planner",
   }: {
     dashboard?: boolean;
     compact?: boolean;
     dayScoped?: boolean;
     projectId?: string | undefined;
     budgetAction?: (value: (typeof budgetItems)[number]["value"]) => Msg;
+    assetUploadHref?: string;
+    primaryGroup?: CreateGroup;
   } = {},
 ) => {
   const key = dayScoped ? `create:day:${day}` : headerCreateMenuKey;
@@ -154,12 +161,26 @@ export const CreateMenu = <Msg>(
       disabled: item.value === "block" && !activeProject,
     }));
   const showBudgets = !dayScoped && budgetAction !== undefined;
-  const items = showBudgets ? [...plannerItems, ...budgetItems] : plannerItems;
+  const uploadItem = { value: "asset-upload", label: "Upload files", icon: Upload };
+  const showAssets = !dayScoped && assetUploadHref !== undefined;
+  const groupOrder: readonly CreateGroup[] = ["planner", "budgets", "assets"];
+  const groups = {
+    planner: { label: "Planner", items: plannerItems },
+    budgets: { label: "Budgets", items: showBudgets ? budgetItems : [] },
+    assets: { label: "Assets", items: showAssets ? [uploadItem] : [] },
+  };
+  const visibleGroups = [
+    primaryGroup,
+    ...groupOrder.filter((group) => group !== primaryGroup),
+  ].filter((group) => groups[group].items.length > 0);
+  const items = visibleGroups.flatMap((group) =>
+    groups[group].items.map(({ icon: _icon, ...item }) => item),
+  );
   return Menu(h, {
     key,
     props: {
       open: options.openMenu === key,
-        items: items.map(({ icon: _icon, ...item }) => item),
+       items,
       disabled: options.busy,
       align: "end",
     },
@@ -170,6 +191,7 @@ export const CreateMenu = <Msg>(
         case "RequestedClose":
           return options.menuClosed(key);
         case "Picked": {
+          if (event.value === uploadItem.value) return options.menuClosed(key);
           const item = plannerItems.find(({ value }) => value === event.value);
           if (item && !item.disabled) {
             const editor = createEditor(
@@ -187,9 +209,6 @@ export const CreateMenu = <Msg>(
       }
     },
     view: (menu) => {
-      const plannerEntries = plannerItems.map(({ value, label, icon }) =>
-        MenuItem(h, menu, { value }).key(value).children(icon(h), label),
-      );
       return h.div.children(
         MenuTrigger(h, menu, {
           variant: dayScoped ? "ghost" : "default",
@@ -210,19 +229,22 @@ export const CreateMenu = <Msg>(
         MenuPositioner(h, menu).children(
           MenuPopup(h, menu)
             .attr("aria-label", menuLabel)
-            .children(
-              dayScoped ? plannerEntries : MenuGroup(h, menu, { group: "planner" }).children(
-                MenuLabel(h, menu, { group: "planner" }).children("Planner"),
-                plannerEntries,
-              ),
-              showBudgets && MenuSeparator(h, menu),
-              showBudgets && MenuGroup(h, menu, { group: "budgets" }).children(
-                MenuLabel(h, menu, { group: "budgets" }).children("Budgets"),
-                budgetItems.map(({ value, label, icon }) =>
-                  MenuItem(h, menu, { value }).key(value).children(icon(h), label),
-                ),
-              ),
-            ),
+             .children(visibleGroups.map((group, index) => {
+               const { label, items } = groups[group];
+               const entries = items.map(({ value, label, icon }) =>
+                 (group === "assets" && assetUploadHref !== undefined
+                   ? MenuLinkItem(h, menu, { value, href: assetUploadHref, closeOnClick: true })
+                   : MenuItem(h, menu, { value })
+                 ).key(value).children(icon(h), label),
+               );
+               return dayScoped ? entries : [
+                 index > 0 && MenuSeparator(h, menu),
+                 MenuGroup(h, menu, { group }).key(group).children(
+                   MenuLabel(h, menu, { group }).children(label),
+                   entries,
+                 ),
+               ];
+             }).flat()),
         ),
       );
     },

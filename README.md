@@ -35,8 +35,8 @@ it in **Create → Workout → Import Apple Health** to import one synthetic wor
 **Assets** in the sidebar opens a private KrakStack library for
 original statements and exports. You can upload files in batches, search by
 filename, download originals, and delete files. Uploading does not add
-transactions to the planner or run the Apple Health importer. Use **Upload**
-in the Assets header for original files. In the workout import dialog, upload an
+transactions to the planner or run the Apple Health importer. Use
+**Create → Assets → Upload files** for original files. In the workout import dialog, upload an
 Apple Health ZIP directly or pick an existing ZIP or workout JSON file from Assets. The file
 library does not accept new ZIP uploads.
 

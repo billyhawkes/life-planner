@@ -32,7 +32,7 @@ const items = [
  ] as const;
 
 export const sidebarGroups = [{
-  label: "Planner views",
+  label: "Navigation",
   items: items.map(([label, href, icon]) => ({ label, href, icon, exact: true })),
 }];
 

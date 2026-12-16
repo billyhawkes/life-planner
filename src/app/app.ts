@@ -48,7 +48,7 @@ import { DayView } from "@/routes/day/view";
 import { ProjectView } from "@/routes/projects/view";
 import { StatsSearch } from "@/routes/workouts/route";
 import { StatsView } from "@/routes/workouts/view";
-import { AssetsView } from "@/services/assets/client";
+import { AssetsView, AssetUploadDialog } from "@/services/assets/client";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
 import { habitScheduleFor, timelineScope, workoutScheduleFor, workoutStatsFor, type PlannerData } from "./view-data";
@@ -65,6 +65,7 @@ const Message = UiSchema.TaggedEnum({
   },
   Edit: { editor: Editor },
   CreateBudget: { kind: BudgetCreateKind },
+  CloseAssetUpload: {},
   ToggleWorkoutImport: { open: Schema.Boolean },
   WorkoutImportBusy: { busy: Schema.Boolean },
   ChangedEditorField: { name: Schema.String, value: Schema.String },
@@ -365,6 +366,9 @@ export const App = Html.component({
       openMenu: null,
       budgetCreate: { kind, sequence: ($.model.budgetCreate?.sequence ?? 0) + 1 },
     }),
+    CloseAssetUpload: ($) => $.model.route._tag === "assets"
+      ? $.run(Router.replace(PlannerRoute, PlannerRoute.assets()).pipe(Command.asNoop))
+      : $.model,
     BudgetImported: ($, { notice }) => {
       const { route } = $.model;
       const next = $.evolve({ notice });
@@ -670,7 +674,10 @@ export const App = Html.component({
           StatsView(
             h, data.overview, route.search, patch, opts, model.timeZone,
           ),
-        assets: () => AssetsView(h),
+        assets: (route) => h.div.children(
+          AssetsView(h),
+          route.search.upload === "1" && AssetUploadDialog(h, Message.CloseAssetUpload()),
+        ),
         budgets: () => null,
         budgetImport: () => null,
       });
@@ -741,6 +748,8 @@ export const App = Html.component({
                compact: session !== undefined,
                projectId: project && !project.archived ? project.id : undefined,
                budgetAction: (kind) => Message.CreateBudget({ kind }),
+               assetUploadHref: PlannerRoute.assets.href({ search: { upload: "1" } }),
+               primaryGroup: budgetPage ? "budgets" : view === "assets" ? "assets" : "planner",
              }),
             ThemeSwitcher(h, {
               props: { value: model.theme },

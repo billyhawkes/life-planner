@@ -492,6 +492,8 @@ const playApp = HtmlPlay.make(
 );
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const create = button("Create");
+const createMenu = HtmlLocator.role("menu");
+const assetUploadItem = HtmlLocator.role("menuitem", { name: "Upload files" });
 const budgetGroup = HtmlLocator.role("group", { name: "Budgets" });
 const statementItem = Locator.inside(budgetGroup, HtmlLocator.role("menuitem", { name: "Statement" }));
 const budgetAccountPicker = HtmlLocator.role("combobox", { name: "Account" });
@@ -655,15 +657,24 @@ it.layer(TestApp("/assets"), { buildPerTest: true })("Assets", (it) => {
     }),
   );
 
-  it.effect("keeps the library and uploader alongside the global Create menu", () =>
+  it.effect("opens the Assets uploader from global Create and can switch to statement import", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       yield* play.expect(HtmlLocator.role("heading", { name: "Assets" })).toExist();
       yield* play.expect(HtmlLocator.role("link", { name: "Assets" })).toHaveAttribute("href", "/assets");
       yield* play.expect(HtmlLocator.role("cell", { name: /November statement/ })).toExist();
-      yield* play.click(button(/^Upload$/));
+      yield* play.click(create);
+      yield* play.expect(createMenu).toHaveText(/Assets.*Upload files.*Planner.*Task.*Budgets.*Statement/s);
+      yield* play.expect(assetUploadItem).toHaveAttribute("href", "/assets?upload=1");
+      // HtmlPlay does not follow native links.
+      const router = yield* Router.Router;
+      yield* router.navigate("/assets?upload=1");
       const uploader = HtmlLocator.role("dialog", { name: "Upload files" });
       yield* play.expect(uploader).toExist();
+      yield* play.drop(Locator.inside(uploader, HtmlLocator.label("Choose files")), {
+        files: [new File(["date,amount"], "New statement.csv", { type: "text/csv" })],
+      });
+      yield* play.expect(Locator.inside(uploader, Locator.text("New statement.csv"))).toExist();
       yield* play.click(Locator.inside(uploader, button("Close")));
       yield* play.expect(uploader).toBeAbsent();
       yield* play.click(create);
@@ -715,6 +726,14 @@ it.layer(TestApp("/budgets?period=2026", false, null, true), { buildPerTest: tru
 });
 
 it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
+  it.effect("puts Budgets first and keeps the Assets uploader in global Create", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.click(create);
+      yield* play.expect(createMenu).toHaveText(/Budgets.*Statement.*Planner.*Task.*Assets.*Upload files/s);
+      yield* play.expect(assetUploadItem).toHaveAttribute("href", "/assets?upload=1");
+    }),
+  );
   it.effect("opens and closes the statement picker without leaving the log", () =>
     Effect.gen(function* () {
       const play = yield* playApp;

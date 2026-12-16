@@ -175,6 +175,7 @@ const formFields = (
 export const modal = <Msg, R = never>(
   h: Html.H<Msg>,
   options: {
+    key?: string;
     title: string;
     open: boolean;
     close: Msg;
@@ -184,6 +185,7 @@ export const modal = <Msg, R = never>(
   },
 ) =>
   Dialog(h, {
+    ...(options.key === undefined ? {} : { key: options.key }),
     props: { open: options.open, disablePointerDismissal: options.busy },
     onEmit: {
       RequestedOpen: () => undefined,

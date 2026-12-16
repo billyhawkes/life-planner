@@ -1,3 +1,4 @@
+import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
 import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { AssetLibraryActions } from "@krak-stack/registry/assets/library";
@@ -85,7 +86,9 @@ const PlannerAssetTable = Html.component({
     Saved: ({ model }, { success }) => !model || success ? null : { ...model, status: "failed" },
   },
   view: (h, edit) => h.div.children(
-    IntakeAssetTable(h, {
+    // The registry ties table drop uploads to its built-in trigger. Hide only
+    // that trigger; Create opens the uploader independently.
+    h.div.class("[&_:has(>label.sr-only)>div>button[aria-haspopup=dialog]]:hidden").children(IntakeAssetTable(h, {
       props: {
         dialogCloseIcon: true,
         access: tableAccess,
@@ -95,7 +98,7 @@ const PlannerAssetTable = Html.component({
       onEmit: (event) => event._tag === "ActionRequested" && event.action === "edit"
         ? Message.Edit({ id: event.assetId })
         : undefined,
-    }),
+    })),
     edit && modal(h, {
       title: "Rename asset",
       open: true,
@@ -131,3 +134,20 @@ export const AssetsView = <Msg>(h: Html.H<Msg>) => h.div.class("grid min-w-0 gap
   }),
   PlannerAssetTable(h, { props: {} }),
 );
+
+export const AssetUploadDialog = <Msg>(h: Html.H<Msg>, close: Msg) => modal(h, {
+  key: "asset-upload",
+  title: "Upload files",
+  open: true,
+  close,
+  exited: close,
+  busy: false,
+  body: () => AssetInput(h, {
+    props: {
+      label: "Files",
+      access: { scopeKey: tableAccess.scopeKey, permissions: ["create"] },
+      multiple: true,
+      uploadMode: "inline",
+    },
+  }),
+});
