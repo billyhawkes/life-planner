@@ -10,8 +10,7 @@ import type { Html } from "effect/ui/html";
 import { Tabs } from "effect/ui/kit";
 import { TabsPanel, TabsRoot } from "@/components/effectcn/tabs";
 import { panelClass } from "@/components/panel";
-import type { BudgetRow } from "@/services/budgets/schema";
-import { budgetInsights, budgetPeriodIsYear, cashFlowCategories } from "./summary";
+import { budgetInsights, budgetPeriodIsYear, cashFlowCategories, type BudgetInsightRow } from "./summary";
 import { dollars } from "./table";
 
 const shortMonth = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });
@@ -28,6 +27,7 @@ export const budgetPeriodLabel = (period: string) =>
   budgetPeriodIsYear(period) ? `Full year ${period}` : longMonth.format(monthDate(period));
 
 export type BudgetMetric = "spending" | "cash-flow";
+type BudgetChartKind = BudgetMetric | "spending-by-account";
 
 const budgetBarMark = "budget-bars";
 const budgetChartMotion = motionFromZero(springChartMotion, { markIds: [budgetBarMark] });
@@ -63,11 +63,12 @@ const cashFlowColors = new Map([
   ["Investing", "oklch(56% 0.17 300)"],
 ]);
 
-export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period: string, metric: BudgetMetric) => {
-  const isSpending = metric === "spending";
+export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period: string, kind: BudgetChartKind) => {
+  const isSpending = kind !== "cash-flow";
+  const byAccount = kind === "spending-by-account";
   const yearly = budgetPeriodIsYear(period);
   const { buckets, details } = data;
-  const segments = isSpending ? data.spending : data.cashFlow;
+  const segments = byAccount ? data.spendingByAccount : isSpending ? data.spending : data.cashFlow;
   if (!segments.length) return null;
   const average = isSpending ? data.average : null;
   const averageAmount = average === null ? null : dollars(average);
@@ -132,7 +133,7 @@ export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period:
           title: yearly ? longMonth.format(monthDate(bucket)) : longDate.format(new Date(`${bucket}T00:00:00Z`)),
           rows: isSpending ? [
             { label: "Net expenses", value: dollars(summary.spending) },
-            ...[...summary.categories].map(([label, cents]) => {
+            ...[...(byAccount ? summary.accounts : summary.categories)].map(([label, cents]) => {
               const color = colorByCategory.get(label);
               return { label, value: dollars(cents), ...(color === undefined ? {} : { color }) };
             }),
@@ -154,13 +155,13 @@ export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period:
 };
 
 const overviewCache = new WeakMap<
-  readonly (typeof BudgetRow.Type)[],
-  { period: string; data: ReturnType<typeof budgetInsights>; charts: Record<BudgetMetric, ReturnType<typeof makeBudgetChart>> }
+  readonly BudgetInsightRow[],
+  { period: string; data: ReturnType<typeof budgetInsights>; charts: Record<BudgetChartKind, ReturnType<typeof makeBudgetChart>> }
 >();
 
 export const budgetInsightsView = <Msg>(
   h: Html.H<Msg>,
-  rows: readonly (typeof BudgetRow.Type)[],
+  rows: readonly BudgetInsightRow[],
   period: string,
   metric: BudgetMetric,
   onSelect: (value: string) => Msg | undefined,
@@ -170,16 +171,18 @@ export const budgetInsightsView = <Msg>(
     const data = budgetInsights(rows, period);
     entry = { period, data, charts: {
       spending: makeBudgetChart(data, period, "spending"),
+      "spending-by-account": makeBudgetChart(data, period, "spending-by-account"),
       "cash-flow": makeBudgetChart(data, period, "cash-flow"),
     } };
     overviewCache.set(rows, entry);
   }
   const { data, charts } = entry;
   const unit = budgetPeriodIsYear(period) ? "month" : "day";
-  const chartPanel = (value: BudgetMetric) => {
+  const chartPanel = (value: BudgetChartKind) => {
     const chart = charts[value];
-    const spending = value === "spending";
-    const heading = spending ? "Spending by category" : `Cash flow by ${unit}`;
+    const spending = value !== "cash-flow";
+    const heading = value === "spending-by-account" ? "Spending by account"
+      : spending ? "Spending by category" : `Cash flow by ${unit}`;
     const title = `${heading} · ${budgetPeriodLabel(period)}`;
     return h.section.class(panelClass).attr("aria-label", title).children(
       h.h3.class("px-4 font-semibold").children(heading),
@@ -239,7 +242,11 @@ export const budgetInsightsView = <Msg>(
           }),
         )),
       ),
-      TabsPanel(h, tabs, { value: metric })?.children(chartPanel(metric)),
+       TabsPanel(h, tabs, { value: metric })?.children(
+         metric === "spending" ? h.div.class("grid min-w-0 gap-4").children(
+           chartPanel("spending"), chartPanel("spending-by-account"),
+         ) : chartPanel("cash-flow"),
+       ),
       data.unclassified > 0 && h.p.class("text-sm text-muted-foreground").children(
         `${data.unclassified} ${data.unclassified === 1 ? "transaction needs review and is" : "transactions need review and are"} not counted in totals.`,
       ),

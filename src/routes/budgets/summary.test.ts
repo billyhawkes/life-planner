@@ -22,7 +22,7 @@ it("keeps transfers, investments, and unclassified rows out of net cash flow", (
 
 it("nets refunds by primary category and averages only months with spending activity", () => {
   const row = (date: string, type: typeof BudgetRow.Type.type, cents: number, ...categories: string[]) =>
-    ({ date, type, cents, categories, description: type });
+    ({ date, type, cents, categories, description: type, account: "Credit card" });
   const result = budgetInsights([
     row("2026-01-02", "expense", -8000, "Software", "Subscription"),
     row("2026-01-31", "refund", 2000, "Software"),

@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import type { SceneNode } from "@tanstack/charts";
 import { createChartRuntime } from "@tanstack/charts/runtime";
 import { makeBudgetChart } from "./insights-chart";
-import { budgetInsights } from "./summary";
+import { budgetInsights, type BudgetInsightRow } from "./summary";
 
 const findNode = (nodes: readonly SceneNode[], key: string): SceneNode | undefined => {
   for (const node of nodes) {
@@ -17,7 +17,7 @@ const findNode = (nodes: readonly SceneNode[], key: string): SceneNode | undefin
 it.each([320, 640])("renders the year with a single month of expenses at %ipx", (width) => {
   const chart = makeBudgetChart(budgetInsights([{
     date: "2026-11-08", description: "Coffee", cents: -450,
-    type: "expense", categories: ["Dining"],
+    type: "expense", categories: ["Dining"], account: "Credit card",
   }], "2026"), "2026", "spending");
   if (!chart) throw new Error("Expected a chart for the November expense");
 
@@ -48,8 +48,8 @@ it.each([320, 640])("renders the year with a single month of expenses at %ipx", 
 it("labels the daily average in the monthly view", () => {
   const period = "2026-11";
   const data = budgetInsights([
-    { date: "2026-11-08", description: "Coffee", cents: -500, type: "expense", categories: ["Dining"] },
-    { date: "2026-11-09", description: "Coffee", cents: -300, type: "expense", categories: ["Dining"] },
+    { date: "2026-11-08", description: "Coffee", cents: -500, type: "expense", categories: ["Dining"], account: "Credit card" },
+    { date: "2026-11-09", description: "Coffee", cents: -300, type: "expense", categories: ["Dining"], account: "Credit card" },
   ], period);
   const chart = makeBudgetChart(data, period, "spending");
   if (!chart) throw new Error("Expected a chart for the November expense");
@@ -62,16 +62,43 @@ it("labels the daily average in the monthly view", () => {
   expect(chart.averageLabel).toBe("Average daily expenses: $4.00");
 });
 
+it("plots net expenses by account, including accounts with only refunds", () => {
+  const period = "2026-11";
+  const row = (account: string, type: BudgetInsightRow["type"], cents: number, date = "2026-11-08") =>
+    ({ account, date, type, cents, description: type, categories: ["Dining", "Coffee"] });
+  const data = budgetInsights([
+    row("Credit card", "expense", -500),
+    row("Credit card", "refund", 100),
+    row("Chequing", "expense", -300),
+    row("Travel card", "refund", 50),
+    row("Savings", "transfer", -1000),
+    row("Savings", "expense", -1000, "2026-12-08"),
+  ], period);
+  const chart = makeBudgetChart(data, period, "spending-by-account");
+  if (!chart) throw new Error("Expected a spending by account chart");
+  const scene = createChartRuntime().render(chart.definition, { width: 320, height: 280 });
+  expect(scene.points.map(({ datum }) => datum)).toEqual([
+    { bucket: "2026-11-08", category: "Credit card", cents: 400 },
+    { bucket: "2026-11-08", category: "Chequing", cents: 300 },
+    { bucket: "2026-11-08", category: "Travel card", cents: -50 },
+  ]);
+  expect(scene.scales.y.domain[0]).toBeLessThan(0);
+  expect(chart.averageLabel).toBe("Average daily expenses: $6.50");
+  expect(makeBudgetChart(budgetInsights([], period), period, "spending-by-account")).toBeNull();
+});
+
 it("renders spending and investing separately from money in, even on the same day", () => {
   const period = "2024-02";
+  const row = (date: string, type: BudgetInsightRow["type"], cents: number) =>
+    ({ date, type, cents, description: type, categories: [], account: "Credit card" });
   const data = budgetInsights([
-    { date: "2024-02-01", description: "Pay", cents: 5000, type: "income", categories: [] },
-    { date: "2024-02-29", description: "Refund", cents: 100, type: "refund", categories: [] },
-    { date: "2024-02-29", description: "Coffee", cents: -450, type: "expense", categories: [] },
-    { date: "2024-02-29", description: "Contribution", cents: -1250, type: "investment-contribution", categories: [] },
-    { date: "2024-02-29", description: "Withdrawal", cents: 500, type: "investment-withdrawal", categories: [] },
-    { date: "2024-02-29", description: "Transfer", cents: 2500, type: "transfer", categories: [] },
-    { date: "2024-03-01", description: "Pay", cents: 2500, type: "income", categories: [] },
+    row("2024-02-01", "income", 5000),
+    row("2024-02-29", "refund", 100),
+    row("2024-02-29", "expense", -450),
+    row("2024-02-29", "investment-contribution", -1250),
+    row("2024-02-29", "investment-withdrawal", 500),
+    row("2024-02-29", "transfer", 2500),
+    row("2024-03-01", "income", 2500),
   ], period);
   const chart = makeBudgetChart(data, period, "cash-flow");
   if (!chart) throw new Error("Expected a cash flow chart");

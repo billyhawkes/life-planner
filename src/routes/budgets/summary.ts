@@ -1,4 +1,6 @@
-import type { BudgetRow } from "@/services/budgets/schema";
+import type { BudgetRow, BudgetTransaction } from "@/services/budgets/schema";
+
+export type BudgetInsightRow = typeof BudgetRow.Type & Pick<BudgetTransaction, "account">;
 
 const summarize = (rows: readonly (typeof BudgetRow.Type)[]) => {
   let income = 0;
@@ -47,15 +49,16 @@ const daysOfMonth = (month: string) => {
 
 export const cashFlowCategories = ["Money in", "Spending", "Investing"] as const;
 
-export const budgetInsights = (rows: readonly (typeof BudgetRow.Type)[], period: string) => {
+export const budgetInsights = (rows: readonly BudgetInsightRow[], period: string) => {
   const yearly = budgetPeriodIsYear(period);
   const buckets = yearly ? monthsOfYear(period) : daysOfMonth(period);
-  const groups = new Map(buckets.map((bucket) => [bucket, new Array<typeof BudgetRow.Type>()]));
+  const groups = new Map(buckets.map((bucket) => [bucket, new Array<BudgetInsightRow>()]));
   for (const row of rows) {
     groups.get(yearly ? row.date.slice(0, 7) : row.date)?.push(row);
   }
   const details = new Map([...groups].map(([bucket, entries]) => {
     const categories = new Map<string, number>();
+    const accounts = new Map<string, number>();
     let expenses = 0;
     let refunds = 0;
     for (const row of entries) {
@@ -65,12 +68,14 @@ export const budgetInsights = (rows: readonly (typeof BudgetRow.Type)[], period:
       // Assign each transaction to its primary category to avoid counting it twice.
       const category = row.categories[0] ?? "Uncategorized";
       categories.set(category, (categories.get(category) ?? 0) - row.cents);
+      accounts.set(row.account, (accounts.get(row.account) ?? 0) - row.cents);
     }
     const summary = summarize(entries);
     const moneyIn = summary.income + refunds + summary.withdrawals;
     return [bucket, {
       ...summary,
       categories,
+      accounts,
       allocation: {
         "Money in": moneyIn,
         Spending: expenses,
@@ -78,8 +83,8 @@ export const budgetInsights = (rows: readonly (typeof BudgetRow.Type)[], period:
       },
     }];
   }));
-  const spending = [...details].flatMap(([bucket, { categories }]) =>
-    [...categories].map(([category, cents]) => ({ bucket, category, cents })));
+  const spendingSegments = (group: "categories" | "accounts") => [...details].flatMap(([bucket, summary]) =>
+    [...summary[group]].map(([category, cents]) => ({ bucket, category, cents })));
   const cashFlow = [...details].flatMap(([bucket, { allocation }]) =>
     cashFlowCategories.flatMap((category) => allocation[category] > 0
       ? [{ bucket, category, cents: category === "Money in" ? allocation[category] : -allocation[category] }]
@@ -90,7 +95,8 @@ export const budgetInsights = (rows: readonly (typeof BudgetRow.Type)[], period:
   const totalSpending = [...details.values()].reduce((sum, { spending }) => sum + spending, 0);
   const recordedBuckets = [...details.values()].filter(({ categories }) => categories.size > 0).length;
   return {
-    buckets, details, spending, cashFlow, totalSpending,
+    buckets, details, spending: spendingSegments("categories"), spendingByAccount: spendingSegments("accounts"),
+    cashFlow, totalSpending,
     cashFlowTotals,
     unclassified: [...details.values()].reduce((sum, bucket) => sum + bucket.unclassified, 0),
     average: recordedBuckets > 0 ? totalSpending / recordedBuckets : null,

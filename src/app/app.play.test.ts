@@ -695,20 +695,24 @@ it.layer(TestApp("/budgets?period=2026", false, null, true), { buildPerTest: tru
     Effect.gen(function* () {
       const play = yield* playApp;
       const spending = HtmlLocator.role("tab", { name: /Expenses/ });
-      const panel = HtmlLocator.role("tabpanel", { name: /Expenses/ });
-      const chart = Locator.inside(panel, HtmlLocator.role("region", { name: "Spending by category · Full year 2026" }));
+       const panel = HtmlLocator.role("tabpanel", { name: /Expenses/ });
+       const chart = Locator.inside(panel, HtmlLocator.role("region", { name: "Spending by category · Full year 2026" }));
+       const accountChart = Locator.inside(panel, HtmlLocator.role("region", { name: "Spending by account · Full year 2026" }));
       const period = HtmlLocator.role("combobox", { name: "Budget period" });
       yield* play.expect(period).toHaveText(/Full year 2026/);
       yield* play.expect(spending).toHaveAttribute("aria-selected", "true");
       yield* play.expect(spending).toHaveText(/Expenses.*\$80\.00/);
       yield* play.expect(Locator.inside(chart, Locator.text("Average monthly expenses: $40.00"))).toBeAbsent();
       yield* play.expect(Locator.inside(chart, Locator.text("Groceries"))).toExist();
-      yield* play.expect(Locator.inside(chart, Locator.text("Dining"))).toExist();
+       yield* play.expect(Locator.inside(chart, Locator.text("Dining"))).toExist();
+       yield* play.expect(Locator.inside(accountChart, Locator.text("Credit card"))).toExist();
+       yield* play.expect(panel).toHaveText(/Spending by category.*Spending by account/s);
       const cashFlow = HtmlLocator.role("tab", { name: /Cash flow/ });
       yield* play.expect(cashFlow).toHaveText(/Cash flow.*\$100\.00/);
       yield* play.click(cashFlow);
       yield* play.expect(cashFlow).toHaveAttribute("aria-selected", "true");
-      yield* play.expect(chart).toBeAbsent();
+       yield* play.expect(chart).toBeAbsent();
+       yield* play.expect(accountChart).toBeAbsent();
       yield* play.expect(HtmlLocator.role("region", { name: "Cash flow by month · Full year 2026" })).toExist();
       yield* play.expect(Locator.text("Money in: $100.00")).toExist();
       yield* play.expect(Locator.text("Spending: $80.00")).toExist();
@@ -720,7 +724,8 @@ it.layer(TestApp("/budgets?period=2026", false, null, true), { buildPerTest: tru
       yield* play.expect(HtmlLocator.role("region", { name: "Cash flow by day · November 2026" })).toExist();
       yield* play.click(spending);
       yield* play.expect(spending).toHaveText(/Expenses.*\$20\.00/);
-      yield* play.expect(HtmlLocator.role("region", { name: "Spending by category · November 2026" })).toExist();
+       yield* play.expect(HtmlLocator.role("region", { name: "Spending by category · November 2026" })).toExist();
+       yield* play.expect(HtmlLocator.role("region", { name: "Spending by account · November 2026" })).toExist();
     }),
   );
 });
