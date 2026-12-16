@@ -1,15 +1,42 @@
-import * as Credentials from "@distilled.cloud/aws/Credentials";
-import * as Endpoint from "@distilled.cloud/aws/Endpoint";
-import { Assets } from "@krak-stack/assets";
-import { assetWorkflowsLayer } from "@krak-stack/assets/workflows";
-import { Layer, String } from "effect";
+import { Assets, S3Credentials, S3Endpoint } from "@krak-stack/registry/assets";
+import { assetWorkflowsLayer } from "@krak-stack/registry/assets/workflows";
+import { Config, Effect, Layer, Option, String } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { postgresLayer } from "@/db";
 import { workflowEngine } from "@/services/workflow";
 
+const s3Credentials = Config.all({
+  accessKeyId: Config.Redacted("AWS_ACCESS_KEY_ID"),
+  secretAccessKey: Config.Redacted("AWS_SECRET_ACCESS_KEY"),
+  sessionToken: Config.option(Config.Redacted("AWS_SESSION_TOKEN")).pipe(
+    Config.map(Option.getOrUndefined),
+  ),
+  region: Config.NonEmptyString("AWS_REGION").pipe(
+    Config.orElse(() => Config.NonEmptyString("AWS_DEFAULT_REGION")),
+  ),
+  expiration: Config.option(Config.Date("AWS_CREDENTIAL_EXPIRATION")).pipe(
+    Config.map(Option.map((date) => date.getTime())),
+  ),
+});
+
 const assetsS3 = Layer.mergeAll(
-  Credentials.fromEnv(),
-  Endpoint.fromEnv(),
+  Layer.effect(
+    S3Credentials,
+    s3Credentials.pipe(
+      Config.map(({ expiration, ...credentials }) =>
+        Effect.succeed({
+          ...credentials,
+          ...(Option.isSome(expiration) ? { expiration: expiration.value } : {}),
+        }),
+      ),
+    ),
+  ),
+  Layer.effect(
+    S3Endpoint,
+    Config.option(Config.String("AWS_ENDPOINT_URL")).pipe(
+      Config.map((endpoint) => Effect.succeed(Option.getOrUndefined(endpoint))),
+    ),
+  ),
   FetchHttpClient.layer,
 );
 

@@ -1,5 +1,5 @@
 import { BunHttpServer } from "@effect/platform-bun";
-import { AssetUploadStartSchema } from "@krak-stack/assets/schema";
+import { AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
 import { serve as serveStorage } from "bun";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
@@ -25,6 +25,8 @@ const serve = (
             SITE_URL: siteUrl,
             TEST_DATABASE_URL: process.env.TEST_DATABASE_URL,
             S3_BUCKET: "local-test",
+            AWS_ACCESS_KEY_ID: "test-only",
+            AWS_SECRET_ACCESS_KEY: "test-only",
             AWS_REGION: "auto",
             AWS_ENDPOINT_URL: endpoint,
             ...(runnerPort === undefined
@@ -79,22 +81,6 @@ describe("Document intake", () => {
           });
         },
       });
-      // Distilled reads the keys from process.env and uses Effect Config
-      // for the signing region and endpoint.
-      const awsEnv = {
-        AWS_ACCESS_KEY_ID: "test-only",
-        AWS_SECRET_ACCESS_KEY: "test-only",
-        AWS_SESSION_TOKEN: undefined,
-        AWS_CREDENTIAL_EXPIRATION: undefined,
-      };
-      const previousEnv = Object.keys(awsEnv).map(
-        (key) => [key, process.env[key]] as const,
-      );
-      const setEnv = (key: string, value: string | undefined) => {
-        if (value === undefined) delete process.env[key];
-        else process.env[key] = value;
-      };
-      for (const [key, value] of Object.entries(awsEnv)) setEnv(key, value);
       const reservePort = () =>
         serveStorage({
           hostname: "127.0.0.1",
@@ -208,7 +194,6 @@ describe("Document intake", () => {
             });
           await Promise.all([web.dispose(), peer.dispose()]);
         } finally {
-          for (const [key, value] of previousEnv) setEnv(key, value);
           await storage.stop(true);
         }
       }

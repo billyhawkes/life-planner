@@ -1,5 +1,5 @@
-import { AssetsClient } from "@krak-stack/assets/client";
-import { assetLibraryLayer } from "@krak-stack/assets/commands";
+import { AssetsClient } from "@krak-stack/registry/assets/client";
+import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { Clock, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Router } from "effect/ui";

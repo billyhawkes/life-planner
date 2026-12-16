@@ -22,11 +22,11 @@
     "test:ui": "vitest run"
   },
   "dependencies": {
-    "@distilled.cloud/aws": "1.0.0-rc.24",
+    "@distilled.cloud/s3": "1.0.0-rc.24",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@krak-stack/assets": "0.1.12",
-    "@krak-stack/registry": "0.11.28",
+    "@krak-stack/registry": "0.11.30",
+    "@xberg-io/xberg": "1.0.14",
     "cn": "^0.5.2",
     "effect": "4.2.1"
   },

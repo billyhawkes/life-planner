@@ -1,6 +1,6 @@
-import { AssetInput, assetUploadLayer } from "@krak-stack/assets/asset-input/html";
-import { AssetsClient } from "@krak-stack/assets/client";
-import { AssetList, AssetListArgsSchema } from "@krak-stack/assets/queries";
+import { AssetInput, assetUploadLayer } from "@krak-stack/registry/assets/asset-input/html";
+import { AssetsClient } from "@krak-stack/registry/assets/client";
+import { AssetList, AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { Download } from "@krak-stack/registry/lucide-effect";
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";

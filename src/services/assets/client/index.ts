@@ -1,7 +1,7 @@
-import { AssetInput } from "@krak-stack/assets/asset-input/html";
-import { AssetTable } from "@krak-stack/assets/asset-table/html";
-import { AssetsClient } from "@krak-stack/assets/client";
-import { assetLibraryLayer } from "@krak-stack/assets/commands";
+import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
+import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
+import { AssetsClient } from "@krak-stack/registry/assets/client";
+import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import {
   SidebarLayout,
   SidebarPageHeader,

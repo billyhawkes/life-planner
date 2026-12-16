@@ -1,5 +1,5 @@
-import { Assets, AssetsAccess } from "@krak-stack/assets";
 import { CurrentActor } from "@krak-stack/registry/access";
+import { Assets, AssetsAccess } from "@krak-stack/registry/assets";
 import { Config, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { assetsRuntime } from "./index";

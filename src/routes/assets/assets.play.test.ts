@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { AssetsClient } from "@krak-stack/assets/client";
+import { AssetsClient } from "@krak-stack/registry/assets/client";
 import { Effect, Layer } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
