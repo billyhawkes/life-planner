@@ -11,14 +11,17 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient } from "effect/http-api";
 import { AppApi } from "@/api";
 import { taskDragType, workoutDragType } from "@/components/records";
-import type { PlannerSnapshot } from "@/planner-snapshot";
+import type { PlannerData } from "./view-data";
+import { MutateTask, TaskQuery } from "@/services/tasks/client";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
-import { MutatePlanner } from "./commands";
+import { HabitQuery, MutateHabit } from "@/services/habits/client";
+import { TimelineQuery, MutateTimeline, TimelineMutationError } from "@/services/timeline/client";
+import { WorkoutQuery, WorkoutStatsQuery, MutateWorkout } from "@/services/workouts/client";
 import { PlannerHttp } from "@/lib/api-client";
-import { LoadPlanner } from "./queries";
+import { PlannerServices } from "./client";
 import { Action, DeleteTarget, PlannerMutationError } from "./editor-state";
 
 const monday = "2026-08-17";
@@ -30,7 +33,7 @@ const taskZone = (date: string) => Locator.attr("data-day", date);
 const dateTime = (day: string, time: string) =>
   new Date(`${day}T${time}-04:00`).toISOString();
 
-const initial: PlannerSnapshot = {
+const initial: PlannerData = {
   days: weekDays(monday).map((date) => ({
     date,
     tasks:
@@ -142,7 +145,7 @@ const initial: PlannerSnapshot = {
 class Fixture extends Context.Service<
   Fixture,
   {
-    state: Ref.Ref<PlannerSnapshot>;
+    state: Ref.Ref<PlannerData>;
     actions: Ref.Ref<readonly Action[]>;
   }
 >()("PlannerPlayFixture") {
@@ -157,20 +160,10 @@ class Fixture extends Context.Service<
   );
 }
 
-const TestServices = Layer.merge(
-  LoadPlanner.toLayer(
-    Effect.map(
-      Fixture,
-      ({ state }) =>
-        () =>
-          Ref.get(state),
-    ),
-  ),
-  MutatePlanner.toLayer(
-    Effect.map(
-      Fixture,
-      ({ actions, state }) =>
-        ({ action }) =>
+const fixtureMutation = Effect.map(
+  Fixture,
+  ({ actions, state }) =>
+        (action: Action) =>
           Effect.gen(function* () {
             yield* Ref.update(actions, (previous) => [...previous, action]);
             if (action._tag === "Save" && action.editor.kind === "task") {
@@ -236,7 +229,7 @@ const TestServices = Layer.merge(
               });
             if (action._tag === "Save" && action.editor.kind === "project") {
               const { id, fields } = action.editor;
-              const status: PlannerSnapshot["projects"][number]["status"] =
+              const status: PlannerData["projects"][number]["status"] =
                 fields.status === "achieved" ? "achieved" : "active";
               yield* Ref.update(state, (data) => ({
                 ...data,
@@ -296,9 +289,66 @@ const TestServices = Layer.merge(
                 tasks: data.tasks.filter(({ id }) => id !== action.id),
               }));
             }
-            yield* LoadPlanner.invalidate();
-            return "";
-          }),
+             return "";
+           }),
+);
+
+const TestServices = Layer.mergeAll(
+  TimelineQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
+    Ref.get(state).pipe(Effect.map(({ projects, blocks }) => ({ projects, blocks }))),
+  )),
+  HabitQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
+    Ref.get(state).pipe(Effect.map(({ days }) => days.flatMap(({ habits }) => habits))),
+  )),
+  WorkoutStatsQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
+    Ref.get(state).pipe(Effect.flatMap(({ overview }) => overview ? Effect.succeed(overview) : Effect.fail("No stats"))),
+  )),
+  WorkoutQuery.toLayer(Effect.map(Fixture, ({ state }) => ({ month }) =>
+    Ref.get(state).pipe(Effect.map(({ days }) => {
+      if (!month) return days.map(({ date, workouts }) => ({ date, workouts }));
+      const start = weekDays(`${month}-01`)[0]!;
+      return Array.from({ length: 42 }, (_, index) => {
+        const date = adjacentDay(start, index);
+        return { date, workouts: days.find((day) => day.date === date)?.workouts ?? [] };
+      });
+    })),
+  )),
+  TaskQuery.toLayer(
+    Effect.map(Fixture, ({ state }) => () =>
+      Ref.get(state).pipe(Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)])),
+    ),
+  ),
+  MutateTimeline.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
+    run(action._tag === "Save"
+      ? Action.Save({ editor: { kind: action.kind, id: action.id, fields: action.fields } })
+      : action._tag === "Start"
+        ? Action.Start({ labelId: action.labelId, confirmMaximum: action.confirmMaximum ?? false })
+        : action,
+    ).pipe(
+      Effect.mapError(({ message, maximumReached }) => new TimelineMutationError({ message, maximumReached })),
+    ),
+  )),
+  MutateHabit.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
+    run(action._tag === "Save"
+      ? Action.Save({ editor: { kind: "habit", id: action.id, fields: action.fields } })
+      : action._tag === "Delete" ? Action.Delete({ kind: "habit", id: action.id }) : action
+    ).pipe(Effect.mapError(({ message }) => message)),
+  )),
+  MutateWorkout.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
+    run(action._tag === "Save"
+      ? Action.Save({ editor: { kind: "workout", id: action.id, fields: action.fields } })
+      : action._tag === "Delete" ? Action.Delete({ kind: "workout", id: action.id }) : action
+    ).pipe(Effect.mapError(({ message }) => message)),
+  )),
+  MutateTask.toLayer(
+    Effect.map(fixtureMutation, (run) => ({ action }) =>
+      run(
+        action._tag === "Save"
+          ? Action.Save({ editor: { kind: "task", id: action.id, fields: action.fields } })
+          : action._tag === "Delete"
+            ? Action.Delete({ kind: "task", id: action.id })
+            : action,
+      ).pipe(Effect.mapError(({ message }) => message)),
     ),
   ),
 ).pipe(Layer.provideMerge(Fixture.layer));
@@ -436,9 +486,11 @@ const grid = (day: string) =>
 
 class MutationTraffic extends Context.Service<
   MutationTraffic,
-  Ref.Ref<{ reads: number; writes: number }>
+  Ref.Ref<{ timelineReads: number; taskReads: number; habitReads: number; workoutReads: number; writes: number }>
 >()("MutationTraffic") {
-  static readonly layer = Layer.effect(this, Ref.make({ reads: 0, writes: 0 }));
+  static readonly layer = Layer.effect(this, Ref.make({
+    timelineReads: 0, taskReads: 0, habitReads: 0, workoutReads: 0, writes: 0,
+  }));
 }
 
 const CommandTestClient = Layer.effect(
@@ -447,6 +499,17 @@ const CommandTestClient = Layer.effect(
     const traffic = yield* MutationTraffic;
     const completedHabit = yield* Ref.make(true);
     const habitAttempts = yield* Ref.make(0);
+    const taskAttempts = yield* Ref.make(0);
+    const completedTasks = yield* Ref.make<ReadonlySet<string>>(new Set());
+    const inboxTask = {
+      id: "inbox-task",
+      title: "Send notes",
+      date: null,
+      notes: "",
+      completed: false,
+      projectId: null,
+    };
+    const scheduledTask = initial.days[0]!.tasks[0]!;
     const task = {
       id: "task",
       title: "Draft agenda",
@@ -459,24 +522,37 @@ const CommandTestClient = Layer.effect(
       Effect.gen(function* () {
         const response = (body: unknown, status = 200) =>
           HttpClientResponse.fromWeb(request, Response.json(body, { status }));
-        if (request.method === "GET" && url.pathname === "/api/planner") {
+        if (request.method === "GET" && url.pathname === "/api/timeline") {
+          yield* Ref.update(traffic, (state) => ({
+            ...state,
+            timelineReads: state.timelineReads + 1,
+          }));
+          return response({ projects: [], blocks: [] });
+        }
+        if (request.method === "GET" && url.pathname === "/api/habits/schedule") {
+          yield* Ref.update(traffic, (state) => ({ ...state, habitReads: state.habitReads + 1 }));
+          const completed = yield* Ref.get(completedHabit);
+          return response(initial.days.filter(({ date }) => date === monday)
+            .flatMap(({ habits }) => habits.map((entry) => ({ ...entry, completed }))));
+        }
+        if (request.method === "GET" && url.pathname === "/api/workouts/schedule") {
+          yield* Ref.update(traffic, (state) => ({ ...state, workoutReads: state.workoutReads + 1 }));
+          return response([{ date: monday, workouts: [] }]);
+        }
+        if (request.method === "GET" && url.pathname === "/api/tasks") {
           const { writes } = yield* Ref.updateAndGet(traffic, (state) => ({
             ...state,
-            reads: state.reads + 1,
+            taskReads: state.taskReads + 1,
           }));
-          const completed = yield* Ref.get(completedHabit);
-          return response({
-            days: url.searchParams.get("view") === "today"
-              ? initial.days.filter(({ date }) => date === monday).map((day) => ({
-                  ...day,
-                  habits: day.habits.map((entry) => ({ ...entry, completed })),
-                }))
-              : [],
-            tasks: writes >= 2 ? [task] : [],
-            projects: [],
-            blocks: [],
-            overview: null,
-          });
+          if ((yield* Ref.get(taskAttempts)) > 0) yield* Effect.sleep("1 second");
+          const completedIds = yield* Ref.get(completedTasks);
+          return response([
+            completedIds.has(inboxTask.id)
+              ? { ...inboxTask, completed: true, date: monday }
+              : inboxTask,
+            { ...scheduledTask, completed: completedIds.has(scheduledTask.id) },
+            ...(writes >= 2 ? [task] : []),
+          ]);
         }
         if (request.method === "PUT" && url.pathname === "/api/habits/read/completion") {
           const attempt = yield* Ref.updateAndGet(habitAttempts, (count) => count + 1);
@@ -484,6 +560,18 @@ const CommandTestClient = Layer.effect(
           if (attempt === 1) return response({}, 500);
           yield* Ref.set(completedHabit, false);
           return response({ date: monday, completed: false });
+        }
+        if (request.method === "PATCH") {
+          const target = [inboxTask, scheduledTask].find(
+            ({ id }) => url.pathname === `/api/tasks/${id}`,
+          );
+          if (target) {
+            const attempt = yield* Ref.updateAndGet(taskAttempts, (count) => count + 1);
+            yield* Effect.sleep("1 second");
+            if (target.id === scheduledTask.id && attempt === 1) return response({}, 500);
+            yield* Ref.update(completedTasks, (ids) => new Set([...ids, target.id]));
+            return response({ ...target, completed: true, date: target.date ?? monday });
+          }
         }
         if (request.method === "POST" && url.pathname === "/api/tasks") {
           const { writes } = yield* Ref.updateAndGet(traffic, (state) => ({
@@ -503,7 +591,7 @@ const CommandTestClient = Layer.effect(
 
 it.layer(
   Layer.mergeAll(
-    Layer.merge(LoadPlanner.live, MutatePlanner.live).pipe(
+    PlannerServices.pipe(
       Layer.provide(CommandTestClient),
     ),
     Router.memory({ routes: PlannerRoute, url: "/" }),
@@ -519,7 +607,7 @@ it.layer(
     ).toBe(false);
   });
 
-  it.effect("refetches after a successful write, but not a failed write", () =>
+  it.effect("refreshes only tasks after creating a task", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const traffic = yield* MutationTraffic;
@@ -541,10 +629,10 @@ it.layer(
       yield* play
         .expect(HtmlLocator.role("alert"))
         .toHaveText(/could not be saved/);
-      expect(yield* Ref.get(traffic)).toEqual({ reads: 1, writes: 1 });
+      expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, writes: 1 });
       yield* submit;
       yield* play.expect(button("Draft agenda")).toExist();
-      expect(yield* Ref.get(traffic)).toEqual({ reads: 2, writes: 2 });
+      expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, writes: 2 });
     }),
   );
 
@@ -577,6 +665,64 @@ it.layer(
       yield* play.expect(checkbox).toBeChecked(false);
       yield* TestClock.adjust("1 second");
       yield* play.expect(checkbox).toBeChecked(false);
+    }),
+  );
+
+  it.effect("updates scheduled task completion immediately and keeps it through refresh", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(mondayNoon);
+      const router = yield* Router.Router;
+      yield* router.navigate(`/day?day=${monday}`);
+      const play = yield* playApp;
+      const traffic = yield* MutationTraffic;
+      const before = yield* Ref.get(traffic);
+      const checkbox = HtmlLocator.role("checkbox", { name: "Complete Plan the week" });
+      yield* play.expect(checkbox).toBeChecked(false);
+      yield* play.click(checkbox);
+      yield* play.expect(checkbox).toBeChecked();
+      yield* play.expect(checkbox).toBeDisabled();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeChecked(false);
+      yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
+
+      yield* play.click(checkbox);
+      yield* play.expect(checkbox).toBeChecked();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeDisabled(false);
+      yield* play.expect(checkbox).toBeChecked();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeChecked();
+      yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      const { taskReads, ...otherTraffic } = yield* Ref.get(traffic);
+      expect(taskReads).toBeGreaterThan(before.taskReads);
+      expect(otherTraffic).toEqual({
+        timelineReads: before.timelineReads,
+        habitReads: before.habitReads,
+        workoutReads: before.workoutReads,
+        writes: before.writes,
+      });
+    }),
+  );
+
+  it.effect("keeps an inbox task checked until the server moves it out of the inbox", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(mondayNoon);
+      const play = yield* playApp;
+      const traffic = yield* MutationTraffic;
+      const checkbox = HtmlLocator.role("checkbox", { name: "Complete Send notes" });
+      yield* play.expect(checkbox).toBeChecked(false);
+      yield* play.click(checkbox);
+      yield* play.expect(checkbox).toBeChecked();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeChecked();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(checkbox).toBeAbsent();
+      expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, taskReads: 2 });
+
+      const router = yield* Router.Router;
+      yield* router.navigate(`/day?day=${monday}`);
+      yield* play.expect(checkbox).toBeChecked();
+      expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, taskReads: 2 });
     }),
   );
 });

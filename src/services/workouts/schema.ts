@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { Multipart } from "effect/http";
+import { PlannerDay, PlannerMonth } from "@/lib/planner-date";
 
 export const HealthImportPayload = Schema.Struct({
   archive: Schema.optional(Multipart.SingleFileSchema),
@@ -28,6 +29,33 @@ export const Workout = Schema.Struct({
   heartRate: Schema.optional(HeartRate),
   notes: Schema.optional(Schema.String),
 }).annotate({ identifier: "Workout" });
+
+export const WorkoutScheduleQuery = Schema.Struct({
+  day: Schema.optionalKey(PlannerDay),
+  week: Schema.optionalKey(PlannerDay),
+  month: Schema.optionalKey(PlannerMonth),
+  search: Schema.String,
+  sort: Schema.String,
+}).annotate({ identifier: "WorkoutScheduleQuery" });
+
+export const ScheduledWorkoutDay = Schema.Struct({
+  date: PlannerDay,
+  workouts: Schema.Array(Workout),
+}).annotate({ identifier: "ScheduledWorkoutDay" });
+
+export const WorkoutOverviewQuery = Schema.Struct({
+  activity: Schema.String,
+  range: Schema.Literals(["all", "30", "90", "365"]),
+}).annotate({ identifier: "WorkoutOverviewQuery" });
+
+export const WorkoutStats = Schema.Struct({
+  completedCount: Schema.Number,
+  distanceKilometres: Schema.Number,
+  currentPace: Schema.NullOr(Schema.Number),
+  trends: Schema.Array(Workout),
+  activityTypes: Schema.Array(Schema.String),
+  recentWorkouts: Schema.Array(Workout),
+}).annotate({ identifier: "WorkoutStats" });
 
 export const WorkoutIndex = Schema.Array(Workout).annotate({
   identifier: "WorkoutIndex",

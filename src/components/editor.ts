@@ -44,7 +44,7 @@ import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { projectStatuses } from "@/services/timeline/schema";
 import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
-import type { PlannerSnapshot } from "@/planner-snapshot";
+import type { TimelineData } from "@/services/timeline/schema";
 import type { Editor } from "@/app/editor-state";
 import { workoutActivity, workoutActivityChoices } from "@/services/workouts/activities";
 import { workoutActivityIcon } from "./workout-icon";
@@ -106,7 +106,7 @@ const projectSettings = [
 
 const formFields = (
   kind: Editor["kind"],
-  projects: PlannerSnapshot["projects"],
+  projects: typeof TimelineData.Type.projects,
   activityType: string,
 ): FieldSpec[] => {
   const notes = field("notes", "Notes", "textarea", 2000);
@@ -210,7 +210,7 @@ export const editorForm = <Msg>(
   h: Html.H<Msg>,
   props: {
     editor: Editor;
-    projects: PlannerSnapshot["projects"];
+    projects: typeof TimelineData.Type.projects;
     busy: boolean;
     error: string;
     projectSettingsOpen: boolean;

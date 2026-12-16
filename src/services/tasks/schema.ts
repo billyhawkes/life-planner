@@ -1,7 +1,7 @@
 import { Schema } from "effect";
-import { HabitDate } from "@/services/habits/schema";
+import { PlannerDay } from "@/lib/planner-date";
 
-export const TaskDate = HabitDate.annotate({ identifier: "TaskDate" });
+export const TaskDate = PlannerDay.annotate({ identifier: "TaskDate" });
 const TaskProjectId = Schema.NullOr(Schema.NonEmptyString).annotate({
   identifier: "TaskProjectId",
 });

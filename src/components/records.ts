@@ -29,11 +29,12 @@ import {
   ProgressRoot,
   ProgressTrack,
 } from "@/components/effectcn/progress";
+import { Skeleton } from "@/components/effectcn/skeleton";
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { cn } from "@/lib/cn";
 import { defaultProjectColor, type Project } from "@/services/timeline/schema";
-import type { PlannerSnapshot } from "@/planner-snapshot";
+import type { PlannerData } from "@/app/view-data";
 import {
   blockMinutes,
   duration,
@@ -53,9 +54,9 @@ import { HabitIconView, RecordIcon } from "./record-icon";
 import { panel } from "./panel";
 import { PlannerRoute } from "@/router";
 
-type Day = PlannerSnapshot["days"][number];
+type Day = PlannerData["days"][number];
 export type Options<Msg> = {
-  data: PlannerSnapshot;
+  data: PlannerData;
   timeZone: string;
   busy: boolean;
   edit: (editor: Editor) => Msg;
@@ -189,7 +190,7 @@ export const CreateMenu = <Msg>(
 type RecordRowSize = "small" | "large";
 const rowClass = (size: RecordRowSize) =>
   cn(
-    "relative isolate flex min-w-0 items-center hover:bg-muted focus-within:bg-muted",
+    "relative isolate flex min-w-0 items-center",
     size === "small"
       ? "min-h-11 gap-1.5 px-2 py-1 text-xs pointer-fine:min-h-8"
       : "min-h-12 gap-2 rounded-md px-3 py-2 text-sm",
@@ -197,6 +198,33 @@ const rowClass = (size: RecordRowSize) =>
 const checkboxSize = { small: "size-5", large: "size-6" };
 const compactLeadingWidth = "w-5.5";
 const checkboxSlotClass = "grid w-7 shrink-0 place-items-center self-stretch";
+
+export const recordListSkeleton = <Msg>(
+  h: Html.H<Msg>,
+  { label, variant, size = "large" }: {
+    label: string;
+    variant: "task" | "project";
+    size?: RecordRowSize;
+  },
+) =>
+  h.div.children(
+    h.p.class("sr-only").attr("role", "status").children(label),
+    h.ul.class(size === "large" && "divide-y").attrs({
+      "aria-busy": "true",
+      "aria-hidden": "true",
+    }).children(
+      ["w-32", "w-24", "w-40"].map((width) =>
+        h.li.class(rowClass(size)).children(
+          variant === "task" && h.span.class(cn(checkboxSlotClass, size === "small" && compactLeadingWidth))
+            .children(Skeleton(h, { class: checkboxSize[size] })),
+          h.span.class("min-w-0 flex-1")
+            .children(Skeleton(h, { shape: "text", class: cn(width, "max-w-full") })),
+          variant === "project" && Skeleton(h, { class: "h-8 w-8" }),
+        ),
+      ),
+    ),
+  );
+
 const checkboxOnlyClass = cn(
   checkboxSlotClass,
   "pointer-events-none relative z-2 [&>[role=checkbox]]:pointer-events-auto",
@@ -328,7 +356,7 @@ const recordItem = <Msg>(
       notes && h.small.class(notesClass).attr("title", notes).children(notes),
     );
   return h.div
-    .class(cn(rowClass(size), meter !== undefined && "flex-wrap gap-y-1"))
+    .class(cn(rowClass(size), "hover:bg-muted focus-within:bg-muted", meter !== undefined && "flex-wrap gap-y-1"))
     .children(
       checkbox && h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
       project

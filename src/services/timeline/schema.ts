@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { HabitDate } from "@/services/habits/schema";
+import { PlannerDay } from "@/lib/planner-date";
 
 export const GoalType = Schema.Literals(["minimum", "maximum"]).annotate({
   identifier: "TimeGoalType",
@@ -61,7 +61,7 @@ export const TimelineTimestamp = Schema.String.check(
       /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(
         value,
       ) &&
-      Schema.is(HabitDate)(value.slice(0, 10)) &&
+      Schema.is(PlannerDay)(value.slice(0, 10)) &&
       Number.isFinite(Date.parse(value)),
   ),
 ).annotate({ identifier: "TimeTimestamp" });
@@ -89,6 +89,15 @@ export const TimeId = Schema.Struct({ id: Schema.String }).annotate({
 export const TimelineListRequest = Schema.Struct({}).annotate({
   identifier: "TimelineListRequest",
 });
+export const TimelineQueryArgs = Schema.Struct({
+  scope: Schema.Literals(["all", "running"]),
+}).annotate({ identifier: "TimelineQueryArgs" });
+
+export const TimelineData = Schema.Struct({
+  projects: Schema.Array(Project),
+  blocks: Schema.Array(TimeBlock),
+}).annotate({ identifier: "TimelineData" });
+
 export const TimeBlockListRequest = Schema.Struct({
   runningOnly: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeBlockListRequest" });

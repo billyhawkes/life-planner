@@ -1,10 +1,10 @@
 import { dateKey } from "@/services/workouts/helpers";
-import { HabitDate } from "@/services/habits/schema";
+import { PlannerDay } from "@/lib/planner-date";
 import { DateTime, Schema } from "effect";
 import type { TimeBlock, TimeLabel } from "./schema";
 
 export const selectedDay = (value?: string, today = dateKey(new Date())) =>
-  Schema.is(HabitDate)(value) ? value : today;
+  Schema.is(PlannerDay)(value) ? value : today;
 export const dayRange = (day: string, timeZone?: string) => {
   if (timeZone !== undefined) {
     const midnight = (date: string) =>

@@ -5,10 +5,10 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { TrackTimelinePointer } from "@/components/timeline-pointer";
 import { App } from "./app";
-import { queryFiltersFor, RetryPlanner } from "./queries";
+import { RetryTimeline } from "@/services/timeline/client";
 import { ApplyTheme } from "./theme";
 
-it.effect("retries the failed planner query for the page being viewed", () =>
+it.effect("retries only the failed timeline query for the page being viewed", () =>
   Effect.gen(function* () {
     const route = {
       _tag: "week",
@@ -21,21 +21,20 @@ it.effect("retries the failed planner query for the page being viewed", () =>
       now: Date.parse("2026-08-17T12:00:00Z"),
       timeZone,
     });
-    const filters = queryFiltersFor(route, "2026-08-17");
     const alert = HtmlLocator.role("alert");
 
     scene
       .expectMount(ApplyTheme({ theme: "system" }))
-      .loadFailed("planner", "Could not load the planner.")
+      .loaded("tasks", [])
+      .loaded("habits", [])
+      .loaded("workouts", [])
+      .loadFailed("timeline", "Could not load the timeline.")
       .expect(alert)
-      .toHaveText("Could not load the planner.")
+      .toHaveText("Could not load the timeline.")
       .click(HtmlLocator.role("button", { name: "Try again" }))
-      .expectExact(RetryPlanner.make(filters))
-      .resolve(RetryPlanner, Component.noop)
-      .loaded("planner", {
-        days: [],
-        tasks: [],
-        overview: null,
+      .expectExact(RetryTimeline.make({ scope: "all" }))
+      .resolve(RetryTimeline, Component.noop)
+      .loaded("timeline", {
         projects: [],
         blocks: [],
       })
@@ -48,5 +47,48 @@ it.effect("retries the failed planner query for the page being viewed", () =>
       .toHaveCount(1)
       .expect(Locator.text("23:00", { exact: true }))
       .toHaveCount(1);
+  }),
+);
+
+it.effect("keeps the inbox usable while dashboard projects fail and retry", () =>
+  Effect.gen(function* () {
+    const scene = yield* HtmlScene.make(App, {
+      route: { _tag: "dashboard", params: {}, search: {} },
+      now: Date.parse("2026-08-17T12:00:00Z"),
+      timeZone: "America/New_York",
+    });
+    const task = HtmlLocator.role("checkbox", { name: "Complete Send notes" });
+    const alert = HtmlLocator.role("alert");
+    const inboxLoading = Locator.text("Loading tasks…", { exact: true });
+    const projectsLoading = Locator.text("Loading projects…", { exact: true });
+
+    scene
+      .expectMount(ApplyTheme({ theme: "system" }))
+      .expect(inboxLoading)
+      .toExist()
+      .expect(projectsLoading)
+      .toExist()
+      .loaded("tasks", [{ id: "notes", title: "Send notes", completed: false, date: null, notes: "", projectId: null }])
+      .expect(inboxLoading)
+      .toBeAbsent()
+      .expect(projectsLoading)
+      .toExist()
+      .expect(task)
+      .toExist()
+      .loadFailed("timeline", "Could not load the timeline.")
+      .expect(projectsLoading)
+      .toBeAbsent()
+      .expect(alert)
+      .toHaveText("Could not load the timeline.")
+      .expect(task)
+      .toBeDisabled(false)
+      .click(HtmlLocator.role("button", { name: "Try again" }))
+      .expectExact(RetryTimeline.make({ scope: "all" }))
+      .resolve(RetryTimeline, Component.noop)
+      .loaded("timeline", { projects: [], blocks: [] })
+      .expect(alert)
+      .toBeAbsent()
+      .expect(task)
+      .toBeDisabled(false);
   }),
 );

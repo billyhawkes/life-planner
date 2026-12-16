@@ -11,7 +11,6 @@ import { Goals } from "@/services/goals";
 import { goalsHandler } from "@/services/goals/api.builder";
 import { Habits } from "@/services/habits";
 import { habitsHandler } from "@/services/habits/api.builder";
-import { plannerHandler } from "@/planner-snapshot.server";
 import { Tasks } from "@/services/tasks";
 import { tasksHandler } from "@/services/tasks/api.builder";
 import { Timeline } from "@/services/timeline";
@@ -41,7 +40,6 @@ export const apiRoutes = Layer.mergeAll(
   HttpApiBuilder.layer(AppApi, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(
       Layer.mergeAll(
-        plannerHandler,
         workoutsHandler,
         habitsHandler,
         timelineHandler,

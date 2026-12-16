@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { PlannerDay } from "@/lib/planner-date";
 
 export const DEFAULT_HABIT_ICON = "circle-check";
 
@@ -7,22 +8,10 @@ export const HabitIcon = Schema.String.check(
   Schema.isMaxLength(100),
 ).annotate({ identifier: "HabitIcon" });
 
-export const HabitDate = Schema.String.check(
-  Schema.makeFilter((value) => {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000"))
-      return false;
-    const time = Date.parse(`${value}T00:00:00Z`);
-    return (
-      Number.isFinite(time) &&
-      new Date(time).toISOString().slice(0, 10) === value
-    );
-  }),
-).annotate({ identifier: "HabitDate" });
-
 export const HabitPayload = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(100)),
   icon: HabitIcon,
-  startDate: HabitDate,
+  startDate: PlannerDay,
   notes: Schema.String.check(Schema.isMaxLength(2000)),
 }).annotate({ identifier: "HabitPayload" });
 
@@ -33,15 +22,25 @@ export const Habit = Schema.Struct({
 
 export const HabitOccurrence = Schema.Struct({
   habit: Habit,
-  date: HabitDate,
+  date: PlannerDay,
   completed: Schema.Boolean,
 }).annotate({ identifier: "HabitOccurrence" });
+
+export const HabitScheduleQuery = Schema.Struct({
+  after: PlannerDay,
+  before: PlannerDay,
+}).check(
+  Schema.makeFilter(({ after, before }) => {
+    const days = (Date.parse(before) - Date.parse(after)) / 86_400_000;
+    return days > 0 && days <= 42;
+  }, { message: "Choose a range of one to 42 days." }),
+).annotate({ identifier: "HabitScheduleQuery" });
 
 export const HabitIdParams = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "HabitIdParams",
 });
 export const HabitCompletion = Schema.Struct({
-  date: HabitDate,
+  date: PlannerDay,
   completed: Schema.Boolean,
 }).annotate({ identifier: "HabitCompletion" });
 export const decodeHabitForm = (values: Record<string, string>) =>

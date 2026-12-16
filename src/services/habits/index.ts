@@ -6,9 +6,9 @@ import {
   Habit,
   HabitCompletion,
   HabitDataError,
-  HabitDate,
   HabitOccurrence,
   HabitPayload,
+  HabitScheduleQuery,
   HabitIdParams,
 } from "./schema";
 
@@ -93,7 +93,7 @@ export class Habits extends Context.Service<Habits>()("Habits", {
     );
 
     const scheduleQuery = SqlSchema.findAll({
-      Request: Schema.Struct({ after: HabitDate, before: HabitDate }).annotate({
+      Request: Schema.Struct(HabitScheduleQuery.fields).annotate({
         identifier: "HabitScheduleRequest",
       }),
       Result: HabitOccurrence,

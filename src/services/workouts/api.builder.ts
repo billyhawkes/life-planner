@@ -1,8 +1,9 @@
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { AppApi } from "@/api";
 import { Workouts } from "./index";
 import { readHealthArchive } from "./health-import";
+import { dateKey } from "./helpers";
 
 const internalServerError = () => new HttpApiError.InternalServerError({});
 
@@ -11,6 +12,32 @@ export const workoutsHandler = HttpApiBuilder.group(
   "workouts",
   (handlers) =>
     handlers
+      .handle("scheduleWorkouts", ({ query }) =>
+        Effect.gen(function* () {
+          const service = yield* Workouts;
+          const { day, ...options } = query;
+          const schedule = yield* service.schedule(day ? { ...options, week: day } : options);
+          return schedule.days
+            .map(({ date, workouts }) => ({ date: dateKey(date), workouts }))
+            .filter((entry) => day === undefined || entry.date === day);
+        }).pipe(Effect.mapError(internalServerError)),
+      )
+      .handle("workoutOverview", ({ query }) =>
+        Effect.gen(function* () {
+          const service = yield* Workouts;
+          const now = yield* Clock.currentTimeMillis;
+          const overview = yield* service.overview({
+            activityType: query.activity,
+            after: query.range === "all" ? undefined : new Date(now - Number(query.range) * 86400000).toISOString(),
+          });
+          return {
+            ...overview,
+            currentPace: overview.currentPace ?? null,
+            recentWorkouts: yield* service.list({ limit: 500 }),
+            activityTypes: (yield* service.listActivityTypes({})).map(({ activityType }) => activityType),
+          };
+        }).pipe(Effect.mapError(internalServerError)),
+      )
       .handle("importArchive", ({ payload }) =>
         Effect.gen(function* () {
           if (!payload.archive?.name.toLowerCase().endsWith(".zip"))

@@ -30,7 +30,7 @@ import {
 import { Schema } from "effect";
 import { Workout } from "@/services/workouts/schema";
 import { formatNumber, formatPace } from "@/services/workouts/helpers";
-import type { PlannerSnapshot } from "@/planner-snapshot";
+import type { WorkoutStats } from "@/services/workouts/schema";
 import { StatsSearch } from "./route";
 import { workoutTable } from "./table";
 
@@ -272,7 +272,7 @@ const ranges = [
 
 export const StatsView = <Msg>(
   h: Html.H<Msg>,
-  overview: PlannerSnapshot["overview"],
+  overview: typeof WorkoutStats.Type | null,
   search: Search,
   change: (search: Search) => Msg,
   menus: Pick<Options<Msg>, "openMenu" | "menuOpened" | "menuClosed">,

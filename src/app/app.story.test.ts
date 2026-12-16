@@ -7,7 +7,9 @@ const app = Story.make(App, {
   route: { _tag: "day", params: {}, search: {} },
   now: Date.parse("2026-08-17T12:00:00Z"),
   timeZone: "America/New_York",
-}).pipe(Effect.map((story) => story.keepPending("planner")));
+}).pipe(Effect.map((story) =>
+  story.keepPending("timeline").keepPending("tasks").keepPending("habits").keepPending("workouts"),
+));
 
 it.effect("keeps editor fields until the close transition finishes", () =>
   Effect.gen(function* () {

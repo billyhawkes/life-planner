@@ -15,6 +15,8 @@ import {
   TimeLabel,
   TimelineError,
   TimeId,
+  TimelineData,
+  TimelineQueryArgs,
 } from "./schema";
 
 const mutationErrors = [
@@ -23,6 +25,13 @@ const mutationErrors = [
 ];
 
 export const TimelineApiGroup = HttpApiGroup.make("timeline")
+  .add(
+    HttpApiEndpoint.get("readTimeline", "/api/timeline", {
+      query: TimelineQueryArgs,
+      success: TimelineData,
+      error: HttpApiError.InternalServerError,
+    }).annotate(OpenApi.Exclude, true),
+  )
   .add(
     HttpApiEndpoint.post("createProject", "/api/projects", {
       payload: ProjectPayload,

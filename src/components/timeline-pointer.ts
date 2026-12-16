@@ -1,14 +1,14 @@
 import { Mount } from "effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { plannerLocalDateTime } from "@/lib/planner-date";
-import { HabitDate } from "@/services/habits/schema";
+import { PlannerDay } from "@/lib/planner-date";
 import { adjustedTimes, timelineStep } from "@/services/timeline/adjustment";
 import { dayRange } from "@/services/timeline/helpers";
 
 const gridSelector = "[data-timeline-day]";
 export const timelineBlockSurface =
   "absolute inset-x-[0.3rem] overflow-hidden rounded-[0.35rem] bg-[color-mix(in_srgb,var(--block-color)_13%,var(--card))] before:pointer-events-none before:absolute before:inset-y-0 before:start-0 before:w-1 before:bg-[color:var(--block-color)] before:content-['']";
-const decodeDay = Schema.decodeUnknownOption(HabitDate);
+const decodeDay = Schema.decodeUnknownOption(PlannerDay);
 const PointerBlock = Schema.Struct({
   id: Schema.NonEmptyString,
   mode: Schema.Literals(["move", "start", "end"]),

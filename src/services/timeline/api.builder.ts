@@ -17,6 +17,15 @@ export const timelineHandler = HttpApiBuilder.group(
   "timeline",
   (handlers) =>
     handlers
+      .handle("readTimeline", ({ query }) =>
+        Effect.gen(function* () {
+          const service = yield* Timeline;
+          return {
+            projects: yield* service.listProjects({}),
+            blocks: yield* service.listBlocks({ runningOnly: query.scope === "running" }),
+          };
+        }).pipe(Effect.mapError(() => new HttpApiError.InternalServerError({}))),
+      )
       .handle("createProject", ({ payload }) =>
         Effect.flatMap(Timeline, (service) =>
           service.saveProject({ payload }).pipe(Effect.mapError(timelineApiError)),

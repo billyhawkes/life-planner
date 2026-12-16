@@ -1,4 +1,9 @@
+import { Schema } from "effect";
+import { PlannerDay, PlannerMonth } from "@/lib/planner-date";
 import { defaultWorkoutActivity, workoutActivity } from "./activities";
+
+const isPlannerDay = Schema.is(PlannerDay);
+const isPlannerMonth = Schema.is(PlannerMonth);
 
 export type ViewOptions = {
   readonly view: "dashboard" | "project" | "today" | "week" | "calendar" | "stats" | "menu";
@@ -29,7 +34,7 @@ export const readOptions = (
     values.range === "30" || values.range === "90" || values.range === "365"
       ? values.range
       : "all",
-  month: /^\d{4}-(0[1-9]|1[0-2])$/.test(values.month ?? "")
+  month: isPlannerMonth(values.month)
     ? values.month
     : today.slice(0, 7),
   week: weekStart(values.week, today),
@@ -48,13 +53,7 @@ export const formatPace = (value: number) => {
 export const dateKey = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 export const weekStart = (value?: string, today = dateKey(new Date())) => {
-  const parsed = new Date(`${value}T12:00`);
-  const date =
-    /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") &&
-    Number.isFinite(parsed.getTime()) &&
-    dateKey(parsed) === value
-      ? parsed
-      : new Date(`${today}T12:00`);
+  const date = new Date(`${isPlannerDay(value) ? value : today}T12:00`);
   date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
   return dateKey(date);
 };

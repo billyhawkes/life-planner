@@ -10,6 +10,11 @@ export const habitsHandler = HttpApiBuilder.group(
   "habits",
   (handlers) =>
     handlers
+      .handle("scheduleHabits", ({ query }) =>
+        Effect.flatMap(Habits, (service) =>
+          service.schedule(query).pipe(Effect.mapError(internalServerError)),
+        ),
+      )
       .handle("deleteHabit", ({ params }) =>
         Effect.gen(function* () {
           const habits = yield* Habits;

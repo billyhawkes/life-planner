@@ -11,8 +11,9 @@ import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
 import { Tasks } from "@/services/tasks";
 import { Timeline } from "@/services/timeline";
+import { adjacentDay } from "@/services/timeline/helpers";
 import { Workouts } from "@/services/workouts";
-import { dateKey, weekStart } from "@/services/workouts/helpers";
+import { dateKey } from "@/services/workouts/helpers";
 
 it("serves Workouts instead of the retired Stats and Menu pages", async () => {
   const web = HttpRouter.toWebHandler(
@@ -77,20 +78,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(body),
           });
-        const snapshot = (view: string, day: string, projectId?: string) =>
-          request(
-            `/api/planner?${new URLSearchParams({
-              view,
-              day,
-              week: weekStart(day),
-              month: day.slice(0, 7),
-              search: fixture,
-              activity: "running",
-              range: "all",
-              sort: "-startDate",
-              ...(projectId ? { projectId } : {}),
-            })}`,
-          );
 
         for (const route of [
           "/",
@@ -190,14 +177,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           durationMinutes: 45,
         });
         expect(workout.status).toBe(200);
-        const stats = yield* snapshot("stats", day);
+        const stats = yield* request("/api/workouts/overview?activity=running&range=all");
         expect(stats.status).toBe(200);
-        const { overview } = yield* Effect.promise(() => stats.json());
+        const overview = yield* Effect.promise(() => stats.json());
         expect(overview.recentWorkouts).toContainEqual(
           expect.objectContaining({ activityType: fixture, status: "planned" }),
         );
 
-        const dashboard = yield* snapshot("dashboard", day);
+        const dashboard = yield* request("/api/timeline?scope=all");
         expect(dashboard.status).toBe(200);
         const dashboardData = yield* Effect.promise(() => dashboard.json());
         expect(dashboardData.projects).toContainEqual(expect.objectContaining(project));
@@ -209,13 +196,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         const assigned = yield* linkTask(projectId);
         expect(assigned.status).toBe(200);
         expect(yield* Effect.promise(() => assigned.json())).toMatchObject({ projectId });
-        const projectSnapshot = yield* snapshot("project", day, projectId);
-        expect(projectSnapshot.status).toBe(200);
-        expect((yield* Effect.promise(() => projectSnapshot.json())).tasks).toEqual([
+        const taskList = yield* request("/api/tasks");
+        expect(taskList.status).toBe(200);
+        expect(yield* Effect.promise(() => taskList.json())).toContainEqual(
           expect.objectContaining({ id: taskId, completed: true, projectId }),
-        ]);
-        const otherProject = yield* snapshot("project", day, "missing-project");
-        expect((yield* Effect.promise(() => otherProject.json())).tasks).toEqual([]);
+        );
         expect(
           (yield* json(`/api/projects/${projectId}`, "PATCH", {
             ...project,
@@ -223,20 +208,21 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             weeklyGoalMinutes: 120,
           })).status,
         ).toBe(204);
-        const today = yield* snapshot("today", day);
+        const today = yield* request(`/api/habits/schedule?after=${day}&before=${adjacentDay(day, 1)}`);
         expect(today.status).toBe(200);
-        const { days } = yield* Effect.promise(() => today.json());
-        expect(days[0].tasks).toContainEqual(
-          expect.objectContaining({ id: taskId, completed: true, projectId }),
-        );
-        expect(days[0].habits).toContainEqual(
+        expect(yield* Effect.promise(() => today.json())).toContainEqual(
           expect.objectContaining({
             date: day,
             completed: true,
             habit: expect.objectContaining({ id: habitId }),
           }),
         );
-        const calendar = yield* snapshot("calendar", day);
+        const schedule = yield* request(`/api/workouts/schedule?day=${day}&search=${encodeURIComponent(fixture)}&sort=-startDate`);
+        expect(schedule.status).toBe(200);
+        expect(yield* Effect.promise(() => schedule.json())).toEqual([
+          expect.objectContaining({ date: day, workouts: expect.any(Array) }),
+        ]);
+        const calendar = yield* request("/api/timeline?scope=running");
         expect(calendar.status).toBe(200);
         const calendarData = yield* Effect.promise(() => calendar.json());
         expect(calendarData.projects).toContainEqual(

@@ -4,10 +4,9 @@ import { AssetList, AssetListArgsSchema } from "@krak-stack/registry/assets/quer
 import { Download } from "@krak-stack/registry/lucide-effect";
 import { Effect, Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Dialog, Menu } from "effect/ui/kit";
-import { LoadPlanner } from "@/app/queries";
 import { Button } from "@/components/effectcn/button";
 import {
   DialogBackdrop,
@@ -26,7 +25,7 @@ import {
 } from "@/components/effectcn/menu";
 import { PlannerHttp } from "@/lib/api-client";
 import { WorkoutIndex } from "../schema";
-import { workoutWrites } from "./index";
+import { RefreshWorkouts, workoutQueries, workoutWrites } from "./index";
 
 export const healthArchiveUpload = Layer.unwrap(
   Effect.map(PlannerHttp, ({ workouts }) =>
@@ -64,6 +63,7 @@ export class ImportWorkoutAsset extends Command.Service<ImportWorkoutAsset>()(
   {
     args: { id: Schema.String, name: Schema.String },
     error: Schema.String,
+    invalidates: () => workoutQueries,
   },
 ) {
   static readonly live = this.toLayer(Effect.gen(function* () {
@@ -107,11 +107,9 @@ const Message = UiSchema.TaggedEnum({
   Picked: { id: Schema.NullOr(Schema.String) },
   ImportPicked: { id: Schema.String, name: Schema.String },
   Imported: {},
+  ArchivePublished: {},
   Failed: { error: Schema.String },
 });
-const refreshWorkouts = Command.make("RefreshWorkoutStats", {}, () =>
-  LoadPlanner.invalidate().pipe(Effect.as(Component.noop)),
-);
 
 export const WorkoutsImport = Html.component({
   name: "WorkoutsImport",
@@ -158,8 +156,10 @@ export const WorkoutsImport = Html.component({
         ),
     Imported: ($) => $.evolve({
       dialogOpen: false, selected: null, busy: false, imported: true, error: "",
-    })
-      .run(refreshWorkouts.make({})),
+    }),
+    ArchivePublished: ($) => $.evolve({
+      dialogOpen: false, selected: null, imported: true, error: "",
+    }).run(RefreshWorkouts.make({})),
     Failed: ($, { error }) => $.evolve({ busy: false, error }),
   },
   view: (h, model) => {
@@ -225,7 +225,7 @@ export const WorkoutsImport = Html.component({
                            },
                          },
                        },
-                       onEmit: (event) => event._tag === "Published" ? Message.Imported() : undefined,
+                        onEmit: (event) => event._tag === "Published" ? Message.ArchivePublished() : undefined,
                     }),
                   )
                  : model.source === "assets" && AssetInput(h, {

@@ -14,12 +14,30 @@ import {
   WorkoutIndex,
   WorkoutListQuery,
   WorkoutPayload,
+  ScheduledWorkoutDay,
+  WorkoutOverviewQuery,
+  WorkoutScheduleQuery,
+  WorkoutStats,
   WorkoutUpdate,
   WorkoutSummary,
   WorkoutSummaryQuery,
 } from "./schema";
 
 export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
+  .add(
+    HttpApiEndpoint.get("scheduleWorkouts", "/api/workouts/schedule", {
+      query: WorkoutScheduleQuery,
+      success: Schema.Array(ScheduledWorkoutDay),
+      error: HttpApiError.InternalServerError,
+    }).annotate(OpenApi.Exclude, true),
+  )
+  .add(
+    HttpApiEndpoint.get("workoutOverview", "/api/workouts/overview", {
+      query: WorkoutOverviewQuery,
+      success: WorkoutStats,
+      error: HttpApiError.InternalServerError,
+    }).annotate(OpenApi.Exclude, true),
+  )
   .add(
     HttpApiEndpoint.post("importArchive", "/api/workouts/archive", {
       payload: HealthImportPayload.pipe(

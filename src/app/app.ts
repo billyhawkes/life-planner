@@ -25,11 +25,14 @@ import {
 } from "@/components/effectcn/button";
 import { editorForm, modal, names } from "@/components/editor";
 import { RecordIcon } from "@/components/record-icon";
-import { CreateMenu } from "@/components/records";
+import { panel } from "@/components/panel";
+import { CreateMenu, recordListSkeleton } from "@/components/records";
 import { plannerDate } from "@/lib/planner-date";
-import { blockFormInstants } from "@/services/timeline/client";
+import { blockFormInstants, MutateTimeline, RetryTimeline, TimelineQuery, TimelineWrite } from "@/services/timeline/client";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
-import { PlannerFilters, PlannerSnapshot } from "@/planner-snapshot";
+import { MutateTask, RetryTasks, TaskQuery, TaskWrite } from "@/services/tasks/client";
+import { HabitQuery, HabitWrite, MutateHabit, RetryHabits } from "@/services/habits/client";
+import { MutateWorkout, RefreshWorkouts, WorkoutQuery, WorkoutStatsQuery, WorkoutWrite } from "@/services/workouts/client";
 import {
   adjacentMonth,
   dayLinks,
@@ -45,14 +48,14 @@ import { StatsSearch } from "@/routes/workouts/route";
 import { StatsView } from "@/routes/workouts/view";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
-import { hasOptimisticPlannerPatch, MutatePlanner } from "./commands";
-import { LoadPlanner, RetryPlanner, queryFiltersFor } from "./queries";
+import { habitScheduleFor, timelineScope, workoutScheduleFor, workoutStatsFor, type PlannerData } from "./view-data";
 import { Action, DeleteTarget, Editor, deleteTargetFor } from "./editor-state";
 import { ApplyTheme, PlannerTheme } from "./theme";
 import { labels, sidebarBrand, sidebarGroups } from "./sidebar";
 
 const Message = UiSchema.TaggedEnum({
-  RequestedRetry: {},
+  RequestedRetry: { source: Schema.Literals(["timeline", "habits", "workouts"]) },
+  RequestedTaskRetry: {},
   Routed: { route: PlannerRoute },
   ChangedStatsFilter: {
     search: StatsSearch,
@@ -159,24 +162,57 @@ const periodNavigation = <Msg>(
           .children(RecordIcon(h, direction));
       }),
     );
-const empty: PlannerSnapshot = {
-  days: [],
-  tasks: [],
-  projects: [],
-  blocks: [],
-  overview: null,
-};
-
-const mutate = (action: Action, filters?: typeof PlannerFilters.Type) =>
-  MutatePlanner.make({ action, filters }).pipe(
+const mutate = (action: Action, route: PlannerRoute, today: string, checkboxKey?: string) => {
+  const succeeded = (notice: string) => checkboxKey
+    ? Message.CheckboxSettled({ key: checkboxKey })
+    : Message.Saved({ notice });
+  const failed = (message: string) => checkboxKey
+    ? Message.CheckboxSettled({ key: checkboxKey, error: message })
+    : Message.SaveFailed({ message });
+  const result = Command.match({ onSuccess: succeeded, onFailure: failed });
+  const task = (write: typeof TaskWrite.Type) => MutateTask.make({ action: write }).pipe(result);
+  const habit = (write: typeof HabitWrite.Type) => MutateHabit.make({
+    action: write, schedule: habitScheduleFor(route, today),
+  }).pipe(result);
+  const workout = (write: typeof WorkoutWrite.Type) => MutateWorkout.make({
+    action: write, schedule: workoutScheduleFor(route, today),
+  }).pipe(result);
+  const timeline = (write: typeof TimelineWrite.Type) => MutateTimeline.make({
+    action: write, scope: timelineScope(route),
+  }).pipe(
     Command.match({
-      onSuccess: (notice) => Message.Saved({ notice }),
+      onSuccess: succeeded,
       onFailure: ({ message, maximumReached }) =>
         action._tag === "Start" && !action.confirmMaximum && maximumReached
           ? Message.TimerLimitReached({ labelId: action.labelId, message })
-          : Message.SaveFailed({ message }),
+          : failed(message),
     }),
   );
+  switch (action._tag) {
+    case "Save": {
+      const { kind, id, fields } = action.editor;
+      switch (kind) {
+        case "task": return task(TaskWrite.Save({ id, fields }));
+        case "habit": return habit(HabitWrite.Save({ id, fields }));
+        case "workout": return workout(WorkoutWrite.Save({ id, fields }));
+        default: return timeline(TimelineWrite.Save({ kind, id, fields }));
+      }
+    }
+    case "Delete": {
+      const { kind, id } = action;
+      switch (kind) {
+        case "task": return task(TaskWrite.Delete({ id }));
+        case "habit": return habit(HabitWrite.Delete({ id }));
+        case "workout": return workout(WorkoutWrite.Delete({ id }));
+        default: return timeline(TimelineWrite.Delete({ kind, id }));
+      }
+    }
+    case "UpdateTask": return task(action);
+    case "CompleteHabit": return habit(action);
+    case "UpdateWorkout": return workout(action);
+    default: return timeline(action);
+  }
+};
 
 export const App = Html.component({
   name: "LifePlanner",
@@ -207,12 +243,34 @@ export const App = Html.component({
   }).annotate({ identifier: "LifePlannerModel" }),
   message: Message,
   queries: {
-    planner: {
-      query: LoadPlanner,
+    tasks: {
+      query: TaskQuery,
+      restore: false,
+      args: ({ model }) => model.route._tag === "workouts" ? undefined : {},
+    },
+    timeline: {
+      query: TimelineQuery,
       dropPrevious: true,
       restore: false,
-      args: ({ model }) =>
-        queryFiltersFor(model.route, plannerDate(model.now, model.timeZone)),
+      args: ({ model }) => ({ scope: timelineScope(model.route) }),
+    },
+    habits: {
+      query: HabitQuery,
+      dropPrevious: true,
+      restore: false,
+      args: ({ model }) => habitScheduleFor(model.route, plannerDate(model.now, model.timeZone)),
+    },
+    workouts: {
+      query: WorkoutQuery,
+      dropPrevious: true,
+      restore: false,
+      args: ({ model }) => workoutScheduleFor(model.route, plannerDate(model.now, model.timeZone)),
+    },
+    stats: {
+      query: WorkoutStatsQuery,
+      dropPrevious: true,
+      restore: false,
+      args: ({ model }) => workoutStatsFor(model.route, plannerDate(model.now, model.timeZone)),
     },
   },
 }).make({
@@ -247,15 +305,13 @@ export const App = Html.component({
     ),
   ],
   update: {
-    RequestedRetry: ($) =>
-      $.run(
-        RetryPlanner.make(
-          queryFiltersFor(
-            $.model.route,
-            plannerDate($.model.now, $.model.timeZone),
-          ),
-        ),
-      ),
+    RequestedTaskRetry: ($) => $.run(RetryTasks.make({})),
+    RequestedRetry: ($, { source }) => {
+      if (source === "timeline") return $.run(RetryTimeline.make({ scope: timelineScope($.model.route) }));
+      if (source === "workouts") return $.run(RefreshWorkouts.make({}));
+      const args = habitScheduleFor($.model.route, plannerDate($.model.now, $.model.timeZone));
+      return args ? $.run(RetryHabits.make(args)) : $.model;
+    },
     Routed: ($, { route }) =>
       $.evolve({
         route,
@@ -317,26 +373,14 @@ export const App = Html.component({
         : $.model,
     Acted: ($, { action, checkboxKey }) => {
       if ($.model.busy) return $.model;
-      const filters = hasOptimisticPlannerPatch(action)
-        ? queryFiltersFor(
-            $.model.route,
-            plannerDate($.model.now, $.model.timeZone),
-          )
-        : undefined;
+      const { route, now, timeZone } = $.model;
+      const today = plannerDate(now, timeZone);
       if (checkboxKey) {
         if ($.model.pendingCheckboxes.includes(checkboxKey)) return $.model;
         return $.evolve({
           pendingCheckboxes: [...$.model.pendingCheckboxes, checkboxKey],
           error: "",
-        }).run(
-          MutatePlanner.make({ action, filters }).pipe(
-            Command.match({
-              onSuccess: () => Message.CheckboxSettled({ key: checkboxKey }),
-              onFailure: ({ message }) =>
-                Message.CheckboxSettled({ key: checkboxKey, error: message }),
-            }),
-          ),
-        );
+        }).run(mutate(action, route, today, checkboxKey));
       }
       return $.evolve({
         busy: true,
@@ -344,7 +388,7 @@ export const App = Html.component({
         taskDropDay: null,
         error: "",
         notice: "",
-      }).run(mutate(action, filters));
+      }).run(mutate(action, route, today));
     },
     CheckboxSettled: ($, { key, error }) =>
       $.evolve({
@@ -393,7 +437,9 @@ export const App = Html.component({
             : deleteTarget && Action.Delete(deleteTarget);
       if ($.model.busy || $.model.confirmationClosing || !target)
         return $.model;
-      return $.evolve({ busy: true, error: "" }).run(mutate(target));
+      return $.evolve({ busy: true, error: "" }).run(
+        mutate(target, $.model.route, plannerDate($.model.now, $.model.timeZone)),
+      );
     },
     Saved: ($, { notice }) =>
       $.evolve({
@@ -425,10 +471,55 @@ export const App = Html.component({
     const deletableEditor = editor && deleteTargetFor(editor);
     const view = model.route._tag;
     const today = plannerDate(model.now, model.timeZone);
-    const filter = queryFiltersFor(model.route, today);
-    const day = filter.day || today;
-    const result = h.queries.planner;
-    const data = result._tag === "Success" ? result.value : empty;
+    const schedule = workoutScheduleFor(model.route, today);
+    const day = schedule?.day ?? today;
+    const month = schedule?.month ?? today.slice(0, 7);
+    const { timeline, tasks: taskResult, habits, workouts, stats } = h.queries;
+    const search = (model.route._tag === "dashboard" ? model.route.search.search ?? "" : schedule?.search ?? "")
+      .trim().toLowerCase();
+    const tasks = taskResult._tag === "Success"
+      ? taskResult.value.filter((task) => `${task.title} ${task.notes}`.toLowerCase().includes(search))
+      : [];
+    const occurrences = habits._tag === "Success"
+      ? habits.value.filter(({ habit, completed }) =>
+          `${habit.name} ${habit.notes} ${completed ? "completed" : "planned"}`.toLowerCase().includes(search),
+        )
+      : [];
+    const data: PlannerData = {
+      projects: timeline._tag === "Success" ? timeline.value.projects : [],
+      blocks: timeline._tag === "Success" ? timeline.value.blocks : [],
+      overview: stats._tag === "Success" ? stats.value : null,
+      tasks,
+      days: workouts._tag === "Success" ? workouts.value.map((entry) => ({
+        ...entry,
+        tasks: tasks.filter((task) => task.date === entry.date),
+        habits: occurrences.filter((habit) => habit.date === entry.date),
+      })) : [],
+    };
+    const tasksRequired = view !== "workouts";
+    const ready = timeline._tag === "Success" && (!tasksRequired || taskResult._tag === "Success")
+      && (!schedule || (habits._tag === "Success" && workouts._tag === "Success"))
+      && (view !== "workouts" || stats._tag === "Success");
+    const timelineError = timeline._tag === "Failure"
+      ? { message: "Could not load the timeline.", retry: Message.RequestedRetry({ source: "timeline" }) }
+      : undefined;
+    const taskError = taskResult._tag === "Failure"
+      ? { message: "Could not load tasks.", retry: Message.RequestedTaskRetry() }
+      : undefined;
+    const loadError = timelineError ?? (tasksRequired && taskError
+      ? taskError
+        : schedule && habits._tag === "Failure"
+          ? { message: "Could not load habits.", retry: Message.RequestedRetry({ source: "habits" }) }
+          : (schedule && workouts._tag === "Failure") || (view === "workouts" && stats._tag === "Failure")
+            ? { message: "Could not load workouts.", retry: Message.RequestedRetry({ source: "workouts" }) }
+            : undefined);
+    const loading = (key: string, label: string, error?: typeof loadError) =>
+      error
+        ? h.div.class("flex flex-wrap items-center gap-[0.65rem]").children(
+            h.p.attr("role", "alert").children(error.message),
+            Button(h, { onPress: error.retry }).children("Try again"),
+          )
+        : Loading(h, { key, props: { variant: "inline", label } });
     const projectId = model.route._tag === "project" ? model.route.params.id : undefined;
     const project = data.projects.find(({ id }) => id === projectId);
     const opts = {
@@ -461,7 +552,7 @@ export const App = Html.component({
       : 0;
     const timerPrompt = model.timerPrompt;
     const confirming = model.deleteTarget !== null || timerPrompt !== null;
-    const weekDay = filter.week || today;
+    const weekDay = schedule?.week ?? today;
     const weekSelectedDay =
       model.route._tag === "week" ? (model.route.search.week ?? today) : today;
     const period =
@@ -491,9 +582,9 @@ export const App = Html.component({
             }
           : model.route._tag === "calendar"
             ? {
-                 title: monthTitle(filter.month),
+                   title: monthTitle(month),
                  badge: relativePeriodLabel(
-                   filter.month,
+                     month,
                    today.slice(0, 7),
                    1,
                    {
@@ -506,23 +597,34 @@ export const App = Html.component({
                 navigation: periodNavigation(
                   h,
                   "month",
-                  monthLinks(filter.month, model.route.search),
+                     monthLinks(month, model.route.search),
                 ),
               }
             : undefined;
     const createDay =
       view === "week"
         ? weekSelectedDay
-        : view === "calendar" && filter.month && !today.startsWith(filter.month)
-          ? `${filter.month}-01`
+        : view === "calendar" && !today.startsWith(month)
+           ? `${month}-01`
           : day;
     const page = () =>
       PlannerRoute.match(model.route, {
-        dashboard: () => DashboardView(h, day, model.now, opts),
+        dashboard: () => DashboardView(h, day, model.now, opts, {
+          inbox: taskResult._tag === "Success" ? undefined : panel(
+            h, "Inbox", taskError
+              ? loading("inbox", "Loading tasks…", taskError)
+              : recordListSkeleton(h, { label: "Loading tasks…", variant: "task" }),
+          ),
+          projects: timeline._tag === "Success" ? undefined : panel(
+            h, "Projects", timelineError
+              ? loading("projects", "Loading projects…", timelineError)
+              : recordListSkeleton(h, { label: "Loading projects…", variant: "project" }),
+          ),
+        }),
         project: () => ProjectView(h, project, opts),
         week: () => WeekView(h, weekDay, model.now, opts),
         day: () => DayView(h, day, model.now, opts),
-        calendar: () => CalendarView(h, filter.month, today, opts),
+        calendar: () => CalendarView(h, month, today, opts),
         workouts: (route) =>
           StatsView(
             h, data.overview, route.search, patch, opts, model.timeZone,
@@ -590,8 +692,7 @@ export const App = Html.component({
                       .children(RecordIcon(h, "close")),
                   ),
                 ),
-            result._tag === "Success" &&
-              view !== "workouts" && view !== "project" &&
+            ready && view !== "workouts" && view !== "project" &&
               CreateMenu(h, opts, createDay, {
                 dashboard: view === "dashboard",
                 compact: session !== undefined,
@@ -627,21 +728,10 @@ export const App = Html.component({
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(model.error)),
-          result._tag === "Failure"
-            ? h.div
-                .class("flex flex-wrap items-center gap-[0.65rem]")
-                .children(
-                  h.p
-                    .attr("role", "alert")
-                    .children("Could not load the planner."),
-                  Button(h, { onPress: Message.RequestedRetry() }).children(
-                    "Try again",
-                  ),
-                )
-            : result._tag !== "Success" &&
-              Loading(h, { props: { variant: "inline", label: "Loading…" } }),
-           result._tag === "Success" &&
-             (fullWidth ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page()) : page()),
+           view === "dashboard" ? page()
+             : !ready ? loading("planner", "Loading…", loadError)
+             : fullWidth ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page())
+             : page(),
           modal(h, {
              open: editor !== null && !model.editorClosing,
             title: editor

@@ -1,9 +1,20 @@
 import { Layer } from "effect";
 import { PlannerHttp } from "@/lib/api-client";
-import { MutatePlanner } from "./commands";
-import { LoadPlanner } from "./queries";
+import { MutateTask, TaskQuery } from "@/services/tasks/client";
+import { HabitQuery, MutateHabit } from "@/services/habits/client";
+import { TimelineQuery, MutateTimeline } from "@/services/timeline/client";
+import { WorkoutQuery, WorkoutStatsQuery, MutateWorkout } from "@/services/workouts/client";
 
-export const PlannerClientLive = Layer.merge(
-  LoadPlanner.live,
-  MutatePlanner.live,
-).pipe(Layer.provide(PlannerHttp.live));
+export const PlannerServices = Layer.mergeAll(
+  TaskQuery.live,
+  MutateTask.live,
+  HabitQuery.live,
+  MutateHabit.live,
+  TimelineQuery.live,
+  MutateTimeline.live,
+  WorkoutQuery.live,
+  WorkoutStatsQuery.live,
+  MutateWorkout.live,
+);
+
+export const PlannerClientLive = PlannerServices.pipe(Layer.provide(PlannerHttp.live));

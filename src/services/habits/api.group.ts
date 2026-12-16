@@ -6,9 +6,16 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import { Habit, HabitCompletion, HabitIdParams, HabitPayload } from "./schema";
+import { Habit, HabitCompletion, HabitIdParams, HabitOccurrence, HabitPayload, HabitScheduleQuery } from "./schema";
 
 export const HabitsApiGroup = HttpApiGroup.make("habits")
+  .add(
+    HttpApiEndpoint.get("scheduleHabits", "/api/habits/schedule", {
+      query: HabitScheduleQuery,
+      success: Schema.Array(HabitOccurrence),
+      error: HttpApiError.InternalServerError,
+    }).annotate(OpenApi.Exclude, true),
+  )
   .add(
     HttpApiEndpoint.delete("deleteHabit", "/api/habits/:id", {
       params: HabitIdParams,
