@@ -1,4 +1,3 @@
-import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
 import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { AssetLibraryActions } from "@krak-stack/registry/assets/library";
@@ -20,16 +19,9 @@ const IntakeAssetTable: Component.Mountable<
   Layer.Success<typeof assetLibraryLayer>
 > = AssetTable;
 
-// Connected AssetInput provides RunAssetUpload internally when given create access.
-const IntakeAssetInput = AssetInput as Component.Mountable<
-  Component.Props<typeof AssetInput>,
-  Component.Events<typeof AssetInput>,
-  Layer.Success<typeof assetLibraryLayer>
->;
-
 const tableAccess = {
   scopeKey: "planner-owner:intake",
-  permissions: ["list", "read", "delete"],
+  permissions: ["list", "read", "create", "delete"],
 } as const;
 
 const Message = UiSchema.TaggedEnum({
@@ -135,18 +127,6 @@ export const AssetsView = <Msg>(h: Html.H<Msg>) => h.div.class("grid min-w-0 gap
     props: {
       title: "Assets",
       description: "Store and manage original files.",
-    },
-    slots: {
-      actions: IntakeAssetInput(h, {
-        key: "library-upload",
-        props: {
-          label: "Upload files",
-          multiple: true,
-          uploadTrigger: "button",
-          dialogCloseIcon: true,
-          access: { scopeKey: "planner-owner:intake", permissions: ["create"] },
-        },
-      }),
     },
   }),
   PlannerAssetTable(h, { props: {} }),

@@ -13,14 +13,6 @@ const cents = (value: string) => {
     (Number(money[2].replaceAll(",", "")) * 100 + Number((money[3] ?? "").padEnd(2, "0")));
 };
 
-const inferBankType = (description: string, amount: number): typeof TransactionType.Type => {
-  if (amount < 0 && /^auto[-\s]+withdrawal\s+by\s+ws\s+investments$/i.test(description))
-    return "investment-contribution";
-  if (amount > 0 && /^direct\s+deposit\s+from\s+krak\s+consultant$/i.test(description))
-    return "income";
-  return "unclassified";
-};
-
 const validateRows = Effect.fn("Budgets.validateRows")(function* (rows: readonly unknown[], firstRow = 1) {
   if (rows.length === 0 || rows.length > maxBudgetRows)
     return yield* invalid(`A statement must contain 1–${maxBudgetRows} transactions.`);
@@ -53,7 +45,7 @@ export const parseBudgetCsv = Effect.fn("Budgets.parseCsv")(function* (text: str
     const categories = cell("categories").split(";").map((value) => value.trim()).filter(Boolean);
     return {
       date: cell("date"), description, cents: amount,
-      type: cell("type").toLowerCase() || inferBankType(description, amount),
+      type: cell("type").toLowerCase() || "unclassified",
       categories: category ? [category] : [...new Set(categories)],
     };
   }), 2);
@@ -72,7 +64,7 @@ const entry = (
   date: string, description: string, amount: number, type: typeof TransactionType.Type = "unclassified",
 ) => ({
   date, description, cents: amount,
-  type: type === "unclassified" ? inferBankType(description, amount) : type,
+  type,
   categories: [],
 });
 const splitLines = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -86,8 +78,8 @@ const readMoneyColumn = (lines: readonly string[]) => {
   }
   return amounts;
 };
-const reconciliation = (bank: string) => invalid(
-  `Could not reconcile the ${bank} statement. Check that all pages are present, or export a CSV.`,
+const reconciliation = () => invalid(
+  "Could not reconcile the statement. Check that all pages are present, or export a CSV.",
 );
 const statementEnd = (text: string, range: RegExp) => {
   const match = range.exec(text);
@@ -98,7 +90,7 @@ const descriptionsFrom = (text: string, heading: string, count: number) => {
   return start.trim().split(/\r?\n\s*\r?\n/).slice(0, count).map((s) => s.trim().replace(/\s+/g, " "));
 };
 
-const parseEq = Effect.fn("Budgets.parseEq")(function* (text: string) {
+const parseRunningBalance = Effect.fn("Budgets.parseRunningBalance")(function* (text: string) {
   const lines = splitLines(text);
   const year = /^([A-Z][a-z]+) (\d{4}) Statement$/m.exec(text);
   const start = lines.indexOf("Date Description");
@@ -107,7 +99,7 @@ const parseEq = Effect.fn("Budgets.parseEq")(function* (text: string) {
   const closing = cents(/^Closing balance\s+=\s+(\S+)$/m.exec(text)?.[1] ?? "");
   const deposits = cents(/^Total deposits\s+\+\s+(\S+)$/m.exec(text)?.[1] ?? "");
   const withdrawals = cents(/^Total withdrawals\s+-\s+(\S+)$/m.exec(text)?.[1] ?? "");
-  if (!year || start < 0 || end <= start) return yield* reconciliation("EQ Bank");
+  if (!year || start < 0 || end <= start) return yield* reconciliation();
   const dateRows = lines.slice(start + 1, end).flatMap((line) => {
     const row = /^([A-Z][a-z]{2} \d{1,2}) (.+)$/.exec(line);
     return row ? [{ date: row[1], description: row[2] }] : [];
@@ -118,7 +110,7 @@ const parseEq = Effect.fn("Budgets.parseEq")(function* (text: string) {
     if (/^Page \d+ of \d+$/.test(line)) break;
     const tokens = line.split(/\s+/);
     if (tokens.length > 2 || !tokens.every((token) => moneyLine.test(token)))
-      return yield* reconciliation("EQ Bank");
+      return yield* reconciliation();
     balances.push(cents(tokens.at(-1) ?? ""));
     credits.push(tokens.length === 2 ? cents(tokens[0]) : 0);
   }
@@ -126,24 +118,23 @@ const parseEq = Effect.fn("Budgets.parseEq")(function* (text: string) {
   if (balances.length !== dateRows.length || balances.at(-1) !== closing ||
       sum(amounts.filter((n) => n > 0)) !== deposits || -sum(amounts.filter((n) => n < 0)) !== withdrawals ||
       amounts.some((amount, index) => Math.max(0, amount) !== credits[index]))
-    return yield* reconciliation("EQ Bank");
+    return yield* reconciliation();
   return yield* validateRows(dateRows.map(({ date, description }, index) =>
-    entry(monthDay(date, Number(year[2]), monthNumber(year[1]), true), description, amounts[index],
-      /^interest received$/i.test(description) ? "income" : "unclassified"),
+    entry(monthDay(date, Number(year[2]), monthNumber(year[1]), true), description, amounts[index]),
   ));
 });
 
-const parseNeo = Effect.fn("Budgets.parseNeo")(function* (text: string) {
+const parseBalanceSummaryColumns = Effect.fn("Budgets.parseBalanceSummaryColumns")(function* (text: string) {
   const end = statementEnd(text, /[A-Z][a-z]{2} \d{1,2}, \d{4} - ([A-Z][a-z]{2}) \d{1,2}, (\d{4})/);
   const [summary, body] = text.split(/^\s*Transactions\s*$/m);
-  if (!body || !end || !summary.includes("New Amount Owing")) return yield* reconciliation("Neo");
+  if (!body || !end || !summary.includes("New Amount Owing")) return yield* reconciliation();
   const summaryAmounts = splitLines(summary.split("New Amount Owing")[1] ?? "").filter((line) => moneyLine.test(line)).map(cents);
   const lines = splitLines(body);
   const dateHeading = lines.indexOf("Date Posted Date");
   const descriptionHeading = lines.indexOf("Description");
   const amountHeading = lines.indexOf("Amount");
   if (dateHeading < 0 || descriptionHeading <= dateHeading || amountHeading <= descriptionHeading)
-    return yield* reconciliation("Neo");
+    return yield* reconciliation();
   const dates = lines.slice(dateHeading + 1, descriptionHeading).flatMap((line) => {
     const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2})$/.exec(line);
     return match ? [match[1]] : [];
@@ -152,26 +143,22 @@ const parseNeo = Effect.fn("Budgets.parseNeo")(function* (text: string) {
   const amounts = readMoneyColumn(lines.slice(amountHeading + 2));
   if (dates.length !== amounts.length || descriptions.length !== dates.length ||
       sum(amounts) !== summaryAmounts[0] - summaryAmounts[8])
-    return yield* reconciliation("Neo");
-  return yield* validateRows(dates.map((date, index) => {
-    const description = descriptions[index];
-    const amount = amounts[index];
-    const type = /^Payment Received\b/i.test(description) && amount > 0 ? "transfer"
-      : /^Interest Charged\b/i.test(description) && amount < 0 ? "expense" : "unclassified";
-    return entry(monthDay(date, end.year, end.endMonth), description, amount, type);
-  }));
+    return yield* reconciliation();
+  return yield* validateRows(dates.map((date, index) =>
+    entry(monthDay(date, end.year, end.endMonth), descriptions[index], amounts[index]),
+  ));
 });
 
-const parseWealthsimple = Effect.fn("Budgets.parseWealthsimple")(function* (text: string) {
+const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")(function* (text: string) {
   const end = statementEnd(text, /[A-Z][a-z]{2} \d{1,2} [—–-] ([A-Z][a-z]{2}) \d{1,2}, (\d{4})/);
   const [summary, body] = text.split(/^\s*Activity\s*$/m);
-  if (!body || !end) return yield* reconciliation("Wealthsimple");
+  if (!body || !end) return yield* reconciliation();
   const lines = splitLines(body);
   const datesAt = lines.indexOf("TRANS. DATE POSTED DATE TYPE");
   const detailsAt = lines.indexOf("DETAILS");
   const amountsAt = lines.indexOf("AMOUNT ($CAD)");
   if (datesAt < 0 || detailsAt <= datesAt || amountsAt <= detailsAt)
-    return yield* reconciliation("Wealthsimple");
+    return yield* reconciliation();
   const dates = lines.slice(datesAt + 1, detailsAt).flatMap((line) => {
     const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2}) (.+)$/.exec(line);
     return match ? [{ date: match[1], kind: match[2] }] : [];
@@ -183,7 +170,7 @@ const parseWealthsimple = Effect.fn("Budgets.parseWealthsimple")(function* (text
   const totals = splitLines(summary).filter((line) => moneyLine.test(line)).map(cents).slice(-3);
   if (dates.length !== amounts.length || descriptions.length !== dates.length ||
       -sum(amounts.filter((n) => n < 0)) !== totals[0] || -sum(amounts.filter((n) => n > 0)) !== totals[1])
-    return yield* reconciliation("Wealthsimple");
+    return yield* reconciliation();
   return yield* validateRows(dates.map(({ date, kind }, index) => {
     const amount = amounts[index];
     const type = /^Payment$/i.test(kind) && amount > 0 ? "transfer"
@@ -195,11 +182,14 @@ const parseWealthsimple = Effect.fn("Budgets.parseWealthsimple")(function* (text
 
 const pdfHeader = /^date\s+description\s+amount$/i;
 export const parseBudgetPdfText = Effect.fn("Budgets.parsePdfText")(function* (text: string) {
-  if (text.includes("EQ Bank") && text.includes("Activity details")) return yield* parseEq(text);
-  if (text.includes("Neo Financial") && text.includes("Date Posted Date")) return yield* parseNeo(text);
-  if (text.includes("Wealthsimple") && text.includes("TRANS. DATE POSTED DATE TYPE"))
-    return yield* parseWealthsimple(text);
-  const [header, ...body] = splitLines(text);
+  const lines = splitLines(text);
+  if (lines.includes("Date Description") && lines.includes("Deposits Balance"))
+    return yield* parseRunningBalance(text);
+  if (lines.includes("Date Posted Date") && text.includes("New Amount Owing"))
+    return yield* parseBalanceSummaryColumns(text);
+  if (lines.includes("TRANS. DATE POSTED DATE TYPE") && lines.includes("AMOUNT ($CAD)"))
+    return yield* parseTypedActivityColumns(text);
+  const [header, ...body] = lines;
   if (!header || !pdfHeader.test(header))
     return yield* invalid("Unsupported PDF layout. Try a text PDF headed Date Description Amount, or export a CSV.");
   return yield* validateRows(body.filter((line) => !pdfHeader.test(line)).map((line) => {

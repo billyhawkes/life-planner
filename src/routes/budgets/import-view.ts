@@ -98,7 +98,9 @@ export const BudgetImportView = Html.component({
     },
     library: {
       query: AssetList, restore: false,
-      args: ({ model }) => model.statementOpen ? { scopeKey: "planner-owner:intake", showFiles: false } : undefined,
+      args: ({ model }) => model.statementOpen
+        ? { scopeKey: "planner-owner:intake", showFiles: model.accountDraft !== null }
+        : undefined,
     },
   },
 }).make({

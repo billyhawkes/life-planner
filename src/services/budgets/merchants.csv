@@ -1,13 +1,15 @@
-alias,match,category
+alias,match,category,type,direction
 SHOXS BILLIARD LOUNGE,exact,Dining
 LS BANTYS ROOST GOLF,exact,Entertainment
 SUBWAY 52944,exact,Dining
 GOOGLE *YOUTUBEPREMIUM,exact,Entertainment
-CLOUDFLARE SAN FRANCISCO USA,exact,Software
-INTEREST RECEIVED,contains,Interest
-INTEREST EARNED,contains,Interest
-INTEREST PAID TO YOU,contains,Interest
-INTEREST CHARGED,contains,Bank fees
+CLOUDFLARE,contains,Software,expense
+AUTO WITHDRAWAL BY WS INVESTMENTS,exact,Investments,investment-contribution,debit
+DIRECT DEPOSIT FROM KRAK CONSULTANT,exact,Income,income,credit
+INTEREST RECEIVED,contains,Interest,income
+INTEREST EARNED,contains,Interest,income
+INTEREST PAID TO YOU,contains,Interest,income
+INTEREST CHARGED,contains,Bank fees,expense
 ANNUAL FEE,contains,Bank fees
 OVERDRAFT FEE,contains,Bank fees
 SERVICE CHARGE,contains,Bank fees

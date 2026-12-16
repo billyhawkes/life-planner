@@ -35,7 +35,10 @@ tab lists saved account names, notes, and clickable URLs.
    Subscription. Uncheck any rows you want to exclude, then confirm.
 
 Edit the built-in [merchant catalog](../src/services/budgets/merchants.csv)
-to change category suggestions. Its columns are `alias,match,category`.
+to change import suggestions. Its columns are `alias,match,category,type,direction`.
+Leave `type` blank or omit it on a row to suggest only a category. A type
+suggestion applies only to unclassified transactions with a compatible amount sign.
+Set `direction` to `credit` or `debit` to restrict a rule to that amount sign.
 Use `exact` by default, `starts_with` for a descriptor with a variable
 suffix, or `contains` for a whole-word phrase anywhere in the descriptor.
 Exact matches win, followed by the longest matching prefix, then the first
@@ -47,8 +50,8 @@ catalog is needed. Explicit transaction CSV categories are preserved, and
 unknown merchants are left uncategorized unless a transaction type supplies
 a default. Categories do not change how transactions affect cash flow.
 
-PDF support covers the tested EQ Bank savings, Neo credit, and Wealthsimple
-credit layouts, with reconciliation against statement totals. A basic text
+PDF layouts are recognized by their headings, not the issuer: running-balance,
+balance-summary, and typed-activity layouts are reconciled against statement totals. A basic text
 PDF headed `Date Description Amount` with one ISO-dated row per line also
 works. Use a CSV for scanned PDFs, BMO, or other unsupported layouts.
 

@@ -2,7 +2,7 @@ import { BunServices } from "@effect/platform-bun";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { BudgetAccount, BudgetAccountId, BudgetConfirmation, BudgetImportError, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "./schema";
-import { loadMerchantMatcher, suggestBudgetCategory } from "./categories";
+import { loadMerchantMatcher, suggestBudgetDefaults } from "./categories";
 
 const Empty = Schema.Struct({}).annotate({ identifier: "ListBudgetTransactions" });
 const AccountRequest = Schema.Struct({ accountId: BudgetAccountId })
@@ -17,7 +17,7 @@ export const budgetRowKey = (row: { date: string; cents: number; description: st
 export class Budgets extends Context.Service<Budgets>()("Budgets", {
   make: Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const suggestCategory = suggestBudgetCategory(yield* loadMerchantMatcher);
+    const suggestDefaults = suggestBudgetDefaults(yield* loadMerchantMatcher);
     const listAccounts = SqlSchema.findAll({
       Request: Empty,
       Result: BudgetAccount,
@@ -114,14 +114,10 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
         accountId: account.id,
         hash: input.hash,
         alreadyImported,
-        rows: input.rows.map((row) => {
-          const suggestion = suggestCategory(row);
-          return {
-            ...row,
-            categories: row.categories.length > 0 ? row.categories : suggestion ? [suggestion] : [],
-            possibleDuplicate: keys.has(budgetRowKey(row)),
-          };
-        }),
+        rows: input.rows.map((row) => ({
+          ...suggestDefaults(row),
+          possibleDuplicate: keys.has(budgetRowKey(row)),
+        })),
       };
     });
     return { list, listAccounts, createAccount, updateAccount, preview, applyImport };

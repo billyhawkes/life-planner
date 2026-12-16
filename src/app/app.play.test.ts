@@ -400,6 +400,7 @@ const testFileImport = (withStatements = false) => Layer.mergeAll(
                     id: logoAssetId,
                     name: "Bank.png",
                     mimeType: "image/png",
+                    url: `/api/assets/${logoAssetId}/file`,
                     byteSize: 16,
                     createdAt: "2026-12-01T00:00:00.000Z",
                     updatedAt: "2026-12-01T00:00:00.000Z",
@@ -479,6 +480,18 @@ it.layer(TestApp(statementUrl), { buildPerTest: true })("Statement import link",
 });
 
 it.layer(TestApp("/assets"), { buildPerTest: true })("Assets", (it) => {
+  it.effect("stages a file dropped onto the library table", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const uploader = HtmlLocator.role("dialog", { name: "Upload files" });
+      yield* play.expect(uploader).toBeAbsent();
+      yield* play.drop(HtmlLocator.role("table"), {
+        files: [new File(["date,amount"], "Dropped statement.csv", { type: "text/csv" })],
+      });
+      yield* play.expect(Locator.inside(uploader, Locator.text("Dropped statement.csv"))).toExist();
+    }),
+  );
+
   it.effect("keeps the library and uploader alongside the global Create menu", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
@@ -655,7 +668,12 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
       const chooseLogo = HtmlLocator.role("combobox", { name: "Choose logo" });
       yield* play.click(Locator.inside(dialog, chooseLogo));
       yield* play.expect(HtmlLocator.role("option", { name: /November statement/ })).toBeAbsent();
-      yield* play.click(HtmlLocator.role("option", { name: /Bank\.png/ }));
+      const logoOption = HtmlLocator.role("option", { name: /Bank\.png/ });
+      const src = `/api/assets/${logoAssetId}/file`;
+      const previewSrc = `${src}?v=${Date.parse("2026-12-01T00:00:00.000Z")}`;
+      yield* play.expect(Locator.inside(logoOption, Locator.tag("img"))).toHaveAttribute("src", previewSrc);
+      yield* play.click(logoOption);
+      yield* play.expect(Locator.inside(dialog, Locator.tag("img"))).toHaveAttribute("src", previewSrc);
       yield* play.click(button("Save account"));
       yield* play.expect(dialog).toBeAbsent();
       yield* play.expect(HtmlLocator.role("cell", { name: "Travel card" })).toExist();
@@ -666,7 +684,6 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
       const accountCell = HtmlLocator.role("cell", { name: "Travel card" });
       const logo = Locator.inside(accountCell, Locator.tag("img"));
       yield* play.expect(accountCell).toExist();
-      const src = `/api/assets/${logoAssetId}/file`;
       yield* play.expect(logo).toHaveAttribute("src", src);
       yield* play.click(HtmlLocator.role("tab", { name: "Accounts" }));
       yield* play.click(button("Actions: Travel card"));

@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Schema, Stream } from "effect";
 import { Csv } from "effect/encoding";
 import { fileURLToPath } from "node:url";
-import { MerchantCatalog, type BudgetRow } from "./schema";
+import { MerchantCatalog, typesForAmount, type BudgetRow } from "./schema";
 
 const normalizeMerchant = (description: string) =>
   description.normalize("NFKD").toLowerCase().replace(/\p{M}+/gu, "")
@@ -13,15 +13,19 @@ export const merchantMatcher = Effect.fnUntraced(function* (csv: string) {
     Stream.runCollect,
     Effect.flatMap(Schema.decodeUnknownEffect(MerchantCatalog)),
   );
-  const rules = rows.map(([alias, match, category]) => ({ alias: normalizeMerchant(alias), match, category }));
-  const exact = new Map(rules.filter(({ match }) => match === "exact").map(({ alias, category }) => [alias, category]));
+  const rules = rows.map(([alias, match, category, type, direction]) => ({
+    alias: normalizeMerchant(alias), match, category, type, direction,
+  }));
+  const exact = rules.filter(({ match }) => match === "exact");
   const prefixes = rules.filter(({ match }) => match === "starts_with").sort((a, b) => b.alias.length - a.alias.length);
   const phrases = rules.filter(({ match }) => match === "contains");
-  return (description: string) => {
+  return (description: string, cents: number) => {
     const merchant = normalizeMerchant(description);
-    return exact.get(merchant)
-      ?? prefixes.find(({ alias }) => merchant === alias || merchant.startsWith(`${alias} `))?.category
-      ?? phrases.find(({ alias }) => ` ${merchant} `.includes(` ${alias} `))?.category
+    const direction = cents > 0 ? "credit" : "debit";
+    const applies = (rule: typeof rules[number]) => !rule.direction || rule.direction === direction;
+    return exact.findLast((rule) => applies(rule) && rule.alias === merchant)
+      ?? prefixes.find((rule) => applies(rule) && (merchant === rule.alias || merchant.startsWith(`${rule.alias} `)))
+      ?? phrases.find((rule) => applies(rule) && ` ${merchant} `.includes(` ${rule.alias} `))
       ?? null;
   };
 });
@@ -32,11 +36,15 @@ export const loadMerchantMatcher = Effect.gen(function* () {
   return yield* merchantMatcher(catalog);
 });
 
-export const suggestBudgetCategory = (matchMerchant: Effect.Success<typeof loadMerchantMatcher>) =>
-  ({ description, type }: Pick<typeof BudgetRow.Type, "description" | "type">) => {
-    if (type === "transfer") return "Transfers";
-    if (type === "investment-contribution" || type === "investment-withdrawal") return "Investments";
-    const suggestion = matchMerchant(description);
-    if (type === "income") return suggestion === "Interest" ? suggestion : "Income";
-    return suggestion;
+export const suggestBudgetDefaults = (matchMerchant: Effect.Success<typeof loadMerchantMatcher>) =>
+  (row: typeof BudgetRow.Type): typeof BudgetRow.Type => {
+    const merchant = matchMerchant(row.description, row.cents);
+    const suggestedType = merchant?.type;
+    const type = row.type === "unclassified" && suggestedType && typesForAmount(row.cents).includes(suggestedType)
+      ? suggestedType : row.type;
+    const category = type === "transfer" ? "Transfers"
+      : type === "investment-contribution" || type === "investment-withdrawal" ? "Investments"
+      : type === "income" && merchant?.category !== "Interest" ? "Income"
+      : merchant?.category;
+    return { ...row, type, categories: row.categories.length ? row.categories : category ? [category] : [] };
   };

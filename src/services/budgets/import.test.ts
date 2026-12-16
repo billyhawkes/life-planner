@@ -31,7 +31,7 @@ describe("statement parsing", () => {
     }
   });
 
-  it("classifies known bank descriptions only in the expected direction and preserves explicit types", async () => {
+  it("leaves missing CSV types unclassified and preserves explicit types", async () => {
     const csv = `date,description,amount,type
 2026-11-01,Auto-withdrawal by WS Investments,-50,
 2026-11-01,Direct deposit from KRAK CONSULTANT,100,
@@ -40,16 +40,8 @@ describe("statement parsing", () => {
 2026-11-03,Auto-withdrawal by WS Investments,-50,transfer`;
     const rows = await Effect.runPromise(parseBudgetCsv(csv));
     expect(rows.map(({ type }) => type)).toEqual([
-      "investment-contribution", "income", "unclassified", "unclassified", "transfer",
+      "unclassified", "unclassified", "unclassified", "unclassified", "transfer",
     ]);
-  });
-
-  it("classifies the same descriptions in PDF statements", async () => {
-    const text = `Date Description Amount
-2026-11-01 Auto-withdrawal by WS Investments -50.00
-2026-11-01 Direct deposit from KRAK CONSULTANT +100.00`;
-    const rows = await Effect.runPromise(parseBudgetPdfText(text));
-    expect(rows.map(({ type }) => type)).toEqual(["investment-contribution", "income"]);
   });
 
   it("preserves repeat purchases as separate rows", async () => {
@@ -57,6 +49,78 @@ describe("statement parsing", () => {
     const rows = await Effect.runPromise(parseBudgetPdfText(text));
     expect(rows).toHaveLength(2);
     expect(rows[0]).toEqual(rows[1]);
+  });
+
+  it("recognizes a balance-summary layout without an issuer and reconciles its totals", async () => {
+    const text = `Nov 1, 2026 - Nov 30, 2026
+New Amount Owing
+11.75
+0.00
+0.00
+0.00
+0.00
+0.00
+0.00
+0.00
+0.00
+Transactions
+Date Posted Date
+Nov 1 Nov 2
+Nov 3 Nov 4
+Description
+Coffee Shop
+
+Payment Received - Thank You
+
+Amount
+CAD
+-8.25
+20.00`;
+    expect(await Effect.runPromise(parseBudgetPdfText(text))).toEqual([
+      { date: "2026-11-02", description: "Coffee Shop", cents: -825, type: "unclassified", categories: [] },
+      { date: "2026-11-04", description: "Payment Received - Thank You", cents: 2000, type: "unclassified", categories: [] },
+    ]);
+    const error = await Effect.runPromise(Effect.flip(parseBudgetPdfText(text.replace("11.75", "12.75"))));
+    expect(error.message).toContain("Could not reconcile the statement");
+  });
+
+  it("recognizes the running-balance layout without an issuer", async () => {
+    const text = `November 2026 Statement
+Opening balance 10.00
+Closing balance = 15.00
+Total deposits + 5.00
+Total withdrawals - 0.00
+Date Description
+Nov 2 Deposit
+Deposits Balance
+5.00 15.00`;
+    expect(await Effect.runPromise(parseBudgetPdfText(text))).toMatchObject([
+      { date: "2026-11-02", description: "Deposit", cents: 500 },
+    ]);
+  });
+
+  it("reads explicit types in an issuer-free typed-activity layout", async () => {
+    const text = `Nov 1 — Nov 30, 2026
+8.25
+-20.00
+-11.75
+Activity
+TRANS. DATE POSTED DATE TYPE
+Nov 1 Nov 2 Purchase
+Nov 3 Nov 4 Payment
+DETAILS
+Coffee Shop
+
+Card Payment
+
+AMOUNT ($CAD)
+8.25
+-20.00`;
+    const rows = await Effect.runPromise(parseBudgetPdfText(text));
+    expect(rows.map(({ cents, type }) => ({ cents, type }))).toEqual([
+      { cents: -825, type: "expense" },
+      { cents: 2000, type: "transfer" },
+    ]);
   });
 
   it("rejects an unsupported or partially read PDF instead of silently dropping lines", async () => {

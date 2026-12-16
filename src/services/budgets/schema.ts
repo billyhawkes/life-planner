@@ -9,15 +9,6 @@ export const budgetCategories = [
   "Income", "Interest", "Bank fees", "Transfers", "Investments", "Other",
 ] as const;
 
-export const MerchantCatalog = Schema.TupleWithRest(
-  Schema.Tuple([Schema.Tuple([Schema.Literal("alias"), Schema.Literal("match"), Schema.Literal("category")])]),
-  [Schema.Tuple([
-    Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
-    Schema.Literals(["exact", "starts_with", "contains"]),
-    Schema.Literals(budgetCategories),
-  ])],
-).annotate({ identifier: "BudgetMerchantCatalog" });
-
 const BudgetAccountName = Schema.Trimmed.check(
   Schema.isMinLength(1), Schema.isMaxLength(100),
 ).annotate({ identifier: "BudgetAccountName" });
@@ -60,6 +51,20 @@ export const TransactionType = Schema.Literals([
   "unclassified", "income", "expense", "refund", "transfer",
   "investment-contribution", "investment-withdrawal",
 ]).annotate({ identifier: "BudgetTransactionType" });
+
+export const MerchantCatalog = Schema.TupleWithRest(
+  Schema.Tuple([Schema.Tuple([
+    Schema.Literal("alias"), Schema.Literal("match"), Schema.Literal("category"), Schema.Literal("type"),
+    Schema.Literal("direction"),
+  ])]),
+  [Schema.Tuple([
+    Schema.Trimmed.check(Schema.isMinLength(1), Schema.isMaxLength(500)),
+    Schema.Literals(["exact", "starts_with", "contains"]),
+    Schema.Literals(budgetCategories),
+    Schema.optionalKey(Schema.Union([TransactionType, Schema.Literal("")])),
+    Schema.optionalKey(Schema.Literals(["credit", "debit", ""])),
+  ])],
+).annotate({ identifier: "BudgetMerchantCatalog" });
 
 export const typesForAmount = (cents: number): readonly (typeof TransactionType.Type)[] => [
   "unclassified", "transfer",
