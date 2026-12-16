@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from "@/components/effectcn/select";
 import { panelClass } from "@/components/panel";
+import type { Options } from "@/components/records";
 import { workoutActivityIcon } from "@/components/workout-icon";
 import {
   defaultWorkoutActivity,
@@ -274,13 +275,14 @@ export const StatsView = <Msg>(
   overview: PlannerSnapshot["overview"],
   search: Search,
   change: (search: Search) => Msg,
-  rangePopup: { open: boolean; opened: Msg; closed: Msg },
+  menus: Pick<Options<Msg>, "openMenu" | "menuOpened" | "menuClosed">,
   timeZone: string,
 ): View.Content<Msg> => {
   if (!overview) return h.p.children("No workout data.");
   const selectedActivity = workoutActivity(search.activity ?? defaultWorkoutActivity.value);
   const activity = selectedActivity.value;
   const activities = workoutActivityChoices([...overview.activityTypes, activity]);
+  const ActivityIcon = workoutActivityIcon(activity);
   const withDistance = overview.trends.filter(
     (workout) => (workout.distanceKilometres ?? 0) > 0,
   );
@@ -294,7 +296,7 @@ export const StatsView = <Msg>(
     return search._tag === "Some" ? change(search.value) : undefined;
   };
   const workouts = metric === "duration" ? overview.trends : withDistance;
-  return h.div.class("grid min-w-0 gap-4").children(
+  const overviewContent = h.div.class("grid min-w-0 gap-4").children(
     h.section.children(
       h.h2.class("mb-[0.65rem] font-[650]").children("Workout overview"),
       h.div
@@ -343,15 +345,53 @@ export const StatsView = <Msg>(
             .class("mt-2 flex flex-wrap items-center gap-[0.65rem]")
             .children(
               Select(h, {
+                key: "activity",
                 props: {
-                  value: range,
-                  items: ranges,
-                  open: rangePopup.open,
+                  value: activity,
+                  items: activities,
+                  open: menus.openMenu === "stats-activity",
                   alignItemWithTrigger: false,
                 },
                 onEmit: {
-                  RequestedOpen: () => rangePopup.opened,
-                  RequestedClose: () => rangePopup.closed,
+                  RequestedOpen: () => menus.menuOpened("stats-activity"),
+                  RequestedClose: () => menus.menuClosed("stats-activity"),
+                  Picked: ({ value }) => changeSearch({ activity: value }),
+                  Settled: () => undefined,
+                },
+                view: (select) =>
+                  h.div.children(
+                    SelectTrigger(h, select, { size: "sm" })
+                      .attr("aria-label", "Chart activity")
+                      .children(
+                        ActivityIcon(h, { size: 15 }),
+                        SelectValue(h, select, { class: "flex-1 text-start" }),
+                        SelectIcon(h, select),
+                      ),
+                    SelectPositioner(h, select)?.children(
+                      SelectPopup(h, select, { size: "sm" }).children(
+                        activities.map(({ value, label }) => {
+                          const Icon = workoutActivityIcon(value);
+                          return SelectItem(h, select, { value }).children(
+                            Icon(h, { size: 15 }),
+                            SelectItemText(h, select).children(label),
+                            SelectItemIndicator(h, select, { value }),
+                          );
+                        }),
+                      ),
+                    ),
+                  ),
+              }),
+              Select(h, {
+                key: "range",
+                props: {
+                  value: range,
+                  items: ranges,
+                  open: menus.openMenu === "stats-range",
+                  alignItemWithTrigger: false,
+                },
+                onEmit: {
+                  RequestedOpen: () => menus.menuOpened("stats-range"),
+                  RequestedClose: () => menus.menuClosed("stats-range"),
                   Picked: ({ value }) => changeSearch({ range: value }),
                   Settled: () => undefined,
                 },
@@ -376,72 +416,61 @@ export const StatsView = <Msg>(
         ),
         h.section.class("px-4").children(
           Tabs(h, {
-            key: "activity",
+            key: "metric",
             props: {
-              value: activity,
-               tabs: activities.map(({ value }) => ({ value })),
+              value: metric,
+              tabs: [{ value: "pace" }, { value: "distance" }, { value: "duration" }],
             },
             onEmit: {
-              Selected: ({ value }) => changeSearch({ activity: value }),
+              Selected: ({ value }) => changeSearch({ metric: value }),
             },
             view: (tabs) =>
               TabsRoot(h, tabs).children(
-                 TabsList(h, tabs, { class: "min-w-0 overflow-x-auto" })
-                  .attr("aria-label", "Chart activity")
+                TabsList(h, tabs)
+                  .attr("aria-label", "Chart metric")
                   .children(
-                     activities.map(({ value, label }) => {
-                      const Icon = workoutActivityIcon(value);
-                      return TabsTab(h, tabs, { value })
-                        .key(value)
-                        .children(Icon(h, { size: 15 }), label);
-                    }),
+                    TabsTab(h, tabs, { value: "pace" }).children("Pace"),
+                    TabsTab(h, tabs, { value: "distance" }).children("Distance"),
+                    TabsTab(h, tabs, { value: "duration" }).children("Duration"),
                     TabsIndicator(h, tabs),
                   ),
-                TabsPanel(h, tabs, { value: activity })?.children(
-                  Tabs(h, {
-                    key: "metric",
-                    props: {
-                       value: metric,
-                       tabs: [{ value: "pace" }, { value: "distance" }, { value: "duration" }],
-                    },
-                    onEmit: {
-                      Selected: ({ value }) => changeSearch({ metric: value }),
-                    },
-                    view: (tabs) =>
-                      TabsRoot(h, tabs).children(
-                        TabsList(h, tabs)
-                          .attr("aria-label", "Chart metric")
-                          .children(
-                            TabsTab(h, tabs, { value: "pace" }).children(
-                              "Pace",
-                            ),
-                             TabsTab(h, tabs, { value: "distance" }).children(
-                               "Distance",
-                             ),
-                             TabsTab(h, tabs, { value: "duration" }).children("Duration"),
-                            TabsIndicator(h, tabs),
-                          ),
-                        TabsPanel(h, tabs, {
-                           value: metric,
-                        })?.children(
-                          workouts.length > 0
-                            ? Chart(h, {
-                                 key: `${activity}:${metric}:${range}`,
-                                 props: { workouts, metric },
-                              })
-                            : h.p.children(
-                                 metric === "duration"
-                                   ? "Complete a workout of this type to see your trends."
-                                   : "No completed workouts with recorded distance. Try Duration to see sessions without distance.",
-                              ),
-                        ),
+                TabsPanel(h, tabs, { value: metric })?.children(
+                  workouts.length > 0
+                    ? Chart(h, {
+                        key: `${activity}:${metric}:${range}`,
+                        props: { workouts, metric },
+                      })
+                    : h.p.children(
+                        metric === "duration"
+                          ? "Complete a workout of this type to see your trends."
+                          : "No completed workouts with recorded distance. Try Duration to see sessions without distance.",
                       ),
-                  }),
                 ),
               ),
           }),
         ),
       ),
-    workoutTable(h, overview.recentWorkouts, timeZone),
   );
+  return Tabs(h, {
+    key: "workouts",
+    props: {
+      value: search.tab ?? "overview",
+      tabs: [{ value: "overview" }, { value: "log" }],
+    },
+    onEmit: {
+      Selected: ({ value }) => changeSearch({ tab: value }),
+    },
+    view: (tabs) =>
+      TabsRoot(h, tabs, { class: "min-w-0" }).children(
+        TabsList(h, tabs).attr("aria-label", "Workout views").children(
+          TabsTab(h, tabs, { value: "overview" }).children("Overview"),
+          TabsTab(h, tabs, { value: "log" }).children("Log"),
+          TabsIndicator(h, tabs),
+        ),
+        TabsPanel(h, tabs, { value: "overview" })?.children(overviewContent),
+        TabsPanel(h, tabs, { value: "log" })?.children(
+          workoutTable(h, overview.recentWorkouts, timeZone),
+        ),
+      ),
+  });
 };

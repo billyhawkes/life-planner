@@ -525,20 +525,16 @@ export const App = Html.component({
         calendar: () => CalendarView(h, filter.month, today, opts),
         workouts: (route) =>
           StatsView(
-            h, data.overview, route.search, patch,
-            {
-              open: model.openMenu === "stats-range",
-              opened: opts.menuOpened("stats-range"),
-              closed: opts.menuClosed("stats-range"),
-            },
-            model.timeZone,
+            h, data.overview, route.search, patch, opts, model.timeZone,
           ),
       });
+    const fullWidth = view === "week" || view === "calendar";
     return SidebarLayout(h, {
       props: {
         currentPath: PlannerRoute.print(model.route),
         contentClassName:
-          "mx-auto grid w-full max-w-[92rem] min-w-0 content-start gap-4 p-[clamp(1rem,3vw,2.25rem)]",
+          "mx-auto grid w-full min-w-0 content-start gap-4 p-(--planner-gutter) [--planner-gutter:clamp(1rem,3vw,2.25rem)]" +
+          (fullWidth ? " pb-0" : " max-w-[92rem]"),
         groups: sidebarGroups,
       },
       slots: {
@@ -609,16 +605,21 @@ export const App = Html.component({
             }),
           ),
         content: [
-          SidebarPageHeader(h, {
-            props: {
-               title: view === "project" ? (project?.name ?? "Project") : (period?.title ?? labels[view]),
-               badge: period?.badge ? { label: period.badge } : undefined,
-              description: descriptions[view],
-            },
-            slots: {
-              actions: view === "workouts" ? WorkoutsImport(h, { props: {} }) : period?.navigation,
-            },
-          }),
+           SidebarPageHeader(h, {
+             props: {
+                title: view === "project" ? (project?.name ?? "Project") : (period?.title ?? labels[view]),
+                badge: period?.badge ? { label: period.badge } : undefined,
+               description: descriptions[view],
+               classes: period?.badge ? {
+                 headerMain: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [&>span]:order-1",
+                 headerText: "contents",
+                 description: "order-2 w-full text-sm text-muted-foreground",
+               } : undefined,
+             },
+             slots: {
+               actions: view === "workouts" ? WorkoutsImport(h, { props: {} }) : period?.navigation,
+             },
+           }),
           model.notice && h.p.attr("role", "status").children(model.notice),
           model.error &&
             !model.editor &&
@@ -639,7 +640,8 @@ export const App = Html.component({
                 )
             : result._tag !== "Success" &&
               Loading(h, { props: { variant: "inline", label: "Loading…" } }),
-          result._tag === "Success" && page(),
+           result._tag === "Success" &&
+             (fullWidth ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page()) : page()),
           modal(h, {
              open: editor !== null && !model.editorClosing,
             title: editor

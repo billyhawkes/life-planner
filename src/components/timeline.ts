@@ -383,25 +383,13 @@ export const weekTimeline = <Msg>(
   const today = plannerDate(now, options.timeZone);
   const plans = new Map(options.data.days.map((plan) => [plan.date, plan]));
   return h.section.class("grid min-w-0 gap-2").children(
-    h.div
-      .class("flex flex-wrap items-center justify-between gap-2")
-      .children(
-        h.p
-          .attr("id", "week-timeline-help")
-          .class("text-xs text-muted-foreground")
-          .children(
-             "Select an hour to add time. Drag a finished block to move it, or drag its top or bottom edge to resize it. Use Alt + arrow keys to move it by keyboard.",
-          ),
-        addTime(h, dates.includes(today) ? today : week, options),
-      ),
     h.section
       .class(
         insetFocusClass,
-        "overflow-x-auto overscroll-x-contain border bg-card",
+        "overflow-x-auto overscroll-x-contain border bg-background",
       )
       .attr("tabindex", "0")
       .attr("aria-label", "Weekly timeline columns")
-      .attr("aria-describedby", "week-timeline-help")
       .attr("data-timeline-busy", options.busy ? "" : undefined)
       .onMount(trackPointer(options))
       .children(
@@ -413,7 +401,7 @@ export const weekTimeline = <Msg>(
             h.div
               .key("time-scale")
               .class(
-                "sticky start-0 z-10 row-span-2 grid grid-rows-subgrid border-e bg-card",
+                 "sticky start-0 z-10 row-span-2 grid grid-rows-subgrid border-e bg-background",
               )
               .attr("aria-hidden", "true")
               .children(
@@ -441,16 +429,16 @@ export const weekTimeline = <Msg>(
                return recordDropDay(h, day, options)
                 .key(day)
                 .class(
-                  "row-span-2 grid min-w-0 grid-rows-subgrid border-e last:border-e-0",
+                  "row-span-2 grid min-w-0 grid-rows-subgrid border-e bg-card last:border-e-0",
                 )
                 .children(
-                  h.div.class("flex flex-col border-b bg-card").children(
+                  h.div.class("flex flex-col border-b").children(
                     h.header
                       .class(
                          "flex min-h-13 items-center justify-between gap-2 border-b px-2.5 py-2",
                         day === today
                           ? "bg-accent text-accent-foreground shadow-[inset_0_2px_var(--primary)]"
-                          : "bg-muted",
+                          : "bg-background",
                       )
                       .children(
                         h.time
@@ -478,7 +466,7 @@ export const weekTimeline = <Msg>(
                       ),
                       plan && dayPlan(h, plan, options, "compact"),
                      h.p
-                       .class(summaryClass, "mt-auto bg-muted px-2.5 py-1")
+                       .class(summaryClass, "mt-auto bg-background px-2.5 py-1")
                       .children(total(day, now, options)),
                   ),
                   dayGrid(h, day, now, options, dates),

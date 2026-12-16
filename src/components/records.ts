@@ -6,7 +6,8 @@ import {
   Progress,
 } from "effect/ui/kit";
 import { DateTime } from "effect";
-import { GripVertical } from "@krak-stack/registry/lucide-effect";
+import { FolderOpen, GripVertical } from "@krak-stack/registry/lucide-effect";
+import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
   CheckboxIndicator,
@@ -265,7 +266,7 @@ const recordItem = <Msg>(
             meter?: View.Content<Msg> | undefined;
           }
         | RecordCompletion & { editor: Editor } & (
-            | { variant: "task"; projectName: string | undefined }
+            | { variant: "task"; project: Project | undefined; date: string | null }
             | { variant: "workout" | "habit"; icon: View.Content<Msg> }
           )
       )
@@ -291,16 +292,30 @@ const recordItem = <Msg>(
 
   const { name, notes, size, drag } = item;
   const small = size === "small";
+  const badgeSize = small ? "sm" : "lg";
   const project = item.variant === "project";
+  const taskProject = item.variant === "task" ? item.project : undefined;
+  const taskDate = item.variant === "task" ? item.date : null;
+  const taskDateLabel = taskDate && new Date(`${taskDate}T00:00:00Z`).toLocaleDateString("en", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  });
+  const hasTaskBadges = taskProject !== undefined || taskDate !== null;
   const checked = !project && item.checked;
   const { detail, action, meter } = project ? item : {};
   const mainClass = cn(
     editClass,
-    project ? "flex-wrap gap-y-1 no-underline" : "justify-start gap-x-1",
+    project ? "flex-wrap gap-y-1 no-underline"
+      : hasTaskBadges ? "flex-wrap gap-y-0.5"
+      : "justify-start gap-x-1",
     small ? compactEditFocusClass : roundedEditFocusClass,
   );
   const mainContent = h.span
-    .class(project ? "min-w-0 flex-[1_1_5rem]" : "min-w-0 flex-1")
+    .class(
+      project ? "min-w-0 flex-[1_1_5rem]"
+        : hasTaskBadges ? "w-max min-w-0 max-w-full flex-auto"
+        : "min-w-0 flex-1",
+    )
     .children(
       h.span
         .class(
@@ -311,11 +326,6 @@ const recordItem = <Msg>(
         .attr("title", name)
         .children(name),
       notes && h.small.class(notesClass).attr("title", notes).children(notes),
-      item.variant === "task" && item.projectName &&
-        h.small
-          .class("block truncate text-xs text-muted-foreground")
-          .attr("title", item.projectName)
-          .children(item.projectName),
     );
   return h.div
     .class(cn(rowClass(size), meter !== undefined && "flex-wrap gap-y-1"))
@@ -328,7 +338,24 @@ const recordItem = <Msg>(
         : KitButton(h, { onPress: options.edit(item.editor) })
             .class(mainClass)
             .attr("aria-label", name)
-            .children(mainContent),
+            .attr("aria-description", taskDateLabel || undefined)
+            .children(
+              mainContent,
+              taskProject && Badge(h, { variant: "outline", size: badgeSize, class: "max-w-full" })
+                .attrs({
+                  title: taskProject.name,
+                  style: `--project-color:${taskProject.color};background-color:color-mix(in srgb,var(--project-color) 20%,var(--background));border-color:color-mix(in srgb,var(--project-color) 60%,var(--border))`,
+                })
+                .children(
+                  h.span.class("contents").attr("aria-hidden", "true").children(FolderOpen(h, { strokeWidth: 1.7 })),
+                  h.span.class("truncate").children(taskProject.name),
+                ),
+              taskDate && Badge(h, { variant: "outline", size: badgeSize, class: "max-w-full" })
+                .children(
+                  h.span.class("contents").attr("aria-hidden", "true").children(RecordIcon(h, "calendar")),
+                  h.el("time").attrs({ class: "truncate", datetime: taskDate }).children(taskDateLabel),
+                ),
+            ),
       action !== undefined
         ? h.span.class("relative z-2 shrink-0").children(action)
         : drag && !options.busy &&
@@ -346,6 +373,7 @@ const tasks = <Msg>(
   items: Day["tasks"],
   options: Options<Msg>,
   size: RecordRowSize,
+  showDates = false,
 ) =>
   h.ul
     .class(size !== "small" && "divide-y")
@@ -365,7 +393,8 @@ const tasks = <Msg>(
         return h.li.key(task.id).children(recordItem(h, options, {
           variant: "task",
           name: task.title,
-          projectName: options.data.projects.find((project) => project.id === task.projectId)?.name,
+          project: options.data.projects.find((project) => project.id === task.projectId),
+          date: showDates ? task.date : null,
           checked: task.completed,
           editor,
           notes: size === "small" ? "" : task.notes,
@@ -446,7 +475,7 @@ export const taskPanel = <Msg>(
     h,
     title,
     items.length > 0
-      ? tasks(h, items, options, "large")
+      ? tasks(h, items, options, "large", projectId !== undefined)
       : emptyRecords(h, {
           icon: inbox ? "inbox" : "calendar",
           title: inbox ? "Your inbox is empty" : projectId ? "No project tasks yet" : "No tasks scheduled",

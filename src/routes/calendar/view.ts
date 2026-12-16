@@ -22,7 +22,7 @@ export const CalendarView = <Msg>(
       .children(
         h.div
           .class(
-            "grid grid-cols-[repeat(7,minmax(120px,1fr))] grid-rows-[auto_repeat(6,minmax(140px,1fr))] gap-px overflow-hidden rounded-t-md border bg-border [@media(max-width:768px)]:grid-cols-1 [@media(max-width:768px)]:grid-rows-none [@media(max-width:768px)]:rounded-none",
+            "grid grid-cols-[repeat(7,minmax(120px,1fr))] grid-rows-[auto_repeat(6,minmax(140px,1fr))] gap-px overflow-hidden border bg-border [@media(max-width:768px)]:grid-cols-1 [@media(max-width:768px)]:grid-rows-none",
           )
           .children(
             ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((weekday) =>

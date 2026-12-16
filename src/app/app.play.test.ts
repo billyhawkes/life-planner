@@ -337,7 +337,7 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
 it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
   it.effect(
-    "shows the overview, filter tabs, and keyboard-accessible trends",
+    "shows the overview, activity select, and keyboard-accessible trends",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
@@ -347,14 +347,10 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
         yield* play.expect(Locator.text("Workouts this week")).toExist();
         yield* play.expect(Locator.text("Distance this week")).toExist();
         yield* play.expect(Locator.text("Current running pace")).toExist();
-        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toExist();
-        yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
-        yield* play.expect(HtmlLocator.role("cell", { name: "Planned" })).toExist();
-        yield* play
-          .expect(HtmlLocator.role("tab", { name: "Running" }))
-          .toHaveAttribute("aria-selected", "true");
-        yield* play.expect(HtmlLocator.role("tab", { name: "Yoga" })).toExist();
-        yield* play.expect(HtmlLocator.role("tab", { name: "Tai Chi" })).toExist();
+        yield* play.expect(HtmlLocator.role("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toBeAbsent();
+        const activity = HtmlLocator.role("combobox", { name: "Chart activity" });
+        yield* play.expect(activity).toHaveText("Running");
         yield* play
           .expect(HtmlLocator.role("link", { name: "Timeline" }))
           .toBeAbsent();
@@ -385,17 +381,24 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
         yield* play
           .expect(HtmlLocator.role("tab", { name: "Distance" }))
           .toHaveAttribute("aria-selected", "true");
-        yield* play.click(HtmlLocator.role("tab", { name: "Cycling" }));
-        yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
+        yield* play.click(activity);
+        yield* play.expect(HtmlLocator.role("option", { name: "Yoga" })).toExist();
+        yield* play.expect(HtmlLocator.role("option", { name: "Tai Chi" })).toExist();
+        yield* play.click(HtmlLocator.role("option", { name: "Cycling" }));
         expect(router.location().url).toContain("activity=cycling");
         expect(router.location().url).toContain("range=90");
         expect(router.location().url).toContain("metric=distance");
+        yield* play.expect(activity).toHaveText("Cycling");
         yield* play
-          .expect(HtmlLocator.role("tab", { name: "Cycling" }))
+          .expect(HtmlLocator.role("tab", { name: "Distance" }))
           .toHaveAttribute("aria-selected", "true");
-        yield* play
-          .expect(HtmlLocator.role("tabpanel", { name: "Cycling" }))
-          .toHaveText(/Distance/);
+        yield* play.click(HtmlLocator.role("tab", { name: "Log" }));
+        yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toExist();
+        yield* play.expect(HtmlLocator.role("cell", { name: "Swimming" })).toExist();
+        yield* play.expect(HtmlLocator.role("cell", { name: "Planned" })).toExist();
+        yield* play.expect(activity).toBeAbsent();
+        yield* play.click(HtmlLocator.role("tab", { name: "Overview" }));
+        yield* play.expect(activity).toHaveText("Cycling");
       }),
   );
 
@@ -418,8 +421,8 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
       yield* router.navigate("/workouts?activity=Tai%20Chi");
       const play = yield* playApp;
       yield* play
-        .expect(HtmlLocator.role("tab", { name: "Tai Chi" }))
-        .toHaveAttribute("aria-selected", "true");
+        .expect(HtmlLocator.role("combobox", { name: "Chart activity" }))
+        .toHaveText("Tai Chi");
       yield* play
         .expect(HtmlLocator.role("group", { name: "Duration across 1 session" }))
         .toExist();
@@ -675,7 +678,10 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* router.navigate("/projects/focus");
       yield* play.expect(HtmlLocator.role("heading", { name: "Focus" })).toExist();
       const tasks = HtmlLocator.role("region", { name: "Tasks" });
-      yield* play.expect(Locator.inside(tasks, button("Write outline"))).toExist();
+      const scheduled = Locator.inside(tasks, button("Write outline"));
+      yield* play
+        .expect(Locator.inside(scheduled, Locator.attr("datetime", monday)))
+        .toHaveText("Aug 17, 2026");
       yield* play.expect(button("Unrelated task")).toBeAbsent();
       yield* play.click(Locator.inside(tasks, button("Add task")));
       yield* play.expect(HtmlLocator.role("combobox", { name: "Project" })).toHaveText("Focus");
@@ -683,7 +689,9 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         fields: { title: "Review outline", date: "", notes: "", projectId: "focus" },
         entries: [["title", "Review outline"], ["date", ""], ["notes", ""], ["projectId", "focus"]],
       });
-      yield* play.expect(Locator.inside(tasks, button("Review outline"))).toExist();
+      const unscheduled = Locator.inside(tasks, button("Review outline"));
+      yield* play.expect(unscheduled).toExist();
+      yield* play.expect(Locator.inside(unscheduled, Locator.tag("time"))).toBeAbsent();
     }),
   );
   it.effect("creates, checks off, and deletes a task using the editor", () =>
@@ -1301,17 +1309,13 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
 );
 
 it.layer(TestApp(`/week?week=${wednesday}`), { buildPerTest: true })(
-  "Week projects",
+  "Midweek navigation",
   (it) => {
-    it.effect("counts the whole week when opening a midweek date", () =>
+    it.effect("shows the full week without the Projects panel when opening a midweek date", () =>
       Effect.gen(function* () {
         const play = yield* playApp;
         yield* play.expect(grid(monday)).toExist();
-        yield* play
-          .expect(
-            HtmlLocator.role("progressbar", { name: "Focus weekly target" }),
-          )
-          .toHaveAttribute("aria-valuenow", "60");
+        yield* play.expect(HtmlLocator.role("region", { name: "Projects" })).toBeAbsent();
       }),
     );
   },
