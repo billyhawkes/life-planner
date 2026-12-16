@@ -4,6 +4,7 @@ import { Config, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { assetsRuntime } from "./index";
 import { assetsPath } from "@/routes/assets/route";
+import { budgetIntakeRoutes } from "@/services/budgets/api.builder";
 
 const browserHeaders = {
   "cache-control": "private, no-store",
@@ -11,7 +12,6 @@ const browserHeaders = {
   "x-frame-options": "DENY",
 };
 const permissions = AssetsAccess.permissionsForRoles(["owner"]);
-// Originals are immutable: a newer export is a separate asset.
 const actor: CurrentActor = {
   actor: {
     type: "user",
@@ -26,10 +26,11 @@ const actor: CurrentActor = {
     ),
   ),
 };
+const renameActor: CurrentActor = { ...actor, permissions };
 
 // The private origin relies on Cloudflare Access for authentication.
 const protectIntake = (origin: string) =>
-  HttpRouter.middleware()((next) =>
+  HttpRouter.middleware<{ provides: CurrentActor }>()((next) =>
     Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       if (
@@ -38,8 +39,12 @@ const protectIntake = (origin: string) =>
         request.headers.origin !== origin
       )
         return HttpServerResponse.empty({ status: 403, headers: browserHeaders });
+      const { route } = yield* HttpRouter.RouteContext;
+      // KrakStack shares update access between rename and replacement.
+      // Grant it only to the metadata endpoint; original files stay immutable.
+      const canRename = route.method === "PATCH" && route.path === "/api/assets/:assetId";
       return yield* next.pipe(
-        Effect.provideService(CurrentActor, actor),
+        Effect.provideService(CurrentActor, canRename ? renameActor : actor),
         Effect.map(
           HttpServerResponse.setHeaders({
             ...browserHeaders,
@@ -72,6 +77,7 @@ export const intakeRoutes = (
               return Layer.mergeAll(
                 HttpRouter.add("GET", assetsPath, page),
                 Assets.apiLayer(),
+                budgetIntakeRoutes,
               ).pipe(
                 Layer.provide(protectIntake(url.origin)),
                 // Build the runner outside the browser middleware's context.

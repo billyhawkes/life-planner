@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { dayLinks, PlannerRoute, plannerPaths, weekLinks } from "./router";
+import { dayLinks, PlannerNavigation, PlannerRoute, plannerPaths, weekLinks } from "./router";
 
 describe("planner navigation", () => {
   it("ignores unrelated or invalid search fields without rejecting the page", () => {
@@ -22,6 +22,8 @@ describe("planner navigation", () => {
       PlannerRoute.week.href(),
       PlannerRoute.calendar.href(),
       PlannerRoute.workouts.href(),
+      PlannerRoute.budgets.href(),
+      PlannerRoute.budgetImport.href(),
       "/projects/:id",
     ]);
   });
@@ -30,6 +32,12 @@ describe("planner navigation", () => {
     const project = PlannerRoute.project({ params: { id: "focus" } });
     expect(PlannerRoute.print(project)).toBe("/projects/focus");
     expect(PlannerRoute.parse("/projects/focus")).toMatchObject({ value: project });
+  });
+
+  it("renders Assets in the planner shell without intercepting navigation to it", () => {
+    expect(PlannerRoute.parse("/assets")).toMatchObject({ value: { _tag: "assets" } });
+    expect(PlannerNavigation.parse("/assets")).toMatchObject({ _tag: "None" });
+    expect(plannerPaths).not.toContain("/assets");
   });
 
   it("links to the preceding and following weeks from a midweek day", () => {

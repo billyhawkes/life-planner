@@ -1,24 +1,31 @@
 import { Route } from "effect/ui";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { dateKey } from "@/services/workouts/helpers";
+import { AssetsRoute } from "./routes/assets/route";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
 import { DayRoute } from "./routes/day/route";
 import { ProjectRoute } from "./routes/projects/route";
 import { WorkoutsRoute } from "./routes/workouts/route";
+import { BudgetImportRoute, BudgetsRoute } from "./routes/budgets/route";
 import { WeekRoute } from "./routes/week/route";
 
-export const PlannerRoute = Route.union({
+const plannerPages = {
   dashboard: DashboardRoute,
   day: DayRoute,
   week: WeekRoute,
   calendar: CalendarRoute,
   workouts: WorkoutsRoute,
+  budgets: BudgetsRoute,
+  budgetImport: BudgetImportRoute,
   project: ProjectRoute,
-});
+};
+export const PlannerNavigation = Route.union(plannerPages);
+export const PlannerRoute = Route.union({ ...plannerPages, assets: AssetsRoute });
 export type PlannerRoute = typeof PlannerRoute.Type;
 
-export const plannerPaths = Object.values(PlannerRoute.routes).map(
+// The optional intake layer registers /assets separately.
+export const plannerPaths = Object.values(PlannerNavigation.routes).map(
   ({ path }) => path,
 );
 

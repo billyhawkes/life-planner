@@ -6,6 +6,7 @@ import {
   FolderOpen,
   LayoutGrid,
   Sun,
+  Wallet,
 } from "@krak-stack/registry/lucide-effect";
 import type { Html } from "effect/ui/html";
 import { assetsPath } from "@/routes/assets/route";
@@ -17,6 +18,7 @@ export const labels = {
   week: "Week",
   calendar: "Calendar",
   workouts: "Workouts",
+  budgets: "Budgets",
 };
 
 const items = [
@@ -25,6 +27,7 @@ const items = [
     [labels.week, PlannerRoute.week.href(), CalendarRange],
     [labels.calendar, PlannerRoute.calendar.href(), CalendarDays],
     [labels.workouts, PlannerRoute.workouts.href(), Dumbbell],
+    [labels.budgets, PlannerRoute.budgets.href(), Wallet],
     ["Assets", assetsPath, FolderOpen],
  ] as const;
 

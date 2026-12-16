@@ -172,7 +172,7 @@ const formFields = (
   }
 };
 
-export const modal = <Msg>(
+export const modal = <Msg, R = never>(
   h: Html.H<Msg>,
   options: {
     title: string;
@@ -180,7 +180,7 @@ export const modal = <Msg>(
     close: Msg;
     exited: Msg;
     busy: boolean;
-    body: () => View.Content<Msg> | null;
+    body: () => View.Content<Msg, R> | null;
   },
 ) =>
   Dialog(h, {

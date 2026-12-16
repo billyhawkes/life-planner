@@ -15,6 +15,9 @@ import type { PlannerData } from "./view-data";
 import { MutateTask, TaskQuery } from "@/services/tasks/client";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
+import { BudgetAccounts, BudgetQuery, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
+import { RenamePlannerAsset } from "@/services/assets/client";
+import type { BudgetAccount } from "@/services/budgets/schema";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
 import { HabitQuery, MutateHabit } from "@/services/habits/client";
@@ -293,7 +296,30 @@ const fixtureMutation = Effect.map(
            }),
 );
 
+const logoAssetId = "057160a6-fb9f-4f63-aa50-cf49c0a174a7";
 const TestServices = Layer.mergeAll(
+  Layer.unwrap(Effect.gen(function* () {
+    const accounts = yield* Ref.make<readonly (typeof BudgetAccount.Type)[]>([
+      { id: "49b39a22-d642-4fba-8856-ef311c454180", name: "Credit card", notes: null, url: null, logoAssetId: null },
+    ]);
+    return Layer.mergeAll(
+      BudgetQuery.toLayer(Effect.succeed(() => Ref.get(accounts).pipe(Effect.map((rows) =>
+        rows.flatMap(({ name, logoAssetId }) => name === "Travel card" ? [{
+          id: "purchase", date: "2026-11-08", description: "Sample purchase", cents: -100,
+          type: "expense" as const, categories: [], account: name, accountLogoAssetId: logoAssetId,
+        }] : []),
+      )))),
+      BudgetAccounts.toLayer(Effect.succeed(() => Ref.get(accounts))),
+      CreateBudgetAccount.toLayer(Effect.succeed((input) => {
+        const account = { ...input, id: "5beec2c8-96f9-427c-bc62-f2378ea17182" };
+        return Ref.update(accounts, (rows) => [...rows, account]).pipe(Effect.as(account));
+      })),
+      UpdateBudgetAccount.toLayer(Effect.succeed(({ accountId, details }) => {
+        const account = { id: accountId, ...details };
+        return Ref.update(accounts, (rows) => rows.map((row) => row.id === accountId ? account : row)).pipe(Effect.as(account));
+      })),
+    );
+  })),
   TimelineQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
     Ref.get(state).pipe(Effect.map(({ projects, blocks }) => ({ projects, blocks }))),
   )),
@@ -353,25 +379,75 @@ const TestServices = Layer.mergeAll(
   ),
 ).pipe(Layer.provideMerge(Fixture.layer));
 
-const TestWorkoutImport = Layer.mergeAll(
+const testFileImport = (withStatements = false) => Layer.mergeAll(
   assetLibraryLayer.pipe(
     Layer.provide(AssetsClient.layer({ baseUrl: "http://planner.test" })),
     Layer.provide(
-      Layer.succeed(HttpClient.HttpClient, HttpClient.make((request) =>
-        Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 404 }))),
+      Layer.succeed(HttpClient.HttpClient, HttpClient.make((request, url) =>
+        Effect.succeed(HttpClientResponse.fromWeb(request,
+          withStatements && request.method === "GET" && url.pathname === "/api/assets"
+            ? Response.json({
+                items: [
+                  {
+                    id: "627191a0-68a5-4192-b093-81329de79446",
+                    name: "November statement",
+                    mimeType: "application/pdf",
+                    byteSize: 42,
+                    createdAt: "2026-12-01T00:00:00.000Z",
+                    updatedAt: "2026-12-01T00:00:00.000Z",
+                  },
+                  {
+                    id: logoAssetId,
+                    name: "Bank.png",
+                    mimeType: "image/png",
+                    byteSize: 16,
+                    createdAt: "2026-12-01T00:00:00.000Z",
+                    updatedAt: "2026-12-01T00:00:00.000Z",
+                  },
+                ],
+                stats: { assetCount: 2, storageUsedBytes: 58 },
+              })
+            : new Response(null, { status: 404 }),
+        )),
       )),
     ),
   ),
   RunAssetUpload.toLayer(Effect.succeed(() => Stream.empty)),
   ImportWorkoutAsset.toLayer(Effect.succeed(() => Effect.void)),
+  RenamePlannerAsset.toLayer(Effect.succeed(() => Effect.void)),
+  PreviewBudget.toLayer(Effect.succeed((request) => withStatements
+    ? Effect.succeed({
+        ...request,
+        account: "Credit card",
+        hash: "a".repeat(64),
+        alreadyImported: false,
+        rows: [
+          { date: "2026-11-05", description: "Starbucks", cents: -450, type: "expense", categories: ["Dining"], possibleDuplicate: false },
+          { date: "2026-11-06", description: "No Frills", cents: -2000, type: "expense", categories: ["Groceries"], possibleDuplicate: true },
+          ...Array.from({ length: 9 }, (_, index) => ({
+            date: "2026-11-06", description: `Store ${index + 1}`, cents: -100,
+            type: "expense" as const, categories: [], possibleDuplicate: true,
+          })),
+        ],
+      })
+    : Effect.fail("No statement fixture"))),
+  ImportBudget.toLayer(Effect.succeed(({ rows }) => withStatements
+    ? Effect.sync(() => {
+        expect(rows).toEqual([
+          { date: "2026-11-05", description: "Starbucks", cents: -450, type: "transfer", categories: ["Software", "Subscription"] },
+        ]);
+        return { imported: 1, alreadyImported: false };
+      })
+    : Effect.fail("No statement fixture"))),
 );
+const TestWorkoutImport = testFileImport();
 
 const TestApp = (url: string) =>
   Layer.mergeAll(
     TestServices,
     Router.memory({ routes: PlannerRoute, url }),
     TestHost.layer(),
-    TestWorkoutImport,
+    url === "/budgets" || url.startsWith("/budgets/import") || url === "/assets" ? testFileImport(true) : TestWorkoutImport,
   );
 const playApp = HtmlPlay.make(
   App,
@@ -384,22 +460,282 @@ const playApp = HtmlPlay.make(
   ),
 );
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const create = button("Create");
+const budgetGroup = HtmlLocator.role("group", { name: "Budgets" });
+const statementItem = Locator.inside(budgetGroup, HtmlLocator.role("menuitem", { name: "Statement" }));
+const budgetAccountPicker = HtmlLocator.role("combobox", { name: "Account" });
+const statementUrl = "/budgets/import?tab=log&accountId=49b39a22-d642-4fba-8856-ef311c454180&assetId=627191a0-68a5-4192-b093-81329de79446";
+
+it.layer(TestApp(statementUrl), { buildPerTest: true })("Statement import link", (it) => {
+  it.effect("restores the account and asset from the URL", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.expect(button("Remove asset: November statement")).toExist();
+      yield* play.click(button("Preview statement"));
+      yield* play.expect(HtmlLocator.role("table", { name: "Statement preview" })).toExist();
+      yield* play.expect(Locator.text("extracted rows for Credit card")).toExist();
+    }),
+  );
+});
+
+it.layer(TestApp("/assets"), { buildPerTest: true })("Assets", (it) => {
+  it.effect("keeps the library and uploader alongside the global Create menu", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Assets" })).toExist();
+      yield* play.expect(HtmlLocator.role("link", { name: "Assets" })).toHaveAttribute("href", "/assets");
+      yield* play.expect(HtmlLocator.role("cell", { name: /November statement/ })).toExist();
+      yield* play.click(button(/^Upload$/));
+      const uploader = HtmlLocator.role("dialog", { name: "Upload files" });
+      yield* play.expect(uploader).toExist();
+      yield* play.click(Locator.inside(uploader, button("Close")));
+      yield* play.expect(uploader).toBeAbsent();
+      yield* play.click(create);
+      yield* play.click(statementItem);
+      yield* play.click(budgetAccountPicker);
+      yield* play.click(HtmlLocator.role("option", { name: "Credit card" }));
+      yield* play.click(HtmlLocator.role("combobox", { name: "Choose asset" }));
+      yield* play.click(HtmlLocator.role("option", { name: /November statement/ }));
+      yield* play.click(button("Preview statement"));
+      yield* play.expect(HtmlLocator.role("table", { name: "Statement preview" })).toExist();
+      yield* play.expect(create).toExist();
+    }),
+  );
+});
+
+it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
+  it.effect("opens and closes the statement picker without leaving the log", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Budgets" })).toExist();
+      yield* play.expect(Locator.text("No transactions for this month.")).toExist();
+      const log = HtmlLocator.role("tab", { name: "Transactions" });
+      yield* play.click(log);
+      yield* play.expect(log).toHaveAttribute("aria-selected", "true");
+       yield* play.expect(Locator.text("No transactions yet. Import a statement to get started.")).toExist();
+       yield* play.click(Locator.inside(Locator.tag("header"), create));
+       const plannerGroup = HtmlLocator.role("group", { name: "Planner" });
+       for (const name of ["Task", "Workout", "Habit", "Project", "Time"]) {
+         yield* play.expect(Locator.inside(plannerGroup, HtmlLocator.role("menuitem", { name }))).toExist();
+       }
+       yield* play.click(statementItem);
+      const router = yield* Router.Router;
+      expect(router.location().url).toBe("/budgets?tab=log");
+       const picker = HtmlLocator.role("dialog", { name: "Choose statement" });
+       const chooseFile = Locator.inside(picker, HtmlLocator.label("Choose file"));
+       yield* play.expect(chooseFile).toExist();
+       yield* play.expect(Locator.inside(picker, button("Add account"))).toBeAbsent();
+       yield* play.expect(button("Preview statement")).toHaveAttribute("disabled", "");
+       yield* play.click(Locator.inside(picker, budgetAccountPicker));
+       yield* play.click(HtmlLocator.role("option", { name: "Credit card" }));
+       const upload = HtmlLocator.role("dialog", { name: "Upload asset" });
+       yield* play.expect(upload).toBeAbsent();
+       yield* play.drop(chooseFile, {
+         files: [new File(["date,description,amount"], "statement.csv", { type: "text/csv" })],
+       });
+       yield* play.expect(upload).toExist();
+       yield* play.expect(Locator.inside(upload, Locator.text("statement.csv"))).toExist();
+       yield* play.click(Locator.inside(upload, button("Cancel")));
+       yield* play.expect(upload).toBeAbsent();
+       yield* play.expect(Locator.inside(picker, budgetAccountPicker)).toHaveText(/Credit card/);
+      yield* play.click(Locator.inside(picker, button(/^Close$/)));
+      expect(router.location().url).toBe("/budgets?tab=log");
+      yield* play.expect(log).toHaveAttribute("aria-selected", "true");
+    }),
+  );
+  it.effect("picks an existing statement from the same asset input as uploads", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+       yield* play.click(create);
+      yield* play.click(statementItem);
+      yield* play.click(HtmlLocator.role("combobox", { name: "Choose asset" }));
+      yield* play.click(HtmlLocator.role("option", { name: /November statement/ }));
+      yield* play.expect(button("Preview statement")).toHaveAttribute("disabled", "");
+      yield* play.click(budgetAccountPicker);
+      yield* play.click(HtmlLocator.role("option", { name: "Credit card" }));
+      yield* play.click(button("Remove asset: November statement"));
+      yield* play.expect(button("Preview statement")).toHaveAttribute("disabled", "");
+    }),
+  );
+  it.effect("reviews imported rows in the data table and overrides a suggested category", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      yield* play.click(HtmlLocator.role("tab", { name: "Transactions" }));
+       yield* play.click(create);
+      yield* play.click(statementItem);
+      yield* play.click(budgetAccountPicker);
+      yield* play.click(HtmlLocator.role("option", { name: "Credit card" }));
+      yield* play.click(HtmlLocator.role("combobox", { name: "Choose asset" }));
+      yield* play.click(HtmlLocator.role("option", { name: /November statement/ }));
+      yield* play.click(button("Preview statement"));
+      const table = HtmlLocator.role("table", { name: "Statement preview" });
+      const picker = HtmlLocator.role("dialog", { name: "Choose statement" });
+       yield* play.expect(picker).toBeAbsent();
+       yield* play.expect(Locator.inside(table, Locator.text("Possible duplicate"))).toExist();
+       yield* play.expect(Locator.inside(table, HtmlLocator.role("cell", { name: "Store 9" }))).toExist();
+       expect(router.location().url).toBe(statementUrl);
+      yield* play.expect(HtmlLocator.role("link", { name: "Back to Budgets" })).toHaveAttribute("href", "/budgets?tab=log");
+      yield* play.click(button("Choose another statement"));
+      yield* play.expect(picker).toExist();
+      yield* play.click(Locator.inside(picker, button(/^Close$/)));
+      yield* play.expect(picker).toBeAbsent();
+      yield* play.expect(table).toExist();
+      yield* play.expect(button("Confirm import")).toExist();
+      yield* play.expect(button("Edit: Starbucks (row 1)")).toBeAbsent();
+      const rowActions = button("Actions: Starbucks (row 1)");
+      const edit = HtmlLocator.role("menuitem", { name: "Edit" });
+      const editor = HtmlLocator.role("dialog", { name: "Edit transaction" });
+      yield* play.click(rowActions);
+      yield* play.click(edit);
+      yield* play.expect(editor).toExist();
+       const category = (name: string) => Locator.inside(editor, HtmlLocator.role("checkbox", { name }));
+       yield* play.click(category("Groceries"));
+      yield* play.click(button("Cancel"));
+      yield* play.expect(Locator.inside(table, Locator.text("Dining"))).toExist();
+      yield* play.click(rowActions);
+      yield* play.click(edit);
+       yield* play.click(category("Dining"));
+       yield* play.click(category("Software"));
+       yield* play.click(category("Subscription"));
+      yield* play.click(HtmlLocator.role("combobox", { name: "Transaction type" }));
+      yield* play.click(HtmlLocator.role("option", { name: "Transfer" }));
+      yield* play.click(button("Save changes"));
+      yield* play.expect(editor).toBeAbsent();
+       const categories = Locator.inside(table, button("View all items: Starbucks (row 1)"));
+       yield* play.expect(categories).toHaveText(/Software.*Subscription/);
+       yield* play.expect(Locator.inside(categories, Locator.attr("width", "12"))).toExist();
+       yield* play.expect(Locator.text("1 of 11")).toExist();
+       const transfer = Locator.inside(table, HtmlLocator.role("cell", { name: "Transfer" }));
+       yield* play.expect(Locator.inside(transfer, Locator.tag("svg"))).toExist();
+      yield* play.click(button("Confirm import"));
+      yield* play.expect(Locator.text("Imported 1 transaction.")).toExist();
+    }),
+  );
+  it.effect("adds an account and shows its URL as a link in Accounts", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+       yield* play.click(create);
+       yield* play.click(Locator.inside(budgetGroup, HtmlLocator.role("menuitem", { name: "Account" })));
+      const dialog = HtmlLocator.role("dialog", { name: "Add account" });
+      yield* play.expect(dialog).toExist();
+      yield* play.expect(Locator.inside(dialog, HtmlLocator.role("heading", { name: "New account" }))).toBeAbsent();
+      yield* play.type(HtmlLocator.label("Name"), "Day-to-day savings");
+      yield* play.type(HtmlLocator.label("Notes"), "Monthly statements");
+      yield* play.type(HtmlLocator.label("URL"), "https://example.com/statements");
+      yield* play.click(button("Save account"));
+      yield* play.expect(dialog).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("tab", { name: "Accounts" })).toHaveAttribute("aria-selected", "true");
+      const table = HtmlLocator.role("table", { name: "Accounts" });
+      yield* play.expect(Locator.inside(table, HtmlLocator.role("cell", { name: "Day-to-day savings" }))).toExist();
+      yield* play.expect(Locator.inside(table, HtmlLocator.role("cell", { name: "Monthly statements" }))).toExist();
+      const url = Locator.inside(table, HtmlLocator.role("link", { name: "https://example.com/statements" }));
+      yield* play.expect(url).toHaveAttribute("href", "https://example.com/statements");
+      yield* play.expect(url).toHaveAttribute("target", "_blank");
+      yield* play.click(button("Actions: Day-to-day savings"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "View details" }));
+      const details = HtmlLocator.role("dialog", { name: "Day-to-day savings" });
+      yield* play.expect(Locator.inside(details, HtmlLocator.role("link", { name: "Open account URL" })))
+        .toHaveAttribute("href", "https://example.com/statements");
+    }),
+  );
+  it.effect("edits an account, shows its logo beside its name, and removes it", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.click(HtmlLocator.role("tab", { name: "Accounts" }));
+      yield* play.click(button("Actions: Credit card"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
+      const dialog = HtmlLocator.role("dialog", { name: "Edit account" });
+      yield* play.expect(dialog).toExist();
+      const name = Locator.inside(dialog, HtmlLocator.label("Name"));
+      yield* play.expect(name).toHaveValue("Credit card");
+      yield* play.type(name, "Travel card");
+      yield* play.type(Locator.inside(dialog, HtmlLocator.label("Notes")), "Foreign purchases");
+      yield* play.type(Locator.inside(dialog, HtmlLocator.label("URL")), "https://example.com/travel");
+      const chooseLogo = HtmlLocator.role("combobox", { name: "Choose logo" });
+      yield* play.click(Locator.inside(dialog, chooseLogo));
+      yield* play.expect(HtmlLocator.role("option", { name: /November statement/ })).toBeAbsent();
+      yield* play.click(HtmlLocator.role("option", { name: /Bank\.png/ }));
+      yield* play.click(button("Save account"));
+      yield* play.expect(dialog).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("cell", { name: "Travel card" })).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: "Foreign purchases" })).toExist();
+      yield* play.expect(HtmlLocator.role("cell", { name: "https://example.com/travel" })).toExist();
+      const log = HtmlLocator.role("tab", { name: "Transactions" });
+      yield* play.click(log);
+      const accountCell = HtmlLocator.role("cell", { name: "Travel card" });
+      const logo = Locator.inside(accountCell, Locator.tag("img"));
+      yield* play.expect(accountCell).toExist();
+      const src = `/api/assets/${logoAssetId}/file`;
+      yield* play.expect(logo).toHaveAttribute("src", src);
+      yield* play.click(HtmlLocator.role("tab", { name: "Accounts" }));
+      yield* play.click(button("Actions: Travel card"));
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
+      yield* play.click(Locator.inside(dialog, button("Remove asset: Bank.png")));
+      yield* play.click(button("Save account"));
+      yield* play.click(log);
+      yield* play.expect(accountCell).toExist();
+      yield* play.expect(logo).toBeAbsent();
+    }),
+  );
+});
 
 it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
+  it.effect("opens the Create menu with Cmd+K or Ctrl+K without interrupting a dialog", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const menu = HtmlLocator.role("menu");
+      yield* play.expect(create).toHaveAttribute("aria-keyshortcuts", "Meta+K Control+K");
+      yield* play.press("k");
+      yield* play.expectIgnored();
+      yield* play.expect(menu).toBeAbsent();
+      yield* play.press("k", { meta: true });
+      yield* play.expect(menu).toExist();
+      yield* play.keydown(menu, "Escape");
+      yield* play.expect(menu).toBeAbsent();
+      yield* play.press("k", { ctrl: true });
+      yield* play.click(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Workout" })));
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Add workout" })).toExist();
+      yield* play.press("k", { meta: true, modal: true });
+      yield* play.expectIgnored();
+      yield* play.expect(menu).toBeAbsent();
+    }),
+  );
+  it.effect("opens Apple Health import inside Add Workout and discards a staged ZIP when going back", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      yield* play.click(create);
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Workout" }));
+      const editor = HtmlLocator.role("dialog", { name: "Add workout" });
+      const appleHealth = button("Import Apple Health");
+      yield* play.click(Locator.inside(editor, appleHealth));
+      const importer = HtmlLocator.role("dialog", { name: "Import Apple Health" });
+      yield* play.expect(importer).toExist();
+      yield* play.drop(Locator.inside(importer, HtmlLocator.label("Choose file")), {
+        files: [new File(["fixture"], "export.zip", { type: "application/zip" })],
+      });
+      yield* play.expect(Locator.inside(importer, appleHealth)).toExist();
+      yield* play.click(button("Back to workout"));
+      yield* play.expect(editor).toExist();
+      yield* play.click(Locator.inside(editor, appleHealth));
+      yield* play.expect(Locator.inside(importer, appleHealth)).toBeAbsent();
+    }),
+  );
   it.effect(
     "shows the overview, activity select, and keyboard-accessible trends",
     () =>
       Effect.gen(function* () {
         const play = yield* playApp;
         yield* play.expect(HtmlLocator.role("heading", { name: "Workouts" })).toExist();
-        yield* play.expect(button("Import")).toExist();
+         yield* play.expect(create).toExist();
+         yield* play.expect(button("Import")).toBeAbsent();
         yield* play.expect(HtmlLocator.role("link", { name: "Menu" })).toBeAbsent();
         yield* play.expect(Locator.text("Workouts this week")).toExist();
         yield* play.expect(Locator.text("Distance this week")).toExist();
         yield* play.expect(Locator.text("Current running pace")).toExist();
         yield* play.expect(HtmlLocator.role("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
         for (const name of ["Overview", "Log", "Pace", "Distance", "Duration"]) {
-          const tab = HtmlLocator.role("tab", { name, exact: true });
+          const tab = HtmlLocator.role("tab", { name });
           yield* play.expect(Locator.inside(tab, Locator.tag("svg"))).toHaveAttribute("aria-hidden", "true");
         }
         yield* play.expect(HtmlLocator.role("heading", { name: "Recent workouts" })).toBeAbsent();

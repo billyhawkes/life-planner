@@ -62,7 +62,7 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
     const inboxLoading = Locator.text("Loading tasks…", { exact: true });
     const projectsLoading = Locator.text("Loading projects…", { exact: true });
     const panelIcon = (name: string) =>
-      Locator.inside(HtmlLocator.role("heading", { name, exact: true }), Locator.tag("svg"));
+      Locator.inside(HtmlLocator.role("heading", { name }), Locator.tag("svg"));
 
     scene
       .expectMount(ApplyTheme({ theme: "system" }))

@@ -3,12 +3,25 @@ import { AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
 import { serve as serveStorage } from "bun";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
-import { ConfigProvider, Layer, Schema } from "effect";
+import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
+import { SqlClient } from "effect/sql";
+import { DatabaseTest } from "@/db";
+import { Budgets } from "@/services/budgets";
+import { BudgetPreview } from "@/services/budgets/schema";
 import { intakeRoutes } from "./api.builder";
 
 const siteUrl = "http://localhost";
 const page = HttpServerResponse.html("<h1>Document intake</h1>");
+const disabledBudgetCall = () => Effect.die("Budget intake should be disabled");
+const disabledBudgets = Layer.succeed(Budgets, {
+  list: disabledBudgetCall,
+  listAccounts: disabledBudgetCall,
+  createAccount: disabledBudgetCall,
+  updateAccount: disabledBudgetCall,
+  preview: disabledBudgetCall,
+  applyImport: disabledBudgetCall,
+});
 
 const serve = (
   enabled: boolean,
@@ -17,6 +30,9 @@ const serve = (
 ) =>
   HttpRouter.toWebHandler(
     intakeRoutes(page, "TEST_DATABASE_URL").pipe(
+      HttpRouter.provideRequest(
+        enabled ? Budgets.baseLayer.pipe(Layer.provide(DatabaseTest)) : disabledBudgets,
+      ),
       Layer.provide(BunHttpServer.layerHttpServices),
       Layer.provide(
         ConfigProvider.layer(
@@ -48,6 +64,7 @@ describe("Document intake", () => {
     try {
       expect((await web.handler(new Request(`${siteUrl}/assets`))).status).toBe(503);
       expect((await web.handler(new Request(`${siteUrl}/api/assets`))).status).toBe(404);
+      expect((await web.handler(new Request(`${siteUrl}/api/budgets/import/preview`, { method: "POST" }))).status).toBe(404);
     } finally {
       await web.dispose();
     }
@@ -95,7 +112,8 @@ describe("Document intake", () => {
       const request = (path: string, init?: RequestInit) =>
         web.handler(new Request(`${siteUrl}${path}`, init));
       const name = `synthetic-${crypto.randomUUID()}.csv`;
-      const original = new TextEncoder().encode("date,amount\n2026-12-01,12.34\n");
+      const original = new TextEncoder().encode('date,description,amount,type\n2026-12-01,"Coffee, beans",-12.34,expense\n');
+      const account = `budget-test-${crypto.randomUUID()}`;
       const writeHeaders = { origin: siteUrl, "content-type": "application/json" };
       let assetId: string | undefined;
       try {
@@ -163,6 +181,23 @@ describe("Document intake", () => {
         );
         const listed = await request(`/api/assets?${new URLSearchParams({ search: name })}`);
         expect(await listed.json()).toMatchObject({ items: [{ id: assetId, name }] });
+        const renamed = `renamed-${name}`;
+        const rename = { method: "PATCH", body: JSON.stringify({ name: renamed }) };
+        expect((await request(`/api/assets/${assetId}`, rename)).status).toBe(403);
+        expect((await request(`/api/assets/${assetId}`, { ...rename, headers: writeHeaders })).status).toBe(204);
+        const renamedList = await request(`/api/assets?${new URLSearchParams({ search: renamed })}`);
+        expect(await renamedList.json()).toMatchObject({
+          items: [{ id: assetId, name: renamed, url: `/api/assets/${assetId}/file` }],
+        });
+        const replacement = await request("/api/assets", {
+          method: "POST",
+          headers: writeHeaders,
+          body: JSON.stringify({
+            assetId, name, mimeType: "text/csv", byteSize: original.length,
+            checksum: createHash("sha256").update(original).digest("hex"),
+          }),
+        });
+        expect(replacement.status).toBe(403);
         // The publication receipt can be visible before staging cleanup finishes.
         const publishedKeys = () => [...objects.keys()].filter((key) => !key.includes("/scan-staging/"));
         expect(publishedKeys()).toHaveLength(1);
@@ -175,6 +210,50 @@ describe("Document intake", () => {
         expect(file.status).toBe(200);
         expect(file.headers.get("content-disposition")).toContain("attachment");
         expect(new Uint8Array(await file.arrayBuffer())).toEqual(original);
+        const previewPath = "/api/budgets/import/preview";
+        const createdAccount = await Effect.runPromise(
+          Budgets.use((budgets) => budgets.createAccount({ name: account, notes: null, url: null, logoAssetId: null })).pipe(
+            Effect.provide(Budgets.baseLayer.pipe(Layer.provide(DatabaseTest))),
+          ),
+        );
+        if (Option.isNone(createdAccount)) throw new Error("Expected account to be created");
+        const previewPayload = JSON.stringify({ accountId: createdAccount.value.id, assetId });
+        expect((await request(previewPath, { method: "POST", body: previewPayload })).status).toBe(403);
+        let preview: typeof BudgetPreview.Type | undefined;
+        for (let attempt = 0; attempt < 50; attempt++) {
+          const response = await request(previewPath, {
+            method: "POST", headers: writeHeaders, body: previewPayload,
+          });
+          if (response.ok) {
+            preview = Schema.decodeUnknownSync(BudgetPreview)(await response.json());
+            break;
+          }
+          expect(response.status).toBe(400);
+          expect(await response.text()).toContain("still processing");
+          await Effect.runPromise(Effect.sleep("100 millis"));
+        }
+        if (!preview) throw new Error("Xberg did not finish processing the fixture");
+        expect(preview.rows).toEqual([{
+          date: "2026-12-01", description: "Coffee, beans", cents: -1234,
+          type: "expense", categories: [], possibleDuplicate: false,
+        }]);
+        const renamedWithoutExtension = await request(`/api/assets/${assetId}`, {
+          method: "PATCH", headers: writeHeaders, body: JSON.stringify({ name: "December statement" }),
+        });
+        expect(renamedWithoutExtension.status).toBe(204);
+        const confirm = () => request("/api/budgets/import", {
+          method: "POST", headers: writeHeaders, body: JSON.stringify({
+            ...preview,
+            rows: [{ date: "2026-12-01", description: "Coffee, beans", cents: -1234, type: "expense", categories: ["Groceries"] }],
+          }),
+        });
+        const results = await Promise.all([confirm(), confirm()]);
+        expect(results.map(({ status }) => status)).toEqual([200, 200]);
+        expect(await Promise.all(results.map((response) => response.json()))).toEqual(
+          expect.arrayContaining([{ imported: 1, alreadyImported: false }, { imported: 0, alreadyImported: true }]),
+        );
+        const repeat = await request(previewPath, { method: "POST", headers: writeHeaders, body: previewPayload });
+        expect(await repeat.json()).toMatchObject({ alreadyImported: true });
         const removed = await request("/api/assets", {
           method: "DELETE",
           headers: writeHeaders,
@@ -193,6 +272,10 @@ describe("Document intake", () => {
               body: JSON.stringify({ ids: [assetId] }),
             });
           await Promise.all([web.dispose(), peer.dispose()]);
+          await Effect.runPromise(
+            Effect.flatMap(SqlClient.SqlClient, (sql) => sql`DELETE FROM budget_accounts WHERE name = ${account}`)
+              .pipe(Effect.provide(DatabaseTest)),
+          );
         } finally {
           await storage.stop(true);
         }

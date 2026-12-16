@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { applicationRoutes } from "@/app";
 import { DatabaseTest } from "@/db";
 import { pageRoutes } from "@/http";
+import { Budgets } from "@/services/budgets";
 import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
 import { Tasks } from "@/services/tasks";
@@ -41,6 +42,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         const goals = yield* Goals;
         const timeline = yield* Timeline;
         const workouts = yield* Workouts;
+        const budgets = yield* Budgets;
         const fixture = `http-${crypto.randomUUID()}`;
         yield* Effect.addFinalizer(() =>
           Effect.all([
@@ -60,6 +62,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
                 Layer.succeed(Goals, goals),
                 Layer.succeed(Timeline, timeline),
                 Layer.succeed(Workouts, workouts),
+                Layer.succeed(Budgets, budgets),
               ),
             ),
             Layer.provide(BunHttpServer.layerHttpServices),
@@ -270,6 +273,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             Habits.baseLayer,
             Tasks.baseLayer,
             Timeline.baseLayer,
+            Budgets.baseLayer,
             Workouts.baseLayer,
           ).pipe(Layer.provideMerge(DatabaseTest)),
         ),

@@ -430,10 +430,10 @@ export const weekTimeline = <Msg>(
                return recordDropDay(h, day, options)
                 .key(day)
                 .class(
-                  "row-span-2 grid min-w-0 grid-rows-subgrid border-e bg-card last:border-e-0",
+                   "row-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid border-e bg-card last:border-e-0",
                 )
                 .children(
-                  h.div.class("flex flex-col border-b").children(
+                   h.div.class("flex min-w-0 flex-col border-b").children(
                     h.header
                       .class(
                          "flex min-h-13 items-center justify-between gap-2 border-b px-2.5 py-2",

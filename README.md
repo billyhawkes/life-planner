@@ -15,8 +15,13 @@ bun run dev
 
 Open [localhost:3000](http://localhost:3000). One Vite process serves both the app and API, with hot reload. Database migrations run automatically before requests are handled.
 
-To import workouts, open **Workouts → Import Apple Health**. You can also choose
-a compatible file already saved in Assets when document intake is enabled.
+Effect UI DevTools recording is off by default. Set `VITE_SYNTHETIC_DATA_DEVTOOLS=true`
+only on a local instance using synthetic data: recording can capture account
+details, statement transactions, and filenames from dialogs on any page.
+
+To import workouts, open **Create → Workout**, then select **Import Apple Health**.
+You can also choose a compatible file already saved in Assets when document
+intake is enabled.
 
 ## Document intake
 
@@ -24,14 +29,14 @@ Run `bun dev` as usual; it reads `.env`. For local Assets, use either a private
 development R2 bucket with bucket-scoped credentials or local RustFS.
 Never point your local app at the production bucket. Use
 `bun run dev:fixture` to generate `tmp/apple-health-fixture.zip`, then select
-it in **Workouts → Import Apple Health** to import one synthetic workout.
+it in **Create → Workout → Import Apple Health** to import one synthetic workout.
 
 **Assets** in the sidebar opens a private KrakStack library for
 original statements and exports. You can upload files in batches, search by
 filename, download originals, and delete files. Uploading does not add
 transactions to the planner or run the Apple Health importer. Use **Upload**
-in the Assets header for original files. In **Workouts**, import an Apple Health
-ZIP directly or pick an existing ZIP or workout JSON file from Assets. The file
+in the Assets header for original files. In the workout import dialog, upload an
+Apple Health ZIP directly or pick an existing ZIP or workout JSON file from Assets. The file
 library does not accept new ZIP uploads.
 
 Intake is off by default. To enable it:
@@ -66,6 +71,20 @@ PostgreSQL. Protect both in your backups.
 
 See the [import pipeline and Cash Flow plan](docs/import-pipeline.md) for the
 workout and statement import flows.
+
+### Import a budget statement
+
+1. In **Create → Budgets → Account**, create an account with a name and optional
+   notes and a URL. Saved accounts appear in the **Accounts** tab.
+2. Open **Create → Budgets → Statement** and select the account. Upload a PDF or CSV, or
+   select an existing asset. New files are saved to Assets and processed by Xberg.
+3. Preview the transactions and confirm. Reimporting the same bytes for the
+   same account won’t add rows, even under a different filename.
+
+The PDF importer supports the tested text layouts for EQ Bank savings, Neo
+credit, and Wealthsimple credit. For other layouts, use a UTF-8 CSV with
+`date,description,amount` headers, ISO dates (`YYYY-MM-DD`), and signed CAD
+amounts. `type` and `category` are optional. The original stays in Assets.
 
 ## Deployment
 

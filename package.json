@@ -10,7 +10,7 @@
     "dev": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
     "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
-    "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist",
+    "build": "bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv",
     "start": "bun run build:css && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
@@ -25,7 +25,7 @@
     "@distilled.cloud/s3": "1.0.0-rc.24",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@krak-stack/registry": "0.11.30",
+    "@krak-stack/registry": "0.11.32",
     "@xberg-io/xberg": "1.0.14",
     "cn": "^0.5.2",
     "effect": "4.2.1"

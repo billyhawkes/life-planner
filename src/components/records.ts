@@ -6,7 +6,7 @@ import {
   Progress,
 } from "effect/ui/kit";
 import { DateTime } from "effect";
-import { CircleCheck, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo } from "@krak-stack/registry/lucide-effect";
+import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo, ReceiptText, Sprout, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
@@ -19,9 +19,12 @@ import {
   ContextMenuPositioner,
 } from "@/components/effectcn/context-menu";
 import {
+  MenuGroup,
   MenuItem,
+  MenuLabel,
   MenuPopup,
   MenuPositioner,
+  MenuSeparator,
   MenuTrigger,
 } from "@/components/effectcn/menu";
 import {
@@ -104,12 +107,19 @@ export const createEditor = (
 });
 
 const createItems = [
-  { value: "task", label: "Task" },
-  { value: "workout", label: "Workout" },
-  { value: "habit", label: "Habit" },
-  { value: "project", label: "Project" },
-  { value: "block", label: "Time" },
+  { value: "task", label: "Task", icon: ListTodo },
+  { value: "workout", label: "Workout", icon: Dumbbell },
+  { value: "habit", label: "Habit", icon: Sprout },
+  { value: "project", label: "Project", icon: FolderOpen },
+  { value: "block", label: "Time", icon: Clock },
 ] as const;
+
+const budgetItems = [
+  { value: "statement", label: "Statement", icon: ReceiptText },
+  { value: "account", label: "Account", icon: Wallet },
+] as const;
+
+export const headerCreateMenuKey = "create:header";
 
 export const CreateMenu = <Msg>(
   h: Html.H<Msg>,
@@ -119,26 +129,37 @@ export const CreateMenu = <Msg>(
     dashboard = false,
     compact = false,
     dayScoped = false,
-  }: { dashboard?: boolean; compact?: boolean; dayScoped?: boolean } = {},
+    projectId,
+    budgetAction,
+  }: {
+    dashboard?: boolean;
+    compact?: boolean;
+    dayScoped?: boolean;
+    projectId?: string | undefined;
+    budgetAction?: (value: (typeof budgetItems)[number]["value"]) => Msg;
+  } = {},
 ) => {
-  const key = dayScoped ? `create:day:${day}` : "create:header";
+  const key = dayScoped ? `create:day:${day}` : headerCreateMenuKey;
   const menuLabel = dayScoped
     ? `Create for ${new Date(`${day}T12:00`).toLocaleDateString("en", {
         dateStyle: "full",
       })}`
     : "Create an item";
-  const activeProject = options.data.projects.find((project) => !project.archived);
-  const items = createItems
+  const activeProjects = options.data.projects.filter((project) => !project.archived);
+  const activeProject = activeProjects.find(({ id }) => id === projectId) ?? activeProjects[0];
+  const plannerItems = createItems
     .filter(({ value }) => !dayScoped || value !== "project")
     .map((item) => ({
       ...item,
       disabled: item.value === "block" && !activeProject,
     }));
+  const showBudgets = !dayScoped && budgetAction !== undefined;
+  const items = showBudgets ? [...plannerItems, ...budgetItems] : plannerItems;
   return Menu(h, {
     key,
     props: {
       open: options.openMenu === key,
-      items,
+        items: items.map(({ icon: _icon, ...item }) => item),
       disabled: options.busy,
       align: "end",
     },
@@ -149,41 +170,62 @@ export const CreateMenu = <Msg>(
         case "RequestedClose":
           return options.menuClosed(key);
         case "Picked": {
-          const item = items.find(({ value }) => value === event.value);
-          if (item)
-            return options.edit(
-              createEditor(
-                item.value,
-                dashboard && !dayScoped && item.value === "task" ? "" : day,
-                activeProject?.id,
-              ),
+          const item = plannerItems.find(({ value }) => value === event.value);
+          if (item && !item.disabled) {
+            const editor = createEditor(
+              item.value,
+              dashboard && !dayScoped && item.value === "task" ? "" : day,
+              activeProject?.id,
             );
+            if (item.value === "task" && !dayScoped && projectId)
+              return options.edit({ ...editor, fields: { ...editor.fields, projectId } });
+            return options.edit(editor);
+          }
+          const budgetItem = showBudgets && budgetItems.find(({ value }) => value === event.value);
+          if (budgetItem) return budgetAction(budgetItem.value);
         }
       }
     },
-    view: (menu) =>
-      h.div.children(
+    view: (menu) => {
+      const plannerEntries = plannerItems.map(({ value, label, icon }) =>
+        MenuItem(h, menu, { value }).key(value).children(icon(h), label),
+      );
+      return h.div.children(
         MenuTrigger(h, menu, {
           variant: dayScoped ? "ghost" : "default",
           size: dayScoped ? "icon-sm" : undefined,
           class: compact ? "max-[399px]:w-8.5 max-[399px]:px-0" : undefined,
         })
           .attr("aria-label", dayScoped ? menuLabel : undefined)
+          .attr("aria-keyshortcuts", dayScoped ? undefined : "Meta+K Control+K")
           .children(
             RecordIcon(h, "plus"),
             !dayScoped &&
               h.span.class(compact && "max-[399px]:sr-only").children("Create"),
+            !dayScoped && h.kbd
+              .class("ms-0.5 hidden h-3.5 items-center gap-0.5 rounded-sm bg-primary-foreground px-1 font-sans text-[9px] leading-none font-medium text-primary sm:inline-flex")
+              .attr("aria-hidden", "true")
+              .children(CommandIcon(h, { className: "size-2!" }), "K"),
           ),
         MenuPositioner(h, menu).children(
           MenuPopup(h, menu)
             .attr("aria-label", menuLabel)
             .children(
-              items.map(({ value, label }) =>
-                MenuItem(h, menu, { value }).key(value).children(label),
+              dayScoped ? plannerEntries : MenuGroup(h, menu, { group: "planner" }).children(
+                MenuLabel(h, menu, { group: "planner" }).children("Planner"),
+                plannerEntries,
+              ),
+              showBudgets && MenuSeparator(h, menu),
+              showBudgets && MenuGroup(h, menu, { group: "budgets" }).children(
+                MenuLabel(h, menu, { group: "budgets" }).children("Budgets"),
+                budgetItems.map(({ value, label, icon }) =>
+                  MenuItem(h, menu, { value }).key(value).children(icon(h), label),
+                ),
               ),
             ),
         ),
-      ),
+      );
+    },
   });
 };
 

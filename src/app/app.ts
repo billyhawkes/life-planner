@@ -1,9 +1,9 @@
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlSubscription } from "effect/ui/html";
 import { AlertDialog } from "effect/ui/kit";
 import { Clock, Schema, Stream } from "effect";
 import { Loading } from "@krak-stack/registry/loading/html";
-import { FolderOpen, Inbox } from "@krak-stack/registry/lucide-effect";
+import { Download, FolderOpen, Inbox } from "@krak-stack/registry/lucide-effect";
 import {
   SidebarLayout,
   SidebarPageHeader,
@@ -27,7 +27,7 @@ import {
 import { editorForm, modal, names } from "@/components/editor";
 import { RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
-import { CreateMenu, recordListSkeleton } from "@/components/records";
+import { CreateMenu, headerCreateMenuKey, recordListSkeleton } from "@/components/records";
 import { plannerDate } from "@/lib/planner-date";
 import { blockFormInstants, MutateTimeline, RetryTimeline, TimelineQuery, TimelineWrite } from "@/services/timeline/client";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
@@ -42,11 +42,13 @@ import {
   weekLinks,
 } from "@/router";
 import { CalendarView } from "@/routes/calendar/view";
+import { BudgetCreateKind, BudgetCreateRequest, BudgetImportView } from "@/routes/budgets/import-view";
 import { DashboardView } from "@/routes/dashboard/view";
 import { DayView } from "@/routes/day/view";
 import { ProjectView } from "@/routes/projects/view";
 import { StatsSearch } from "@/routes/workouts/route";
 import { StatsView } from "@/routes/workouts/view";
+import { AssetsView } from "@/services/assets/client";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
 import { habitScheduleFor, timelineScope, workoutScheduleFor, workoutStatsFor, type PlannerData } from "./view-data";
@@ -62,6 +64,9 @@ const Message = UiSchema.TaggedEnum({
     search: StatsSearch,
   },
   Edit: { editor: Editor },
+  CreateBudget: { kind: BudgetCreateKind },
+  ToggleWorkoutImport: { open: Schema.Boolean },
+  WorkoutImportBusy: { busy: Schema.Boolean },
   ChangedEditorField: { name: Schema.String, value: Schema.String },
   ToggledProjectSettings: { open: Schema.Boolean },
   CloseEditor: {},
@@ -228,6 +233,9 @@ export const App = Html.component({
     route: PlannerRoute,
     editor: Schema.NullOr(Editor),
     editorClosing: Schema.Boolean,
+    workoutImport: Schema.Boolean,
+    workoutImportBusy: Schema.Boolean,
+    budgetCreate: Schema.NullOr(BudgetCreateRequest),
     deleteTarget: Schema.NullOr(DeleteTarget),
     timerPrompt: Schema.NullOr(TimerPrompt),
     confirmationClosing: Schema.Boolean,
@@ -247,7 +255,7 @@ export const App = Html.component({
     tasks: {
       query: TaskQuery,
       restore: false,
-      args: ({ model }) => model.route._tag === "workouts" ? undefined : {},
+      args: ({ model }) => ["workouts", "budgets", "budgetImport", "assets"].includes(model.route._tag) ? undefined : {},
     },
     timeline: {
       query: TimelineQuery,
@@ -279,6 +287,9 @@ export const App = Html.component({
     route: props.route,
     editor: null,
     editorClosing: false,
+    workoutImport: false,
+    workoutImportBusy: false,
+    budgetCreate: null,
     deleteTarget: null,
     timerPrompt: null,
     confirmationClosing: false,
@@ -297,6 +308,12 @@ export const App = Html.component({
     Router.subscription(PlannerRoute, model.route, (route) =>
       Message.Routed({ route }),
     ),
+    HtmlSubscription.shortcuts(model.busy ? [] : [{
+      key: "k",
+      mod: true,
+      shift: false,
+      message: Message.RequestedOpenPlannerMenu({ key: headerCreateMenuKey }),
+    }]),
     Subscription.make(
       "Timer",
       Stream.tick("1 second").pipe(
@@ -336,11 +353,20 @@ export const App = Html.component({
         : $.evolve({
             editor,
             editorClosing: false,
+            workoutImport: false,
+            workoutImportBusy: false,
             projectSettingsOpen: false,
             openMenu: null,
             error: "",
             notice: "",
           }),
+    CreateBudget: ($, { kind }) => $.evolve({
+      openMenu: null,
+      budgetCreate: { kind, sequence: ($.model.budgetCreate?.sequence ?? 0) + 1 },
+    }),
+    ToggleWorkoutImport: ($, { open }) =>
+      $.model.workoutImportBusy ? $.model : $.evolve({ workoutImport: open }),
+    WorkoutImportBusy: ($, { busy }) => $.evolve({ workoutImportBusy: busy }),
     ToggledProjectSettings: ($, { open }) => $.evolve({ projectSettingsOpen: open }),
     ChangedEditorField: ($, { name, value }) =>
       $.model.editor && !$.model.editorClosing && !$.model.busy
@@ -352,13 +378,13 @@ export const App = Html.component({
           })
         : $.model,
     CloseEditor: ($) =>
-      $.model.busy || !$.model.editor || $.model.editorClosing
+      $.model.busy || $.model.workoutImportBusy || !$.model.editor || $.model.editorClosing
         ? $.model
         : $.evolve({ editorClosing: true, openMenu: null, error: "" }),
     // Closing only changes `open`; keep the dialog's payload until it exits.
     EditorExited: ($) =>
       $.model.editorClosing
-        ? $.evolve({ editor: null, editorClosing: false })
+        ? $.evolve({ editor: null, editorClosing: false, workoutImport: false, workoutImportBusy: false })
         : $.model,
     CloseConfirmation: ($) =>
       $.model.busy || $.model.confirmationClosing
@@ -445,6 +471,7 @@ export const App = Html.component({
     Saved: ($, { notice }) =>
       $.evolve({
         busy: false,
+        workoutImportBusy: false,
         editorClosing: $.model.editor !== null,
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
@@ -497,7 +524,8 @@ export const App = Html.component({
         habits: occurrences.filter((habit) => habit.date === entry.date),
       })) : [],
     };
-    const tasksRequired = view !== "workouts";
+    const budgetPage = view === "budgets" || view === "budgetImport";
+    const tasksRequired = view !== "workouts" && view !== "assets" && !budgetPage;
     const ready = timeline._tag === "Success" && (!tasksRequired || taskResult._tag === "Success")
       && (!schedule || (habits._tag === "Success" && workouts._tag === "Success"))
       && (view !== "workouts" || stats._tag === "Success");
@@ -632,6 +660,9 @@ export const App = Html.component({
           StatsView(
             h, data.overview, route.search, patch, opts, model.timeZone,
           ),
+        assets: () => AssetsView(h),
+        budgets: () => null,
+        budgetImport: () => null,
       });
     const fullWidth = view === "week" || view === "calendar";
     return SidebarLayout(h, {
@@ -695,11 +726,12 @@ export const App = Html.component({
                       .children(RecordIcon(h, "close")),
                   ),
                 ),
-            ready && view !== "workouts" && view !== "project" &&
-              CreateMenu(h, opts, createDay, {
-                dashboard: view === "dashboard",
-                compact: session !== undefined,
-              }),
+             CreateMenu(h, opts, createDay, {
+               dashboard: view === "dashboard",
+               compact: session !== undefined,
+               projectId: project && !project.archived ? project.id : undefined,
+               budgetAction: (kind) => Message.CreateBudget({ kind }),
+             }),
             ThemeSwitcher(h, {
               props: { value: model.theme },
               onEmit: {
@@ -709,7 +741,7 @@ export const App = Html.component({
             }),
           ),
         content: [
-           SidebarPageHeader(h, {
+            !budgetPage && view !== "assets" && SidebarPageHeader(h, {
              props: {
                 title: view === "project" ? (project?.name ?? "Project") : (period?.title ?? labels[view]),
                 badge: period?.badge ? { label: period.badge } : undefined,
@@ -721,7 +753,7 @@ export const App = Html.component({
                } : undefined,
              },
              slots: {
-               actions: view === "workouts" ? WorkoutsImport(h, { props: {} }) : period?.navigation,
+                actions: period?.navigation,
              },
            }),
           model.notice && h.p.attr("role", "status").children(model.notice),
@@ -731,60 +763,79 @@ export const App = Html.component({
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(model.error)),
-           view === "dashboard" ? page()
+           BudgetImportView(h, {
+             key: "budget-flow",
+             props: {
+               search: budgetPage ? model.route.search : null,
+               currentMonth: today.slice(0, 7),
+               review: view === "budgetImport",
+               create: model.budgetCreate,
+             },
+           }),
+            view === "dashboard" || view === "assets" || budgetPage ? page()
              : !ready ? loading("planner", "Loading…", loadError)
              : fullWidth ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page())
              : page(),
           modal(h, {
              open: editor !== null && !model.editorClosing,
-            title: editor
+             title: model.workoutImport ? "Import Apple Health" : editor
               ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}`
               : "",
              close: Message.CloseEditor(),
              exited: Message.EditorExited(),
-            busy: model.busy,
-            body: () =>
-              editor &&
-              editorForm(h, {
-                editor,
-                projects: data.projects.filter(
-                  (project) =>
-                    !project.archived ||
-                    (editor.id !== null &&
-                      ((editor.kind === "block" && project.id === editor.fields.labelId) ||
-                        (editor.kind === "task" && project.id === editor.fields.projectId))),
-                ),
-                busy: model.busy,
-                error: confirming ? "" : model.error,
-                projectSettingsOpen: model.projectSettingsOpen,
-                toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
-                openMenu: model.openMenu,
-                menuOpened: opts.menuOpened,
-                menuClosed: opts.menuClosed,
-                changeField: (name, value) =>
-                  Message.ChangedEditorField({ name, value }),
-                submit: (fields) =>
-                  opts.act(
-                    Action.Save({
-                      editor: {
-                        ...editor,
-                        fields:
-                          editor.kind === "block"
-                            ? blockFormInstants(
-                                fields,
-                                editor.fields,
-                                model.timeZone,
-                              )
-                            : editor.kind === "task"
-                              ? { ...fields, projectId: fields.projectId ?? editor.fields.projectId ?? "" }
-                              : fields,
-                      },
+             busy: model.busy || model.workoutImportBusy,
+              body: () => !editor ? null : model.workoutImport
+               ? WorkoutsImport(h, {
+                   props: {},
+                   onEmit: {
+                     Back: () => Message.ToggleWorkoutImport({ open: false }),
+                     Imported: () => Message.Saved({ notice: "Workouts imported." }),
+                     BusyChanged: ({ busy }) => Message.WorkoutImportBusy({ busy }),
+                   },
+                 })
+                : h.div.class("grid gap-3").children(
+                    editor.kind === "workout" && editor.id === null && Button(h, {
+                      variant: "outline",
+                      props: { disabled: model.busy },
+                      onPress: Message.ToggleWorkoutImport({ open: true }),
+                    }).class("justify-self-start").children(Download(h), "Import Apple Health"),
+                    editorForm(h, {
+                      editor,
+                      projects: data.projects.filter(
+                        (project) =>
+                          !project.archived ||
+                          (editor.id !== null &&
+                            ((editor.kind === "block" && project.id === editor.fields.labelId) ||
+                              (editor.kind === "task" && project.id === editor.fields.projectId))),
+                      ),
+                      busy: model.busy,
+                      error: confirming ? "" : model.error,
+                      projectSettingsOpen: model.projectSettingsOpen,
+                      toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
+                      openMenu: model.openMenu,
+                      menuOpened: opts.menuOpened,
+                      menuClosed: opts.menuClosed,
+                      changeField: (name, value) =>
+                        Message.ChangedEditorField({ name, value }),
+                      submit: (fields) =>
+                        opts.act(
+                          Action.Save({
+                            editor: {
+                              ...editor,
+                              fields:
+                                editor.kind === "block"
+                                  ? blockFormInstants(fields, editor.fields, model.timeZone)
+                                  : editor.kind === "task"
+                                    ? { ...fields, projectId: fields.projectId ?? editor.fields.projectId ?? "" }
+                                    : fields,
+                            },
+                          }),
+                        ),
+                      requestDelete: deletableEditor
+                        ? Message.DeleteRequested({ target: deletableEditor })
+                        : undefined,
                     }),
                   ),
-                 requestDelete: deletableEditor
-                  ? Message.DeleteRequested({ target: deletableEditor })
-                  : undefined,
-              }),
           }),
           AlertDialog(h, {
             key: "delete-confirmation",

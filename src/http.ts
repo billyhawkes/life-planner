@@ -17,6 +17,8 @@ import { Timeline } from "@/services/timeline";
 import { timelineHandler } from "@/services/timeline/api.builder";
 import { Workouts } from "@/services/workouts";
 import { workoutsHandler } from "@/services/workouts/api.builder";
+import { Budgets } from "@/services/budgets";
+import { budgetsHandler } from "@/services/budgets/api.builder";
 
 export const plannerTimeZone = () =>
   new Intl.DateTimeFormat("en", {
@@ -45,6 +47,7 @@ export const apiRoutes = Layer.mergeAll(
         timelineHandler,
         tasksHandler,
         goalsHandler,
+        budgetsHandler,
       ),
     ),
   ),
@@ -77,4 +80,5 @@ export const plannerServices = Layer.mergeAll(
   Tasks.baseLayer,
   Goals.baseLayer,
   Timeline.baseLayer,
+  Budgets.baseLayer,
 ).pipe(Layer.provideMerge(DatabaseLive));

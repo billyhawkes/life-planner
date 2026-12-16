@@ -1,0 +1,75 @@
+alias,match,category
+SHOXS BILLIARD LOUNGE,exact,Dining
+LS BANTYS ROOST GOLF,exact,Entertainment
+SUBWAY 52944,exact,Dining
+GOOGLE *YOUTUBEPREMIUM,exact,Entertainment
+CLOUDFLARE SAN FRANCISCO USA,exact,Software
+INTEREST RECEIVED,contains,Interest
+INTEREST EARNED,contains,Interest
+INTEREST PAID TO YOU,contains,Interest
+INTEREST CHARGED,contains,Bank fees
+ANNUAL FEE,contains,Bank fees
+OVERDRAFT FEE,contains,Bank fees
+SERVICE CHARGE,contains,Bank fees
+NSF FEE,contains,Bank fees
+PAYROLL,contains,Income
+SALARY DEPOSIT,contains,Income
+GROCERY,contains,Groceries
+GROCERIES,contains,Groceries
+SUPERMARKET,contains,Groceries
+LOBLAWS,contains,Groceries
+NOFRILLS,contains,Groceries
+NO FRILLS,contains,Groceries
+FRESHCO,contains,Groceries
+SOBEYS,contains,Groceries
+FOOD BASICS,contains,Groceries
+RESTAURANT,contains,Dining
+CAFE,contains,Dining
+COFFEE SHOP,contains,Dining
+STARBUCKS,contains,Dining
+TIM HORTONS,contains,Dining
+UBER EATS,contains,Dining
+UBEREATS,contains,Dining
+DOORDASH,contains,Dining
+SKIP THE DISHES,contains,Dining
+PIZZA,contains,Dining
+PRESTO,contains,Transport
+TTC,contains,Transport
+GO TRANSIT,contains,Transport
+LYFT,contains,Transport
+UBER TRIP,contains,Transport
+UBERTRIP,contains,Transport
+PETRO CANADA,contains,Transport
+ESSO,contains,Transport
+PARKING,contains,Transport
+RENT PAYMENT,contains,Housing
+MORTGAGE PAYMENT,contains,Housing
+PROPERTY TAX,contains,Housing
+HYDRO,contains,Utilities
+ENBRIDGE,contains,Utilities
+UTILITY BILL,contains,Utilities
+INTERNET BILL,contains,Utilities
+PHARMACY,contains,Health
+DENTAL CLINIC,contains,Health
+DENTISTRY,contains,Health
+PHYSIOTHERAPY,contains,Health
+SHOPPERS DRUG MART,contains,Health
+NETFLIX,contains,Entertainment
+SPOTIFY,contains,Entertainment
+DISNEY PLUS,contains,Entertainment
+APPLE MUSIC,contains,Entertainment
+STEAMGAMES,contains,Entertainment
+STEAM GAMES,contains,Entertainment
+CINEPLEX,contains,Entertainment
+TICKETMASTER,contains,Entertainment
+CINEMA,contains,Entertainment
+BANTYS ROOST GOLF,contains,Entertainment
+AIR CANADA,contains,Travel
+WESTJET,contains,Travel
+AIRBNB,contains,Travel
+HOTEL,contains,Travel
+AIRLINES,contains,Travel
+AMAZON,contains,Shopping
+AMZN,contains,Shopping
+IKEA,contains,Shopping
+CANADIAN TIRE,contains,Shopping
