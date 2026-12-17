@@ -4,9 +4,9 @@ import { Clock, Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
-import { PlannerHttp } from "@/lib/api-client";
+import { LifePlannerApiClient } from "@/api-client";
 import { RenamePlannerAsset } from "@/services/assets/client";
-import { ImportBudget, PreviewBudget } from "@/services/budgets/client";
+import { BudgetIntakeLive } from "@/services/budgets/client";
 import { defaultPlannerTimeZone } from "@/lib/planner-date";
 import { PlannerNavigation, PlannerRoute } from "@/router";
 import { isAssetsPath } from "@/routes/assets/route";
@@ -15,7 +15,7 @@ import {
   ImportWorkoutAsset,
 } from "@/services/workouts/client/import-form";
 import { App } from "./app";
-import { PlannerClientLive } from "./client";
+import { PlannerServices } from "./client";
 import { readTheme } from "./theme";
 
 export const mountPlanner = (devTools: Layer.Layer<never> = Layer.empty) => {
@@ -42,14 +42,14 @@ export const mountPlanner = (devTools: Layer.Layer<never> = Layer.empty) => {
     Layer.provide(BrowserRouter.layer({
       routes: isAssetsPath(window.location.pathname) ? PlannerRoute : PlannerNavigation,
     })),
-    Layer.provide(PlannerClientLive),
     Layer.provide(
       Layer.mergeAll(
-        RenamePlannerAsset.live.pipe(Layer.provideMerge(assetLibraryLayer)),
-        healthArchiveUpload, ImportWorkoutAsset.live, ImportBudget.live, PreviewBudget.live,
+        PlannerServices,
+        RenamePlannerAsset.layer, assetLibraryLayer,
+        healthArchiveUpload, ImportWorkoutAsset.live, BudgetIntakeLive,
       ).pipe(
         Layer.provide(AssetsClient.layer({ baseUrl: window.location.origin })),
-        Layer.provide(PlannerHttp.live),
+        Layer.provide(LifePlannerApiClient.live),
         Layer.provide(FetchHttpClient.layer),
       ),
     ),

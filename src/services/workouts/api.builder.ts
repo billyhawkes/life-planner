@@ -1,6 +1,6 @@
 import { Clock, Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { Workouts } from "./index";
 import { readHealthArchive } from "./health-import";
 import { dateKey } from "./helpers";
@@ -8,7 +8,7 @@ import { dateKey } from "./helpers";
 const internalServerError = () => new HttpApiError.InternalServerError({});
 
 export const workoutsHandler = HttpApiBuilder.group(
-  AppApi,
+  LifePlannerApi,
   "workouts",
   (handlers) =>
     handlers

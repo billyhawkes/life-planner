@@ -1,10 +1,10 @@
 import { Effect } from "effect";
-import type { PlannerApi } from "@/lib/api-client";
+import type { LifePlannerApiClient } from "@/api-client";
 import { decodeGoalForm } from "../schema";
 
 export const goalWrites = {
   save: (
-    api: PlannerApi["goals"],
+    api: LifePlannerApiClient["Service"]["goals"],
     id: string | null,
     fields: Readonly<Record<string, string>>,
   ) =>
@@ -15,6 +15,6 @@ export const goalWrites = {
           : api.createGoal({ payload }),
       ),
     ),
-  remove: (api: PlannerApi["goals"], id: string) =>
+  remove: (api: LifePlannerApiClient["Service"]["goals"], id: string) =>
     api.deleteGoal({ params: { id } }),
 };

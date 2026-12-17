@@ -1,13 +1,14 @@
 import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
+import { AssetsApi } from "@krak-stack/registry/assets/api";
 import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
+import { AssetsClient } from "@krak-stack/registry/assets/client";
 import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
-import { AssetLibraryActions } from "@krak-stack/registry/assets/library";
 import { AssetList, type AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { AssetRenamePayloadSchema } from "@krak-stack/registry/assets/schema";
 import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
-import { Effect, Schema, type Layer } from "effect";
+import { Schema, type Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, type Component, UiSchema } from "effect/ui";
+import { Command, type Component, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { modal } from "@/components/editor";
 import { Button } from "@/components/effectcn/button";
@@ -33,14 +34,13 @@ const Message = UiSchema.TaggedEnum({
   Saved: { success: Schema.Boolean },
 });
 
-export class RenamePlannerAsset extends Command.Service<RenamePlannerAsset>()("RenamePlannerAsset", {
-  args: { id: Schema.String, name: Schema.String },
-  error: Schema.String,
-}) {
-  static readonly live = this.toLayer(Effect.map(AssetLibraryActions, (actions) => ({ id, name }) =>
-    actions.rename(id, name).pipe(Effect.mapError(() => "Could not rename the asset.")),
-  ));
-}
+export class RenamePlannerAsset extends UiHttpApi.CommandService<RenamePlannerAsset>()("RenamePlannerAsset", {
+  api: AssetsApi,
+  client: AssetsClient,
+  group: "assets",
+  endpoint: "renameAsset",
+  invalidates: () => [AssetList],
+}) {}
 
 // Use the table's custom edit action instead of its update permission, which
 // would also expose file replacement.
@@ -77,7 +77,7 @@ const PlannerAssetTable = Html.component({
       const name = model.name.trim();
       if (!Schema.is(AssetRenamePayloadSchema)({ name })) return { ...model, status: "invalid" };
       return $.set({ ...model, status: "saving" }).run(
-        RenamePlannerAsset.make({ id: model.id, name }).pipe(Command.match({
+        RenamePlannerAsset.make({ params: { assetId: model.id }, payload: { name } }).pipe(Command.match({
           onSuccess: () => Message.Saved({ success: true }),
           onFailure: () => Message.Saved({ success: false }),
         })),

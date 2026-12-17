@@ -1,111 +1,81 @@
-import { Effect, Schema } from "effect";
-import { Command, Component, Query, UiSchema } from "effect/ui";
-import { PlannerHttp, type PlannerApi } from "@/lib/api-client";
-import {
-  decodeWorkoutForm, ScheduledWorkoutDay, UpdateWorkoutRequest, WorkoutIdParams,
-  WorkoutOverviewQuery, WorkoutScheduleQuery, WorkoutStats, type WorkoutUpdate,
-} from "../schema";
+import { Effect, Layer, Schema } from "effect";
+import { Command, Component, UiHttpApi } from "effect/ui";
+import { LifePlannerApi } from "@/api";
+import { LifePlannerApiClient } from "@/api-client";
+import { PlannerDay } from "@/lib/planner-date";
+import { UpdateWorkoutRequest, WorkoutOverviewQuery, WorkoutScheduleQuery } from "../schema";
 
-export const workoutWrites = {
-  save: (
-    api: PlannerApi["workouts"],
-    id: string | null,
-    fields: Readonly<Record<string, string>>,
-  ) =>
-    decodeWorkoutForm(fields).pipe(
-      Effect.flatMap((payload) =>
-        id
-          ? api.updateWorkout({
-              params: { id },
-              payload: {
-                ...payload,
-                distanceKilometres: payload.distanceKilometres ?? null,
-                notes: payload.notes ?? null,
-              },
-            })
-          : api.createWorkout({ payload }),
-      ),
-    ),
-  remove: (api: PlannerApi["workouts"], id: string) =>
-    api.deleteWorkout({ params: { id } }),
-  update: (api: PlannerApi["workouts"], id: string, payload: WorkoutUpdate) =>
-    api.updateWorkout({ params: { id }, payload }),
-  importArchive: (api: PlannerApi["workouts"], file: File) =>
-    Effect.suspend(() => {
-      const payload = new FormData();
-      payload.set("archive", file);
-      return api.importArchive({ payload });
-    }),
-};
+const workouts = { api: LifePlannerApi, client: LifePlannerApiClient, group: "workouts" } as const;
 
-export class WorkoutQuery extends Query.Service<WorkoutQuery>()("WorkoutQuery", {
+export class WorkoutQuery extends UiHttpApi.QueryService<WorkoutQuery>()("WorkoutQuery", {
+  ...workouts, endpoint: "scheduleWorkouts",
   args: WorkoutScheduleQuery.fields,
-  success: Schema.Array(ScheduledWorkoutDay),
-  error: Schema.String,
+  request: (query) => ({ query }),
   staleTime: "30 seconds",
   refetchInterval: "30 seconds",
-}) {
-  static readonly live = this.toLayer(
-    Effect.map(PlannerHttp, ({ workouts }) => (query) =>
-      workouts.scheduleWorkouts({ query }).pipe(Effect.mapError(() => "Could not load scheduled workouts.")),
-    ),
-  );
-}
+}) {}
 
-export class WorkoutStatsQuery extends Query.Service<WorkoutStatsQuery>()("WorkoutStatsQuery", {
+export class WorkoutStatsQuery extends UiHttpApi.QueryService<WorkoutStatsQuery>()("WorkoutStatsQuery", {
+  ...workouts, endpoint: "workoutOverview",
   args: WorkoutOverviewQuery.fields,
-  success: WorkoutStats,
-  error: Schema.String,
+  request: (query) => ({ query }),
   staleTime: "30 seconds",
   refetchInterval: "30 seconds",
-}) {
-  static readonly live = this.toLayer(
-    Effect.map(PlannerHttp, ({ workouts }) => (query) =>
-      workouts.workoutOverview({ query }).pipe(Effect.mapError(() => "Could not load workout stats.")),
-    ),
-  );
-}
+}) {}
 
 export const workoutQueries = [WorkoutQuery, WorkoutStatsQuery] as const;
+const invalidates = () => workoutQueries;
 
 export const RefreshWorkouts = Command.make("RefreshWorkouts", {}, () =>
   Effect.all(workoutQueries.map((query) => query.invalidate())).pipe(Effect.as(Component.noop)),
 );
 
-export const WorkoutWrite = UiSchema.TaggedEnum({
-  Save: { id: Schema.NullOr(Schema.String), fields: Schema.Record(Schema.String, Schema.String) },
-  Delete: WorkoutIdParams.fields,
-  UpdateWorkout: UpdateWorkoutRequest.fields,
-});
+export class CreateWorkout extends UiHttpApi.CommandService<CreateWorkout>()("CreateWorkout", {
+  ...workouts, endpoint: "createWorkout", invalidates,
+}) {}
 
-export class MutateWorkout extends Command.Service<MutateWorkout>()("MutateWorkout", {
-  args: { action: WorkoutWrite, schedule: Schema.optional(WorkoutScheduleQuery) },
-  success: Schema.String,
-  error: Schema.String,
-  invalidates: () => workoutQueries,
-  optimistic: ({ action, schedule }) => {
-    if (action._tag !== "UpdateWorkout" || !schedule || action.payload.status === undefined) return [];
-    const { status } = action.payload;
+export class UpdateWorkout extends UiHttpApi.CommandService<UpdateWorkout>()("UpdateWorkout", {
+  ...workouts, endpoint: "updateWorkout", invalidates,
+  args: {
+    ...UpdateWorkoutRequest.fields,
+    schedule: Schema.optional(WorkoutScheduleQuery),
+    moveTo: Schema.optional(PlannerDay),
+  },
+  request: ({ id, payload }) => ({ params: { id }, payload }),
+  optimistic: ({ id, payload: { startDate, status }, schedule, moveTo }) => {
+    if (!schedule) return [];
+    if (moveTo && startDate) {
+      return [WorkoutQuery.patch(schedule, (days) => {
+        const workout = days.flatMap((day) => day.workouts).find((item) => item.id === id);
+        if (!workout || !days.some((day) => day.date === moveTo)) return days;
+        const endDate = new Date(Date.parse(startDate) + workout.durationMinutes * 60_000).toISOString();
+        return days.map((day) => ({
+          ...day,
+          workouts: day.date === moveTo
+            ? [...day.workouts.filter((item) => item.id !== id), { ...workout, startDate, endDate }]
+            : day.workouts.filter((item) => item.id !== id),
+        }));
+      })];
+    }
+    if (status === undefined) return [];
     return [WorkoutQuery.patch(schedule, (days) => days.map((day) => ({
       ...day,
-      workouts: day.workouts.map((workout) =>
-        workout.id === action.id ? { ...workout, status } : workout,
-      ),
+      workouts: day.workouts.map((workout) => workout.id === id ? { ...workout, status } : workout),
     })))];
   },
-}) {
-  static readonly live = this.toLayer(
-    Effect.map(PlannerHttp, ({ workouts }) => ({ action }) =>
-      WorkoutWrite.match(action, {
-        Save: ({ id, fields }) => workoutWrites.save(workouts, id, fields).pipe(Effect.asVoid),
-        Delete: ({ id }) => workoutWrites.remove(workouts, id),
-        UpdateWorkout: ({ id, payload }) => workoutWrites.update(workouts, id, payload).pipe(Effect.asVoid),
-      }).pipe(
-        Effect.as(""),
-        Effect.mapError((error) => error._tag === "SchemaError"
-          ? "Check the entered values and try again."
-          : "The change could not be saved. Please try again."),
-      ),
-    ),
-  );
-}
+}) {}
+
+export class DeleteWorkout extends UiHttpApi.CommandService<DeleteWorkout>()("DeleteWorkout", {
+  ...workouts, endpoint: "deleteWorkout", invalidates,
+}) {}
+
+export const workoutClientLayer = Layer.mergeAll(
+  WorkoutQuery.layer, WorkoutStatsQuery.layer, CreateWorkout.layer, UpdateWorkout.layer, DeleteWorkout.layer,
+);
+
+export const importWorkoutArchive = (api: LifePlannerApiClient["Service"]["workouts"], file: File) =>
+  Effect.suspend(() => {
+    const payload = new FormData();
+    payload.set("archive", file);
+    return api.importArchive({ payload });
+  });

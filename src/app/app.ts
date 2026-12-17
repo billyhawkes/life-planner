@@ -1,7 +1,7 @@
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 import { AlertDialog } from "effect/ui/kit";
-import { Clock, Schema, Stream } from "effect";
+import { Clock, Effect, Schema, Stream } from "effect";
 import { Loading } from "@krak-stack/registry/loading/html";
 import { Download, FolderOpen, Inbox } from "@krak-stack/registry/lucide-effect";
 import {
@@ -29,11 +29,15 @@ import { RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
 import { CreateMenu, headerCreateMenuKey, recordListSkeleton } from "@/components/records";
 import { plannerDate } from "@/lib/planner-date";
-import { blockFormInstants, MutateTimeline, RetryTimeline, TimelineQuery, TimelineWrite } from "@/services/timeline/client";
+import { blockFormInstants, CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, RetryTimeline, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
+import { decodeBlockForm, decodeProjectForm, TimelineError } from "@/services/timeline/schema";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
-import { MutateTask, RetryTasks, TaskQuery, TaskWrite } from "@/services/tasks/client";
-import { HabitQuery, HabitWrite, MutateHabit, RetryHabits } from "@/services/habits/client";
-import { MutateWorkout, RefreshWorkouts, WorkoutQuery, WorkoutStatsQuery, WorkoutWrite } from "@/services/workouts/client";
+import { CreateTask, DeleteTask, RetryTasks, TaskQuery, UpdateTask } from "@/services/tasks/client";
+import { decodeTaskForm } from "@/services/tasks/schema";
+import { CompleteHabit, CreateHabit, DeleteHabit, HabitQuery, RetryHabits, UpdateHabit } from "@/services/habits/client";
+import { decodeHabitForm } from "@/services/habits/schema";
+import { CreateWorkout, DeleteWorkout, RefreshWorkouts, UpdateWorkout, WorkoutQuery, WorkoutStatsQuery } from "@/services/workouts/client";
+import { decodeWorkoutForm } from "@/services/workouts/schema";
 import {
   adjacentMonth,
   dayLinks,
@@ -52,7 +56,7 @@ import { AssetsView, AssetUploadDialog } from "@/services/assets/client";
 import { WorkoutsImport } from "@/services/workouts/client/import-form";
 import { WeekView } from "@/routes/week/view";
 import { habitScheduleFor, timelineScope, workoutScheduleFor, workoutStatsFor, type PlannerData } from "./view-data";
-import { Action, DeleteTarget, Editor, deleteTargetFor } from "./editor-state";
+import { Action, DeleteTarget, Editor, backgroundRecordKey, deleteTargetFor, recordKey } from "./editor-state";
 import { ApplyTheme, PlannerTheme } from "./theme";
 import { labels, sidebarBrand, sidebarGroups } from "./sidebar";
 
@@ -74,8 +78,8 @@ const Message = UiSchema.TaggedEnum({
   EditorExited: {},
   CloseConfirmation: {},
   ConfirmationExited: {},
-  Acted: { action: Action, checkboxKey: Schema.optional(Schema.String) },
-  CheckboxSettled: { key: Schema.String, error: Schema.optional(Schema.String) },
+  Acted: { action: Action },
+  RecordSettled: { key: Schema.String, error: Schema.optional(Schema.String) },
   Confirmed: {},
   DeleteRequested: { target: DeleteTarget },
   TimerCancelRequested: { id: Schema.String },
@@ -87,8 +91,6 @@ const Message = UiSchema.TaggedEnum({
   ChangedTheme: { theme: PlannerTheme },
   RequestedOpenPlannerMenu: { key: Schema.String },
   RequestedClosePlannerMenu: { key: Schema.String },
-  EnteredTaskDropZone: { day: Schema.String },
-  LeftTaskDropZone: { day: Schema.String },
 });
 
 const TimerPrompt = UiSchema.TaggedEnum({
@@ -170,55 +172,71 @@ const periodNavigation = <Msg>(
           .children(RecordIcon(h, direction));
       }),
     );
-const mutate = (action: Action, route: PlannerRoute, today: string, checkboxKey?: string) => {
-  const succeeded = (notice: string) => checkboxKey
-    ? Message.CheckboxSettled({ key: checkboxKey })
+const mutate = (action: Action, route: PlannerRoute, today: string, key?: string) => {
+  const succeeded = (notice: string) => key
+    ? Message.RecordSettled({ key })
     : Message.Saved({ notice });
-  const failed = (message: string) => checkboxKey
-    ? Message.CheckboxSettled({ key: checkboxKey, error: message })
+  const failed = (message: string) => key
+    ? Message.RecordSettled({ key, error: message })
     : Message.SaveFailed({ message });
-  const result = Command.match({ onSuccess: succeeded, onFailure: failed });
-  const task = (write: typeof TaskWrite.Type) => MutateTask.make({ action: write }).pipe(result);
-  const habit = (write: typeof HabitWrite.Type) => MutateHabit.make({
-    action: write, schedule: habitScheduleFor(route, today),
-  }).pipe(result);
-  const workout = (write: typeof WorkoutWrite.Type) => MutateWorkout.make({
-    action: write, schedule: workoutScheduleFor(route, today),
-  }).pipe(result);
-  const timeline = (write: typeof TimelineWrite.Type) => MutateTimeline.make({
-    action: write, scope: timelineScope(route),
-  }).pipe(
-    Command.match({
-      onSuccess: succeeded,
-      onFailure: ({ message, maximumReached }) =>
-        action._tag === "Start" && !action.confirmMaximum && maximumReached
-          ? Message.TimerLimitReached({ labelId: action.labelId, message })
-          : failed(message),
-    }),
-  );
+  const result = Command.match({
+    onSuccess: () => succeeded(""),
+    onFailure: (error: unknown) => error instanceof TimelineError
+      ? action._tag === "Start" && !action.confirmMaximum && error.maximumReached
+        ? Message.TimerLimitReached({ labelId: action.labelId, message: error.message })
+        : failed(error.message)
+      : failed("The change could not be saved. Please try again."),
+  });
+  const save = <A, E, C>(decoded: Effect.Effect<A, E>, issue: (payload: A) => C) => {
+    const payload = Effect.runSync(Effect.option(decoded));
+    return payload._tag === "Some" ? issue(payload.value) : undefined;
+  };
   switch (action._tag) {
     case "Save": {
       const { kind, id, fields } = action.editor;
       switch (kind) {
-        case "task": return task(TaskWrite.Save({ id, fields }));
-        case "habit": return habit(HabitWrite.Save({ id, fields }));
-        case "workout": return workout(WorkoutWrite.Save({ id, fields }));
-        default: return timeline(TimelineWrite.Save({ kind, id, fields }));
+        case "task": return save(decodeTaskForm(fields), (payload) => id
+          ? UpdateTask.make({ params: { id }, payload }).pipe(result)
+          : CreateTask.make({ payload }).pipe(result));
+        case "habit": return save(decodeHabitForm(fields), (payload) => id
+          ? UpdateHabit.make({ params: { id }, payload }).pipe(result)
+          : CreateHabit.make({ payload }).pipe(result));
+        case "workout": return save(decodeWorkoutForm(fields), (payload) => id
+          ? UpdateWorkout.make({ id, payload: {
+              ...payload, distanceKilometres: payload.distanceKilometres ?? null, notes: payload.notes ?? null,
+            } }).pipe(result)
+          : CreateWorkout.make({ payload }).pipe(result));
+        case "project": return save(decodeProjectForm(fields), (payload) => id
+          ? UpdateProject.make({ params: { id }, payload }).pipe(result)
+          : CreateProject.make({ payload }).pipe(result));
+        case "block": return save(decodeBlockForm(fields), (payload) => id
+          ? UpdateBlock.make({ id, payload }).pipe(result)
+          : CreateBlock.make({ payload }).pipe(result));
       }
     }
     case "Delete": {
-      const { kind, id } = action;
-      switch (kind) {
-        case "task": return task(TaskWrite.Delete({ id }));
-        case "habit": return habit(HabitWrite.Delete({ id }));
-        case "workout": return workout(WorkoutWrite.Delete({ id }));
-        default: return timeline(TimelineWrite.Delete({ kind, id }));
+      const args = { params: { id: action.id } };
+      switch (action.kind) {
+        case "task": return DeleteTask.make(args).pipe(result);
+        case "habit": return DeleteHabit.make(args).pipe(result);
+        case "workout": return DeleteWorkout.make(args).pipe(result);
+        case "project": return DeleteProject.make(args).pipe(result);
+        case "block": return DeleteBlock.make(args).pipe(result);
       }
     }
-    case "UpdateTask": return task(action);
-    case "CompleteHabit": return habit(action);
-    case "UpdateWorkout": return workout(action);
-    default: return timeline(action);
+    case "UpdateTask": return UpdateTask.make({ params: { id: action.id }, payload: action.payload }).pipe(result);
+    case "CompleteHabit": return CompleteHabit.make({
+      id: action.id, date: action.date, completed: action.completed, schedule: habitScheduleFor(route, today),
+    }).pipe(result);
+    case "UpdateWorkout": return UpdateWorkout.make({
+      id: action.id, payload: action.payload, schedule: workoutScheduleFor(route, today), moveTo: action.moveTo,
+    }).pipe(result);
+    case "AdjustBlock": return UpdateBlock.make({
+      id: action.id, payload: action.payload, scope: timelineScope(route),
+    }).pipe(result);
+    case "Start": return StartTimer.make({ payload: { labelId: action.labelId, confirmMaximum: action.confirmMaximum } }).pipe(result);
+    case "Stop": return StopTimer.make({ params: { id: action.id } }).pipe(result);
+    case "CancelTimer": return CancelTimer.make({ params: { id: action.id } }).pipe(result);
   }
 };
 
@@ -242,14 +260,14 @@ export const App = Html.component({
     timerPrompt: Schema.NullOr(TimerPrompt),
     confirmationClosing: Schema.Boolean,
     busy: Schema.Boolean,
-    pendingCheckboxes: Schema.Array(Schema.String),
+    pendingRecords: Schema.Array(Schema.String),
+    recordError: Schema.String,
     error: Schema.String,
     notice: Schema.String,
     now: Schema.Number,
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
     projectSettingsOpen: Schema.Boolean,
-    taskDropDay: Schema.NullOr(Schema.String),
     theme: PlannerTheme,
   }).annotate({ identifier: "LifePlannerModel" }),
   message: Message,
@@ -296,14 +314,14 @@ export const App = Html.component({
     timerPrompt: null,
     confirmationClosing: false,
     busy: false,
-    pendingCheckboxes: [],
+    pendingRecords: [],
+    recordError: "",
     error: "",
     notice: "",
     now: props.now,
     timeZone: props.timeZone,
     openMenu: null,
     projectSettingsOpen: false,
-    taskDropDay: null,
     theme: props.theme ?? "system",
   }),
   subscriptions: ({ model }) => [
@@ -338,8 +356,8 @@ export const App = Html.component({
         editorClosing: $.model.editor !== null,
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
+        recordError: "",
         openMenu: null,
-        taskDropDay: null,
       }),
     ChangedStatsFilter: ($, { search }) =>
       $.model.route._tag === "workouts"
@@ -350,7 +368,7 @@ export const App = Html.component({
           )
         : $.model,
     Edit: ($, { editor }) =>
-      $.model.busy
+      $.model.busy || (editor.id !== null && $.model.pendingRecords.includes(recordKey(editor.kind, editor.id)))
         ? $.model
         : $.evolve({
             editor,
@@ -412,34 +430,43 @@ export const App = Html.component({
             confirmationClosing: false,
           })
         : $.model,
-    Acted: ($, { action, checkboxKey }) => {
+    Acted: ($, { action }) => {
       if ($.model.busy) return $.model;
+      if (action._tag === "Save" && action.editor.id !== null &&
+        $.model.pendingRecords.includes(recordKey(action.editor.kind, action.editor.id)))
+        return $.model;
       const { route, now, timeZone } = $.model;
       const today = plannerDate(now, timeZone);
-      if (checkboxKey) {
-        if ($.model.pendingCheckboxes.includes(checkboxKey)) return $.model;
+      const key = backgroundRecordKey(action);
+      if (key && $.model.pendingRecords.includes(key)) return $.model;
+      const command = mutate(action, route, today, key);
+      if (!command) return $.evolve({
+        openMenu: null,
+        notice: "",
+        error: "Check the entered values and try again.",
+      });
+      if (key) {
         return $.evolve({
-          pendingCheckboxes: [...$.model.pendingCheckboxes, checkboxKey],
-          error: "",
-        }).run(mutate(action, route, today, checkboxKey));
+          pendingRecords: [...$.model.pendingRecords, key],
+          recordError: "",
+        }).run(command);
       }
       return $.evolve({
         busy: true,
         openMenu: null,
-        taskDropDay: null,
         error: "",
         notice: "",
-      }).run(mutate(action, route, today));
+      }).run(command);
     },
-    CheckboxSettled: ($, { key, error }) =>
+    RecordSettled: ($, { key, error }) =>
       $.evolve({
-        pendingCheckboxes: $.model.pendingCheckboxes.filter(
+        pendingRecords: $.model.pendingRecords.filter(
           (pending) => pending !== key,
         ),
-        ...(error ? { error } : {}),
+        ...(error ? { recordError: error } : {}),
       }),
     DeleteRequested: ($, { target }) =>
-      $.model.busy
+      $.model.busy || $.model.pendingRecords.includes(recordKey(target.kind, target.id))
         ? $.model
         : $.evolve({
             deleteTarget: target,
@@ -476,11 +503,11 @@ export const App = Html.component({
                 confirmMaximum: true,
               })
             : deleteTarget && Action.Delete(deleteTarget);
-      if ($.model.busy || $.model.confirmationClosing || !target)
+      if ($.model.busy || $.model.confirmationClosing || !target ||
+        (target._tag === "Delete" && $.model.pendingRecords.includes(recordKey(target.kind, target.id))))
         return $.model;
-      return $.evolve({ busy: true, error: "" }).run(
-        mutate(target, $.model.route, plannerDate($.model.now, $.model.timeZone)),
-      );
+      const command = mutate(target, $.model.route, plannerDate($.model.now, $.model.timeZone));
+      return command ? $.evolve({ busy: true, error: "" }).run(command) : $.model;
     },
     Saved: ($, { notice }) =>
       $.evolve({
@@ -501,12 +528,6 @@ export const App = Html.component({
     RequestedOpenPlannerMenu: ($, { key }) => $.evolve({ openMenu: key }),
     RequestedClosePlannerMenu: ($, { key }) =>
       $.model.openMenu === key ? $.evolve({ openMenu: null }) : $.model,
-    EnteredTaskDropZone: ($, { day }) =>
-      $.model.busy ? $.model : $.evolve({ taskDropDay: day }),
-    LeftTaskDropZone: ($, { day }) =>
-      $.model.taskDropDay === day
-        ? $.evolve({ taskDropDay: null })
-        : $.model,
   },
   view: (h, model) => {
     const { editor } = model;
@@ -540,22 +561,23 @@ export const App = Html.component({
     };
     const budgetPage = view === "budgets" || view === "budgetImport";
     const tasksRequired = view !== "workouts" && view !== "assets" && !budgetPage;
-    const ready = timeline._tag === "Success" && (!tasksRequired || taskResult._tag === "Success")
-      && (!schedule || (habits._tag === "Success" && workouts._tag === "Success"))
-      && (view !== "workouts" || stats._tag === "Success");
+    const ready = view === "workouts"
+      ? stats._tag === "Success"
+      : timeline._tag === "Success" && (!tasksRequired || taskResult._tag === "Success")
+        && (!schedule || (habits._tag === "Success" && workouts._tag === "Success"));
     const timelineError = timeline._tag === "Failure"
       ? { message: "Could not load the timeline.", retry: Message.RequestedRetry({ source: "timeline" }) }
       : undefined;
     const taskError = taskResult._tag === "Failure"
       ? { message: "Could not load tasks.", retry: Message.RequestedTaskRetry() }
       : undefined;
-    const loadError = timelineError ?? (tasksRequired && taskError
-      ? taskError
+    const workoutError = { message: "Could not load workouts.", retry: Message.RequestedRetry({ source: "workouts" }) };
+    const loadError = view === "workouts"
+      ? (stats._tag === "Failure" ? workoutError : undefined)
+      : timelineError ?? (taskError && tasksRequired ? taskError
         : schedule && habits._tag === "Failure"
           ? { message: "Could not load habits.", retry: Message.RequestedRetry({ source: "habits" }) }
-          : (schedule && workouts._tag === "Failure") || (view === "workouts" && stats._tag === "Failure")
-            ? { message: "Could not load workouts.", retry: Message.RequestedRetry({ source: "workouts" }) }
-            : undefined);
+          : schedule && workouts._tag === "Failure" ? workoutError : undefined);
     const loading = (key: string, label: string, error?: typeof loadError) =>
       error
         ? h.div.class("flex flex-wrap items-center gap-[0.65rem]").children(
@@ -571,15 +593,11 @@ export const App = Html.component({
       busy: model.busy,
       edit: (editor: Editor) => Message.Edit({ editor }),
       remove: (target: DeleteTarget) => Message.DeleteRequested({ target }),
-      act: (action: Action, checkboxKey?: string) =>
-        Message.Acted({ action, checkboxKey }),
-      pendingCheckboxes: model.pendingCheckboxes,
+      act: (action: Action) => Message.Acted({ action }),
+      pendingRecords: model.pendingRecords,
       openMenu: model.openMenu,
       menuOpened: (key: string) => Message.RequestedOpenPlannerMenu({ key }),
       menuClosed: (key: string) => Message.RequestedClosePlannerMenu({ key }),
-      taskDropDay: model.taskDropDay,
-      taskDropEntered: (day: string) => Message.EnteredTaskDropZone({ day }),
-      taskDropLeft: (day: string) => Message.LeftTaskDropZone({ day }),
     };
     const patch = (search: typeof StatsSearch.Type) =>
       Message.ChangedStatsFilter({ search });
@@ -775,6 +793,10 @@ export const App = Html.component({
              },
            }),
           model.notice && h.p.attr("role", "status").children(model.notice),
+          model.recordError &&
+            Alert(h, { variant: "destructive" })
+              .attr("role", "alert")
+              .children(AlertTitle(h).children(model.recordError)),
           model.error &&
             !model.editor &&
             !confirming &&

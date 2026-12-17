@@ -25,6 +25,7 @@ import {
   CreateMenu,
   dayPlan,
   recordDropDay,
+  recordDragRegion,
   type Options,
 } from "./records";
 import { timelineBlockSurface, TrackTimelinePointer } from "./timeline-pointer";
@@ -383,7 +384,7 @@ export const weekTimeline = <Msg>(
   const dates = weekDays(week);
   const today = plannerDate(now, options.timeZone);
   const plans = new Map(options.data.days.map((plan) => [plan.date, plan]));
-  return h.section.class("grid min-w-0 gap-2").children(
+  return recordDragRegion(h, options).class("grid min-w-0 gap-2").children(
     h.section
       .class(
         insetFocusClass,
@@ -427,7 +428,7 @@ export const weekTimeline = <Msg>(
             dates.map((day) => {
               const plan = plans.get(day);
               const date = new Date(`${day}T12:00`);
-               return recordDropDay(h, day, options)
+              return recordDropDay(h, day)
                 .key(day)
                 .class(
                    "row-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] grid-rows-subgrid border-e bg-card last:border-e-0",

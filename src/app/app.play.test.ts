@@ -1,4 +1,5 @@
 import { Router } from "effect/ui";
+import { Sortable } from "effect/ui/kit";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { expect, it } from "@effect/vitest";
@@ -8,30 +9,37 @@ import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
-import { HttpApiClient } from "effect/http-api";
-import { AppApi } from "@/api";
-import { taskDragType, workoutDragType } from "@/components/records";
+import { HttpApiClient, HttpApiError } from "effect/http-api";
+import { LifePlannerApi } from "@/api";
+import { TrackRecordDrag } from "@/components/record-dnd";
 import type { PlannerData } from "./view-data";
-import { MutateTask, TaskQuery } from "@/services/tasks/client";
+import { CreateTask, DeleteTask, TaskQuery, UpdateTask } from "@/services/tasks/client";
+import { UpdateTaskRequest } from "@/services/tasks/schema";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
 import { BudgetAccounts, BudgetQuery, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
 import { RenamePlannerAsset } from "@/services/assets/client";
-import type { BudgetAccount } from "@/services/budgets/schema";
+import { BudgetImportError, NewBudgetAccount, type BudgetAccount } from "@/services/budgets/schema";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
-import { HabitQuery, MutateHabit } from "@/services/habits/client";
-import { TimelineQuery, MutateTimeline, TimelineMutationError } from "@/services/timeline/client";
-import { WorkoutQuery, WorkoutStatsQuery, MutateWorkout } from "@/services/workouts/client";
-import { PlannerHttp } from "@/lib/api-client";
+import { CompleteHabit, CreateHabit, DeleteHabit, HabitQuery, UpdateHabit } from "@/services/habits/client";
+import { CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
+import { TimelineError } from "@/services/timeline/schema";
+import { CreateWorkout, DeleteWorkout, UpdateWorkout, WorkoutQuery, WorkoutStatsQuery } from "@/services/workouts/client";
+import { LifePlannerApiClient } from "@/api-client";
 import { PlannerServices } from "./client";
-import { Action, DeleteTarget, PlannerMutationError } from "./editor-state";
+import { Action, DeleteTarget, PlannerMutationError, recordKey } from "./editor-state";
 
 const monday = "2026-08-17";
 const mondayNoon = Date.parse(`${monday}T12:00:00Z`);
 const tuesday = adjacentDay(monday, 1);
 const wednesday = adjacentDay(monday, 2);
-const scheduledTaskDrag = { data: { [taskDragType]: "scheduled-task" } };
+const scheduledTaskDrag = (date: string): Sortable.Event => ({
+  _tag: "Dropped",
+  id: recordKey("task", "scheduled-task"),
+  from: { list: monday, index: 0 },
+  to: { list: date, index: date === monday ? 1 : 0 },
+});
 const taskZone = (date: string) => Locator.attr("data-day", date);
 const dateTime = (day: string, time: string) =>
   new Date(`${day}T${time}-04:00`).toISOString();
@@ -297,6 +305,19 @@ const fixtureMutation = Effect.map(
 );
 
 const logoAssetId = "057160a6-fb9f-4f63-aa50-cf49c0a174a7";
+const savedForm = (kind: "task" | "project" | "block", id: string | null, payload: object) =>
+  Action.Save({
+    editor: { kind, id, fields: Object.fromEntries(Object.entries(payload).map(([key, value]) => [key, String(value ?? "")])) },
+  });
+const timelineMutation = fixtureMutation.pipe(Effect.map((run) => (action: Action) =>
+  run(action).pipe(Effect.asVoid, Effect.mapError(({ message, maximumReached }) =>
+    new TimelineError({ message, maximumReached }),
+  )),
+));
+const taskResult = (state: Ref.Ref<PlannerData>, id: string) => Ref.get(state).pipe(
+  Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)].find((task) => task.id === id)),
+  Effect.flatMap((task) => task ? Effect.succeed(task) : Effect.fail(new HttpApiError.NotFound())),
+);
 const TestServices = (accountLogoId: string | null, withSpending = false) => Layer.mergeAll(
   Layer.unwrap(Effect.gen(function* () {
     const accounts = yield* Ref.make<readonly (typeof BudgetAccount.Type)[]>([
@@ -323,8 +344,8 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
         }] : []),
       )))),
       BudgetAccounts.toLayer(Effect.succeed(() => Ref.get(accounts))),
-      CreateBudgetAccount.toLayer(Effect.succeed((input) => {
-        const account = { ...input, id: "5beec2c8-96f9-427c-bc62-f2378ea17182" };
+      CreateBudgetAccount.toLayer(Effect.succeed(({ payload }) => {
+        const account = { ...payload, id: "5beec2c8-96f9-427c-bc62-f2378ea17182" };
         return Ref.update(accounts, (rows) => [...rows, account]).pipe(Effect.as(account));
       })),
       UpdateBudgetAccount.toLayer(Effect.succeed(({ accountId, details }) => {
@@ -340,7 +361,7 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
     Ref.get(state).pipe(Effect.map(({ days }) => days.flatMap(({ habits }) => habits))),
   )),
   WorkoutStatsQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
-    Ref.get(state).pipe(Effect.flatMap(({ overview }) => overview ? Effect.succeed(overview) : Effect.fail("No stats"))),
+    Ref.get(state).pipe(Effect.flatMap(({ overview }) => overview ? Effect.succeed(overview) : Effect.fail(new HttpApiError.InternalServerError()))),
   )),
   WorkoutQuery.toLayer(Effect.map(Fixture, ({ state }) => ({ month }) =>
     Ref.get(state).pipe(Effect.map(({ days }) => {
@@ -357,39 +378,60 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
       Ref.get(state).pipe(Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)])),
     ),
   ),
-  MutateTimeline.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
-    run(action._tag === "Save"
-      ? Action.Save({ editor: { kind: action.kind, id: action.id, fields: action.fields } })
-      : action._tag === "Start"
-        ? Action.Start({ labelId: action.labelId, confirmMaximum: action.confirmMaximum ?? false })
-        : action,
-    ).pipe(
-      Effect.mapError(({ message, maximumReached }) => new TimelineMutationError({ message, maximumReached })),
+  CreateProject.toLayer(Effect.map(timelineMutation, (run) => ({ payload }) => run(savedForm("project", null, payload)))),
+  UpdateProject.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id }, payload }) => run(savedForm("project", id, payload)))),
+  DeleteProject.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id } }) => run(Action.Delete({ kind: "project", id })))),
+  CreateBlock.toLayer(Effect.map(timelineMutation, (run) => ({ payload }) => run(savedForm("block", null, payload)))),
+  UpdateBlock.toLayer(Effect.map(timelineMutation, (run) => ({ id, payload, scope }) =>
+    run(scope === undefined ? savedForm("block", id, payload) : Action.AdjustBlock({ id, payload })),
+  )),
+  DeleteBlock.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id } }) => run(Action.Delete({ kind: "block", id })))),
+  StartTimer.toLayer(Effect.map(timelineMutation, (run) => ({ payload }) =>
+    run(Action.Start({ labelId: payload.labelId, confirmMaximum: payload.confirmMaximum ?? false })),
+  )),
+  StopTimer.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id } }) => run(Action.Stop({ id })))),
+  CancelTimer.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id } }) => run(Action.CancelTimer({ id })))),
+  CreateHabit.toLayer(({ payload }) => Effect.succeed({ ...payload, id: "habit" })),
+  UpdateHabit.toLayer(({ params: { id }, payload }) => Effect.succeed({ ...payload, id })),
+  DeleteHabit.toLayer(() => Effect.void),
+  CompleteHabit.toLayer(Effect.map(fixtureMutation, (run) => ({ id, date, completed }) =>
+    run(Action.CompleteHabit({ id, date, completed })).pipe(
+      Effect.as({ date, completed }), Effect.mapError(() => new HttpApiError.InternalServerError()),
     ),
   )),
-  MutateHabit.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
-    run(action._tag === "Save"
-      ? Action.Save({ editor: { kind: "habit", id: action.id, fields: action.fields } })
-      : action._tag === "Delete" ? Action.Delete({ kind: "habit", id: action.id }) : action
-    ).pipe(Effect.mapError(({ message }) => message)),
+  CreateWorkout.toLayer(({ payload }) => Effect.succeed({
+    ...payload, id: "workout", sourceName: "Test", endDate: payload.startDate, indoor: payload.indoor ?? false,
+  })),
+  UpdateWorkout.toLayer(Effect.gen(function* () {
+    const run = yield* fixtureMutation;
+    const { state } = yield* Fixture;
+    return ({ id, payload }) => run(Action.UpdateWorkout({ id, payload })).pipe(
+      Effect.mapError(() => new HttpApiError.InternalServerError()),
+      Effect.andThen(Ref.get(state)),
+      Effect.map(({ days }) => days.flatMap((day) => day.workouts).find((workout) => workout.id === id)),
+      Effect.flatMap((workout) => workout ? Effect.succeed(workout) : Effect.fail(new HttpApiError.NotFound())),
+    );
+  })),
+  DeleteWorkout.toLayer(() => Effect.void),
+  CreateTask.toLayer(Effect.gen(function* () {
+    const run = yield* fixtureMutation;
+    const { state } = yield* Fixture;
+    return ({ payload }) => run(savedForm("task", null, payload)).pipe(
+      Effect.mapError(() => new HttpApiError.InternalServerError()),
+      Effect.andThen(taskResult(state, "task").pipe(Effect.mapError(() => new HttpApiError.InternalServerError()))),
+    );
+  })),
+  UpdateTask.toLayer(Effect.gen(function* () {
+    const run = yield* fixtureMutation;
+    const { state } = yield* Fixture;
+    return ({ params: { id }, payload }) => run(Action.UpdateTask({ id, payload })).pipe(
+      Effect.mapError(() => new HttpApiError.InternalServerError()),
+      Effect.andThen(taskResult(state, id)),
+    );
+  })),
+  DeleteTask.toLayer(Effect.map(fixtureMutation, (run) => ({ params: { id } }) =>
+    run(Action.Delete({ kind: "task", id })).pipe(Effect.asVoid, Effect.mapError(() => new HttpApiError.InternalServerError())),
   )),
-  MutateWorkout.toLayer(Effect.map(fixtureMutation, (run) => ({ action }) =>
-    run(action._tag === "Save"
-      ? Action.Save({ editor: { kind: "workout", id: action.id, fields: action.fields } })
-      : action._tag === "Delete" ? Action.Delete({ kind: "workout", id: action.id }) : action
-    ).pipe(Effect.mapError(({ message }) => message)),
-  )),
-  MutateTask.toLayer(
-    Effect.map(fixtureMutation, (run) => ({ action }) =>
-      run(
-        action._tag === "Save"
-          ? Action.Save({ editor: { kind: "task", id: action.id, fields: action.fields } })
-          : action._tag === "Delete"
-            ? Action.Delete({ kind: "task", id: action.id })
-            : action,
-      ).pipe(Effect.mapError(({ message }) => message)),
-    ),
-  ),
 ).pipe(Layer.provideMerge(Fixture.layer));
 
 const firstMatch = {
@@ -434,7 +476,7 @@ const testFileImport = (withStatements = false, allMatched = false) => Layer.mer
   RunAssetUpload.toLayer(Effect.succeed(() => Stream.empty)),
   ImportWorkoutAsset.toLayer(Effect.succeed(() => Effect.void)),
   RenamePlannerAsset.toLayer(Effect.succeed(() => Effect.void)),
-  PreviewBudget.toLayer(Effect.succeed((request) => withStatements
+  PreviewBudget.toLayer(Effect.succeed(({ payload: request }) => withStatements
     ? Effect.succeed({
         ...request,
         account: "Credit card",
@@ -457,8 +499,8 @@ const testFileImport = (withStatements = false, allMatched = false) => Layer.mer
           })),
         ],
       })
-    : Effect.fail("No statement fixture"))),
-  ImportBudget.toLayer(Effect.succeed(({ rows, confirmationId }) => withStatements
+    : Effect.fail(new BudgetImportError({ message: "No statement fixture" })))),
+  ImportBudget.toLayer(Effect.succeed(({ payload: { rows, confirmationId } }) => withStatements
     ? Effect.sync(() => {
         expect(confirmationId).toBe("5e2aa9ee-c7f2-4188-ac9c-5ce6d34c8454");
         expect(rows).toEqual([
@@ -469,7 +511,7 @@ const testFileImport = (withStatements = false, allMatched = false) => Layer.mer
         ]);
          return { imported: allMatched ? 0 : 1, updated: allMatched ? 2 : 0, skipped: 0 };
       })
-    : Effect.fail("No statement fixture"))),
+    : Effect.fail(new BudgetImportError({ message: "No statement fixture" })))),
 );
 const TestWorkoutImport = testFileImport();
 
@@ -1064,23 +1106,27 @@ const taskList = Locator.attr("data-slot", "task-list");
 const grid = (day: string) =>
   HtmlLocator.role("region", { name: `Daily time grid for ${day}` });
 
-class MutationTraffic extends Context.Service<
-  MutationTraffic,
-  Ref.Ref<{ timelineReads: number; taskReads: number; habitReads: number; workoutReads: number; writes: number }>
->()("MutationTraffic") {
-  static readonly layer = Layer.effect(this, Ref.make({
+interface Traffic {
+  timelineReads: number; taskReads: number; habitReads: number; workoutReads: number; writes: number;
+  failTimeline: boolean; failAccounts: boolean;
+}
+
+class MutationTraffic extends Context.Service<MutationTraffic, Ref.Ref<Traffic>>()("MutationTraffic") {
+  static readonly layer = Layer.effect(this, Ref.make<Traffic>({
     timelineReads: 0, taskReads: 0, habitReads: 0, workoutReads: 0, writes: 0,
+    failTimeline: false, failAccounts: false,
   }));
 }
 
 const CommandTestClient = Layer.effect(
-  PlannerHttp,
+  LifePlannerApiClient,
   Effect.gen(function* () {
     const traffic = yield* MutationTraffic;
     const completedHabit = yield* Ref.make(true);
     const habitAttempts = yield* Ref.make(0);
     const taskAttempts = yield* Ref.make(0);
     const completedTasks = yield* Ref.make<ReadonlySet<string>>(new Set());
+    const accounts = yield* Ref.make<readonly (typeof BudgetAccount.Type)[]>([]);
     const inboxTask = {
       id: "inbox-task",
       title: "Send notes",
@@ -1090,6 +1136,7 @@ const CommandTestClient = Layer.effect(
       projectId: null,
     };
     const scheduledTask = initial.days[0]!.tasks[0]!;
+    const scheduledDate = yield* Ref.make(scheduledTask.date);
     const task = {
       id: "task",
       title: "Draft agenda",
@@ -1102,12 +1149,32 @@ const CommandTestClient = Layer.effect(
       Effect.gen(function* () {
         const response = (body: unknown, status = 200) =>
           HttpClientResponse.fromWeb(request, Response.json(body, { status }));
+        if (request.method === "GET" && url.pathname === "/api/budgets/transactions") {
+          return response([]);
+        }
+        if (url.pathname === "/api/budgets/accounts") {
+          if (request.method === "GET") {
+            if ((yield* Ref.get(traffic)).failAccounts) return response({}, 500);
+            return response(yield* Ref.get(accounts));
+          }
+          if (request.method === "POST" && request.body._tag === "Uint8Array") {
+            const payload = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(NewBudgetAccount))(
+              new TextDecoder().decode(request.body.body),
+            ).pipe(Effect.orDie);
+            if (payload.name === "Credit card") {
+              return response({ _tag: "BudgetImportError", message: "An account with that name already exists." }, 400);
+            }
+            const account = { ...payload, id: "5beec2c8-96f9-427c-bc62-f2378ea17182" };
+            yield* Ref.update(accounts, (rows) => [...rows, account]);
+            return response(account);
+          }
+        }
         if (request.method === "GET" && url.pathname === "/api/timeline") {
-          yield* Ref.update(traffic, (state) => ({
+          const { failTimeline } = yield* Ref.updateAndGet(traffic, (state) => ({
             ...state,
             timelineReads: state.timelineReads + 1,
           }));
-          return response({ projects: [], blocks: [] });
+          return failTimeline ? response({}, 500) : response({ projects: [], blocks: [] });
         }
         if (request.method === "GET" && url.pathname === "/api/habits/schedule") {
           yield* Ref.update(traffic, (state) => ({ ...state, habitReads: state.habitReads + 1 }));
@@ -1117,7 +1184,13 @@ const CommandTestClient = Layer.effect(
         }
         if (request.method === "GET" && url.pathname === "/api/workouts/schedule") {
           yield* Ref.update(traffic, (state) => ({ ...state, workoutReads: state.workoutReads + 1 }));
-          return response([{ date: monday, workouts: [] }]);
+          return response([
+            { date: monday, workouts: initial.overview?.trends.slice(0, 1) ?? [] },
+            { date: tuesday, workouts: [] },
+          ]);
+        }
+        if (request.method === "GET" && url.pathname === "/api/workouts/overview") {
+          return response(initial.overview);
         }
         if (request.method === "GET" && url.pathname === "/api/tasks") {
           const { writes } = yield* Ref.updateAndGet(traffic, (state) => ({
@@ -1130,7 +1203,7 @@ const CommandTestClient = Layer.effect(
             completedIds.has(inboxTask.id)
               ? { ...inboxTask, completed: true, date: monday }
               : inboxTask,
-            { ...scheduledTask, completed: completedIds.has(scheduledTask.id) },
+            { ...scheduledTask, date: yield* Ref.get(scheduledDate), completed: completedIds.has(scheduledTask.id) },
             ...(writes >= 2 ? [task] : []),
           ]);
         }
@@ -1141,7 +1214,11 @@ const CommandTestClient = Layer.effect(
           yield* Ref.set(completedHabit, false);
           return response({ date: monday, completed: false });
         }
-        if (request.method === "PATCH") {
+        if (request.method === "PATCH" && request.body._tag === "Uint8Array") {
+          if (url.pathname === "/api/workouts/first-run") {
+            yield* Effect.sleep("1 second");
+            return response({}, 500);
+          }
           const target = [inboxTask, scheduledTask].find(
             ({ id }) => url.pathname === `/api/tasks/${id}`,
           );
@@ -1149,6 +1226,13 @@ const CommandTestClient = Layer.effect(
             const attempt = yield* Ref.updateAndGet(taskAttempts, (count) => count + 1);
             yield* Effect.sleep("1 second");
             if (target.id === scheduledTask.id && attempt === 1) return response({}, 500);
+            const update = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UpdateTaskRequest.fields.payload))(
+              new TextDecoder().decode(request.body.body),
+            ).pipe(Effect.orDie);
+            if (target.id === scheduledTask.id && update.date !== undefined) {
+              yield* Ref.set(scheduledDate, update.date);
+              return response({ ...target, date: update.date });
+            }
             yield* Ref.update(completedTasks, (ids) => new Set([...ids, target.id]));
             return response({ ...target, completed: true, date: target.date ?? monday });
           }
@@ -1163,7 +1247,7 @@ const CommandTestClient = Layer.effect(
         return response({}, 404);
       }),
     );
-    return yield* HttpApiClient.make(AppApi, {
+    return yield* HttpApiClient.make(LifePlannerApi, {
       baseUrl: "http://planner.test",
     }).pipe(Effect.provideService(HttpClient.HttpClient, client));
   }),
@@ -1216,6 +1300,79 @@ it.layer(
     }),
   );
 
+  it.effect("keeps the draft open and sends no request for an invalid task form", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const traffic = yield* MutationTraffic;
+      yield* play.click(create);
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
+      const form = HtmlLocator.role("form", { name: "Add task form" });
+      const title = Locator.inside(form, HtmlLocator.label("Title"));
+      const draft = " ".repeat(3);
+      yield* play.type(title, draft);
+      yield* play.fire(form, "submit", {
+        fields: { title: draft },
+        entries: [["title", draft]],
+      });
+      yield* play.expect(Locator.inside(dialog("Add task"), HtmlLocator.role("alert")))
+        .toHaveText("Check the entered values and try again.");
+      yield* play.expect(title).toHaveValue(draft);
+      expect((yield* Ref.get(traffic)).writes).toBe(0);
+    }),
+  );
+
+  it.effect("shows workout stats even when the timeline query fails", () =>
+    Effect.gen(function* () {
+      const traffic = yield* MutationTraffic;
+      const router = yield* Router.Router;
+      yield* Ref.update(traffic, (state) => ({ ...state, failTimeline: true }));
+      yield* router.navigate("/workouts");
+      const play = yield* playApp;
+      yield* play.expect(Locator.text("Workouts this week", { exact: true })).toExist();
+      yield* play.expect(Locator.text("Could not load the timeline.", { exact: true })).toBeAbsent();
+      expect((yield* Ref.get(traffic)).timelineReads).toBe(1);
+    }),
+  );
+
+  it.effect("retries a failed budget accounts query from the accounts tab", () =>
+    Effect.gen(function* () {
+      const traffic = yield* MutationTraffic;
+      const router = yield* Router.Router;
+      yield* Ref.update(traffic, (state) => ({ ...state, failAccounts: true }));
+      yield* router.navigate("/budgets?tab=accounts");
+      const play = yield* playApp;
+      const retry = button("Retry accounts");
+      yield* play.expect(Locator.text("Could not load budget accounts.", { exact: true })).toExist();
+      yield* Ref.update(traffic, (state) => ({ ...state, failAccounts: false }));
+      yield* play.click(retry);
+      yield* play.expect(retry).toBeAbsent();
+      yield* play.expect(Locator.text("No accounts yet. Use Add → Account to create one.", { exact: true })).toExist();
+    }),
+  );
+
+  it.effect("shows a typed account creation error and refreshes the account list after a successful retry", () =>
+    Effect.gen(function* () {
+      const router = yield* Router.Router;
+      yield* router.navigate("/budgets?tab=accounts");
+      const play = yield* playApp;
+      yield* play.click(create);
+      yield* play.click(Locator.inside(budgetGroup, HtmlLocator.role("menuitem", { name: "Account" })));
+      const form = dialog("Add account");
+      const name = Locator.inside(form, HtmlLocator.label("Name"));
+      const save = Locator.inside(form, button("Save account"));
+      yield* play.type(name, "Credit card");
+      yield* play.click(save);
+      yield* play.expect(Locator.and(
+        Locator.inside(form, HtmlLocator.role("alert")),
+        Locator.text("An account with that name already exists."),
+      )).toExist();
+      yield* play.type(name, "Travel card");
+      yield* play.click(save);
+      yield* play.expect(form).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("cell", { name: "Travel card" })).toExist();
+    }),
+  );
+
   it.effect("updates habit completion immediately and rolls back a failed save", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(mondayNoon);
@@ -1236,7 +1393,7 @@ it.layer(
       yield* play.expect(checkbox).toBeChecked();
       yield* play.click(checkbox);
       yield* play.expect(checkbox).toBeChecked(false);
-      yield* play.expect(checkbox).toBeDisabled();
+      yield* play.expect(checkbox).toHaveAttribute("aria-readonly", "true");
       yield* play.expect(taskCheckbox).toBeDisabled(false);
       yield* TestClock.adjust("1 second");
       yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
@@ -1245,6 +1402,80 @@ it.layer(
       yield* play.expect(checkbox).toBeChecked(false);
       yield* TestClock.adjust("1 second");
       yield* play.expect(checkbox).toBeChecked(false);
+    }),
+  );
+
+  it.effect("moves a calendar task immediately and only rolls back on failure", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(mondayNoon);
+      const router = yield* Router.Router;
+      yield* router.navigate("/calendar?month=2026-08");
+      const play = yield* playApp;
+      const task = HtmlLocator.role("checkbox", { name: "Complete Plan the week" });
+      const habit = HtmlLocator.role("checkbox", { name: "Complete Read" });
+      const createButtons = [button("Create"), button("Create for Tuesday, August 18, 2026")];
+
+      yield* play.mounted(TrackRecordDrag, scheduledTaskDrag(tuesday));
+      for (const createButton of createButtons) {
+        yield* play.expect(createButton).toBeDisabled(false);
+      }
+      yield* play.expect(Locator.inside(taskZone(monday), task)).toBeAbsent();
+      yield* play.expect(Locator.inside(taskZone(tuesday), task)).toExist();
+      const readOnly = Locator.attr("aria-readonly", "true");
+      yield* play.expect(task).toHaveAttribute("aria-readonly", "true");
+      yield* play.expect(Locator.and(habit, readOnly)).toBeAbsent();
+      yield* play.click(task);
+      yield* play.expect(task).toBeChecked(false);
+      const pendingTask = Locator.inside(taskZone(tuesday), button("Plan the week"));
+      yield* play.expect(pendingTask).toHaveAttribute("aria-disabled", "true");
+      yield* play.expect(Locator.attr(Sortable.item, recordKey("task", "scheduled-task"))).toBeAbsent();
+      yield* play.click(createButtons[1]!);
+      yield* play.click(HtmlLocator.role("menuitem", { name: "Task" }));
+      yield* play.expect(dialog("Add task")).toExist();
+
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
+      yield* play.expect(dialog("Add task")).toExist();
+      yield* play.click(button("Close"));
+      yield* play.expect(Locator.inside(taskZone(monday), task)).toExist();
+      yield* play.expect(Locator.and(task, Locator.attr("aria-readonly", "true"))).toBeAbsent();
+
+      yield* play.mounted(TrackRecordDrag, scheduledTaskDrag(tuesday));
+      yield* play.expect(Locator.inside(taskZone(tuesday), task)).toExist();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(Locator.inside(taskZone(tuesday), task)).toExist();
+
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(Locator.inside(taskZone(tuesday), task)).toExist();
+      yield* play.expect(Locator.inside(taskZone(monday), task)).toBeAbsent();
+      yield* play.expectMount(TrackRecordDrag({ disabled: false, pending: [] }));
+      for (const createButton of createButtons) {
+        yield* play.expect(createButton).toBeDisabled(false);
+      }
+    }),
+  );
+
+  it.effect("moves a week workout immediately and restores it if the save fails", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(mondayNoon);
+      const router = yield* Router.Router;
+      yield* router.navigate(`/week?week=${monday}`);
+      const play = yield* playApp;
+      const source = Locator.inside(taskZone(monday), button("Running"));
+      const destination = Locator.inside(taskZone(tuesday), button("Running"));
+      yield* play.mounted(TrackRecordDrag, {
+        _tag: "Dropped",
+        id: recordKey("workout", "first-run"),
+        from: { list: monday, index: 1 },
+        to: { list: tuesday, index: 0 },
+      });
+      yield* play.expect(destination).toExist();
+      yield* play.expect(source).toBeAbsent();
+
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
+      yield* play.expect(source).toExist();
+      yield* play.expect(destination).toBeAbsent();
     }),
   );
 
@@ -1260,7 +1491,7 @@ it.layer(
       yield* play.expect(checkbox).toBeChecked(false);
       yield* play.click(checkbox);
       yield* play.expect(checkbox).toBeChecked();
-      yield* play.expect(checkbox).toBeDisabled();
+      yield* play.expect(checkbox).toHaveAttribute("aria-readonly", "true");
       yield* TestClock.adjust("1 second");
       yield* play.expect(checkbox).toBeChecked(false);
       yield* play.expect(HtmlLocator.role("alert")).toHaveText(/could not be saved/);
@@ -1273,9 +1504,9 @@ it.layer(
       yield* TestClock.adjust("1 second");
       yield* play.expect(checkbox).toBeChecked();
       yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
-      const { taskReads, ...otherTraffic } = yield* Ref.get(traffic);
+      const { taskReads, timelineReads, habitReads, workoutReads, writes } = yield* Ref.get(traffic);
       expect(taskReads).toBeGreaterThan(before.taskReads);
-      expect(otherTraffic).toEqual({
+      expect({ timelineReads, habitReads, workoutReads, writes }).toEqual({
         timelineReads: before.timelineReads,
         habitReads: before.habitReads,
         workoutReads: before.workoutReads,
@@ -1620,8 +1851,11 @@ for (const route of ["/calendar?month=2026-08", `/week?week=${monday}`]) {
           .expect(HtmlLocator.role("combobox", { name: "Activity" }))
           .toHaveText(/Yoga/);
         yield* play.click(button("Close"));
-        yield* play.drop(taskZone(tuesday), {
-          data: { [workoutDragType]: "first-run" },
+        yield* play.mounted(TrackRecordDrag, {
+          _tag: "Dropped",
+          id: recordKey("workout", "first-run"),
+          from: { list: monday, index: 1 },
+          to: { list: tuesday, index: 0 },
         });
         yield* play.expect(run).toBeAbsent();
         yield* play.expect(Locator.inside(taskZone(tuesday), button("Running"))).toExist();
@@ -1657,10 +1891,7 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
         const play = yield* playApp;
         const target = taskZone("2026-08-25");
         yield* play.expect(target).toExist();
-        yield* play.drop(
-          Locator.inside(target, Locator.attr("datetime", "2026-08-25")),
-          scheduledTaskDrag,
-        );
+        yield* play.mounted(TrackRecordDrag, scheduledTaskDrag("2026-08-25"));
         yield* play
           .expect(Locator.inside(target, button("Plan the week")))
           .toExist();
@@ -1925,13 +2156,15 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
         const { actions } = yield* Fixture;
         yield* play
           .expect(
-            Locator.inside(taskZone(monday), Locator.attr("draggable", "true")),
+             Locator.inside(taskZone(monday), Locator.attr(Sortable.item, recordKey("task", "scheduled-task"))),
           )
           .toExist();
-        yield* play.drop(taskZone(monday), scheduledTaskDrag);
-        yield* play.expectIgnored();
+        yield* play
+          .expect(Locator.and(button("Plan the week"), Locator.attr(Sortable.handle, "")))
+          .toExist();
+        yield* play.mounted(TrackRecordDrag, scheduledTaskDrag(monday));
         expect(yield* Ref.get(actions)).toEqual([]);
-        yield* play.drop(grid(tuesday), scheduledTaskDrag);
+        yield* play.mounted(TrackRecordDrag, scheduledTaskDrag(tuesday));
         yield* play
           .expect(Locator.inside(taskZone(tuesday), button("Plan the week")))
           .toExist();

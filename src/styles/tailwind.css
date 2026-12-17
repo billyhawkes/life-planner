@@ -5,6 +5,29 @@
 
 @custom-variant dark (&:is(.dark *));
 
+[data-record-dragging] {
+  z-index: 50;
+  translate: var(--sortable-drag-x, var(--record-drop-x, 0px))
+    var(--sortable-drag-y, var(--record-drop-y, 0px));
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--shadow-float);
+  animation: record-lift 150ms ease-out both;
+}
+
+html:has([data-record-dragging=""]) * {
+  cursor: grabbing !important;
+}
+
+@keyframes record-lift {
+  from { transform: scale(1); }
+  to { transform: scale(1.04) rotate(-2deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-record-dragging] { animation: none; }
+}
+
 @source "../app";
 @source "../routes";
 @source "../components";

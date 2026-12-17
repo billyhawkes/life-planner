@@ -4,6 +4,7 @@ import {
   CreateMenu,
   dayPlan,
   recordDropDay,
+  recordDragRegion,
   type Options,
 } from "@/components/records";
 
@@ -16,7 +17,7 @@ export const CalendarView = <Msg>(
   const first = new Date(`${month}-01T12:00`);
   const firstDay = adjacentDay(`${month}-01`, -((first.getDay() + 6) % 7));
   const days = new Map(options.data.days.map((day) => [day.date, day]));
-  return h.section.attr("aria-label", "Month calendar").children(
+  return recordDragRegion(h, options).attr("aria-label", "Month calendar").children(
     h.div
       .class("overflow-x-auto [@media(max-width:768px)]:overflow-visible")
       .children(
@@ -37,7 +38,7 @@ export const CalendarView = <Msg>(
               const key = adjacentDay(firstDay, index);
               const date = new Date(`${key}T12:00`);
               const plan = days.get(key);
-               return recordDropDay(h, key, options)
+              return recordDropDay(h, key)
                 .key(key)
                 .class(
                   "flex min-w-0 flex-col bg-card data-[outside]:bg-background [@media(max-width:768px)]:data-[outside]:hidden",

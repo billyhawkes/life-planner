@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
+import { PlannerDay } from "@/lib/planner-date";
 import { BlockPayload } from "@/services/timeline/schema";
 import { UpdateWorkoutRequest } from "@/services/workouts/schema";
 import { UpdateTaskRequest } from "@/services/tasks/schema";
@@ -17,6 +18,8 @@ export const DeleteTarget = Schema.Struct({
   id: Schema.NonEmptyString,
 }).annotate({ identifier: "PlannerDeleteTarget" });
 export type DeleteTarget = typeof DeleteTarget.Type;
+
+export const recordKey = (kind: DeleteTarget["kind"], id: string) => `${kind}:${id}`;
 
 export const deleteTargetFor = ({
   kind,
@@ -40,12 +43,21 @@ export const Action = UiSchema.TaggedEnum({
     date: Schema.String,
     completed: Schema.Boolean,
   },
-  UpdateWorkout: UpdateWorkoutRequest.fields,
+  UpdateWorkout: { ...UpdateWorkoutRequest.fields, moveTo: Schema.optional(PlannerDay) },
   Start: { labelId: Schema.String, confirmMaximum: Schema.Boolean },
   Stop: { id: Schema.String },
   CancelTimer: { id: Schema.String },
 });
 export type Action = typeof Action.Type;
+
+export const backgroundRecordKey = (action: Action) => {
+  switch (action._tag) {
+    case "UpdateTask": return recordKey("task", action.id);
+    case "UpdateWorkout": return recordKey("workout", action.id);
+    case "CompleteHabit": return recordKey("habit", action.id);
+    default: return undefined;
+  }
+};
 
 export class PlannerMutationError extends Schema.TaggedError<PlannerMutationError>()(
   "PlannerMutationError",

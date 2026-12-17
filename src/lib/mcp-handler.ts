@@ -4,7 +4,7 @@ import { FetchHttpClient } from "effect/http";
 import { HttpApiAdapter } from "@krak-stack/registry/httpapi/adapter";
 import { makeHttpApiToolkit } from "@krak-stack/registry/httpapi/toolkit";
 
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 
 const exposedOperations = new Set([
   "habits.completeHabit",
@@ -35,7 +35,7 @@ const exposedOperations = new Set([
 ]);
 
 const adapterLayer = HttpApiAdapter.layer({
-  api: AppApi,
+  api: LifePlannerApi,
   baseUrl:
     process.env.SITE_URL ?? `http://localhost:${process.env.PORT ?? 3000}`,
   include: ({ operation }) =>

@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { Goals } from "./index";
 
 const apiError = () => new HttpApiError.InternalServerError({});
 
-export const goalsHandler = HttpApiBuilder.group(AppApi, "goals", (handlers) =>
+export const goalsHandler = HttpApiBuilder.group(LifePlannerApi, "goals", (handlers) =>
   handlers
     .handle("createGoal", ({ payload }) =>
       Effect.flatMap(Goals, (goals) => goals.create({ payload })).pipe(

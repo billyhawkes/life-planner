@@ -1,7 +1,7 @@
 import { CurrentActor } from "@krak-stack/registry/access";
 import { Effect, Layer, Option } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { BudgetIntakeApi } from "./api.group";
 import { readBudgetAsset } from "./asset";
 import { budgetRowKey, Budgets } from "./index";
@@ -11,7 +11,7 @@ import { executeBudgetImport } from "./workflows";
 const unavailable = () => new HttpApiError.InternalServerError({});
 const duplicateAccount = () => new BudgetImportError({ message: "An account with that name already exists." });
 
-export const budgetsHandler = HttpApiBuilder.group(AppApi, "budgets", (handlers) =>
+export const budgetsHandler = HttpApiBuilder.group(LifePlannerApi, "budgets", (handlers) =>
   handlers
     .handle("listTransactions", () =>
       Effect.flatMap(Budgets, (service) => service.list({})).pipe(Effect.mapError(unavailable)),

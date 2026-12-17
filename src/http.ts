@@ -2,7 +2,7 @@ import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { SqlClient } from "effect/sql";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { DatabaseLive } from "@/db";
 import { mcpLayer } from "@/lib/mcp-handler";
 import { plannerPaths } from "@/router";
@@ -39,7 +39,7 @@ const ready = Effect.gen(function* () {
 );
 
 export const apiRoutes = Layer.mergeAll(
-  HttpApiBuilder.layer(AppApi, { openapiPath: "/api/openapi.json" }).pipe(
+  HttpApiBuilder.layer(LifePlannerApi, { openapiPath: "/api/openapi.json" }).pipe(
     Layer.provide(
       Layer.mergeAll(
         workoutsHandler,
@@ -51,7 +51,7 @@ export const apiRoutes = Layer.mergeAll(
       ),
     ),
   ),
-  HttpApiScalar.layer(AppApi, { path: "/api/docs" }),
+  HttpApiScalar.layer(LifePlannerApi, { path: "/api/docs" }),
   mcpLayer,
   HttpRouter.add("GET", "/api/health", ready),
   HttpRouter.add("GET", "/api/health/ready", ready),

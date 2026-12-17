@@ -4,9 +4,11 @@ import {
   ContextMenu,
   Menu,
   Progress,
+  Sortable,
 } from "effect/ui/kit";
-import { DateTime } from "effect";
-import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, GripVertical, Inbox, ListTodo, ReceiptText, Sprout, Upload, Wallet } from "@krak-stack/registry/lucide-effect";
+import { DateTime, Schema } from "effect";
+import { Component, Mount } from "effect/ui";
+import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, Inbox, ListTodo, ReceiptText, Sprout, Upload, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
@@ -50,6 +52,7 @@ import { defaultWorkoutActivity, workoutActivity } from "@/services/workouts/act
 import {
   Action,
   deleteTargetFor,
+  recordKey,
   type DeleteTarget,
   type Editor,
 } from "@/app/editor-state";
@@ -57,6 +60,8 @@ import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import { HabitIconView, RecordIcon } from "./record-icon";
 import { panel } from "./panel";
 import { PlannerRoute } from "@/router";
+import { PlannerDay } from "@/lib/planner-date";
+import { TrackRecordDrag } from "./record-dnd";
 
 type Day = PlannerData["days"][number];
 export type Options<Msg> = {
@@ -65,18 +70,12 @@ export type Options<Msg> = {
   busy: boolean;
   edit: (editor: Editor) => Msg;
   remove: (target: DeleteTarget) => Msg;
-  act: (action: Action, checkboxKey?: string) => Msg;
-  pendingCheckboxes: readonly string[];
+  act: (action: Action) => Msg;
+  pendingRecords: readonly string[];
   openMenu: string | null;
   menuOpened: (key: string) => Msg;
   menuClosed: (key: string) => Msg;
-  taskDropDay: string | null;
-  taskDropEntered: (day: string) => Msg;
-  taskDropLeft: (day: string) => Msg;
 };
-
-export const taskDragType = "application/x-life-planner-task";
-export const workoutDragType = "application/x-life-planner-workout";
 
 export const createEditor = (
   kind: Editor["kind"],
@@ -309,9 +308,9 @@ const completionCheckbox = <Msg>(
     key,
     props: {
       checked,
-      disabled: options.busy || options.pendingCheckboxes.includes(key),
+      readOnly: options.busy || options.pendingRecords.includes(key),
     },
-    onEmit: { Toggled: ({ checked }) => options.act(change(checked), key) },
+    onEmit: { Toggled: ({ checked }) => options.act(change(checked)) },
     view: (checkbox) => {
       const { icon } = appearance;
       return CheckboxRoot(h, checkbox, {
@@ -343,7 +342,7 @@ const recordItem = <Msg>(
     | {
         size: RecordRowSize;
         notes?: string;
-        drag?: { type: string; id: string } | undefined;
+        drag?: { kind: "task" | "workout"; id: string } | undefined;
       } & (
         | {
             variant: "project";
@@ -377,7 +376,9 @@ const recordItem = <Msg>(
       .attr("title", item.name)
       .children(checkbox, item.icon, h.span.class("sr-only").children(item.name));
 
-  const { name, notes, size, drag } = item;
+  const { name, notes, size } = item;
+  const pending = item.variant !== "project" && options.pendingRecords.includes(item.completionKey);
+  const drag = pending ? undefined : item.drag;
   const small = size === "small";
   const badgeSize = small ? "sm" : "lg";
   const project = item.variant === "project";
@@ -392,6 +393,7 @@ const recordItem = <Msg>(
   const { detail, action, meter } = project ? item : {};
   const mainClass = cn(
     editClass,
+    drag && "touch-none cursor-grab",
     project ? "flex-wrap gap-y-1 no-underline"
       : hasTaskBadges ? "flex-wrap gap-y-0.5"
       : "justify-start gap-x-1",
@@ -415,15 +417,26 @@ const recordItem = <Msg>(
       notes && h.small.class(notesClass).attr("title", notes).children(notes),
     );
   return h.div
-    .class(cn(rowClass(size), "hover:bg-muted focus-within:bg-muted", meter !== undefined && "flex-wrap gap-y-1"))
+    .class(cn(
+      rowClass(size),
+      "hover:bg-muted focus-within:bg-muted",
+      drag && "select-none",
+      meter !== undefined && "flex-wrap gap-y-1",
+    ))
+    .attr(Sortable.item, drag && recordKey(drag.kind, drag.id))
     .children(
-      checkbox && h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth)).children(checkbox),
+      checkbox && h.span.class(cn(checkboxOnlyClass, small && compactLeadingWidth))
+        .children(checkbox),
       project
         ? h.a.class(mainClass)
             .attrs({ href: PlannerRoute.project.href({ params: { id: item.id } }), "aria-label": name })
             .children(mainContent, detail)
-        : KitButton(h, { onPress: options.edit(item.editor) })
+        : KitButton(h, {
+            onPress: options.edit(item.editor),
+            props: { disabled: pending, focusableWhenDisabled: true },
+          })
             .class(mainClass)
+            .attr(Sortable.handle, drag ? "" : undefined)
             .attr("aria-label", name)
             .attr("aria-description", taskDateLabel || undefined)
             .children(
@@ -443,14 +456,7 @@ const recordItem = <Msg>(
                   h.el("time").attrs({ class: "truncate", datetime: taskDate }).children(taskDateLabel),
                 ),
             ),
-      action !== undefined
-        ? h.span.class("relative z-2 shrink-0").children(action)
-        : drag && !options.busy &&
-          h.span
-            .class("relative z-2 -ms-1 grid w-5 shrink-0 cursor-grab place-items-center self-stretch text-muted-foreground active:cursor-grabbing [&_svg]:pointer-events-none")
-            .attrs({ "aria-hidden": "true", title: "Drag to another day" })
-            .draggable({ [drag.type]: drag.id }, { effectAllowed: "move" })
-            .children(GripVertical(h, { size: 14 })),
+      action !== undefined && h.span.class("relative z-2 shrink-0").children(action),
       meter !== undefined && h.div.class("min-w-0 basis-full").children(meter),
     );
 };
@@ -486,8 +492,8 @@ const tasks = <Msg>(
           editor,
           notes: size === "small" ? "" : task.notes,
           size,
-          drag: size === "small" ? { type: taskDragType, id: task.id } : undefined,
-          completionKey: `task-${task.id}`,
+          drag: size === "small" ? { kind: "task", id: task.id } : undefined,
+           completionKey: recordKey("task", task.id),
           onCompletion: (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
         }));
       }),
@@ -581,43 +587,37 @@ export const taskPanel = <Msg>(
   );
 };
 
-export const recordDropDay = <Msg>(
-  h: Html.H<Msg>,
-  date: string,
-  options: Options<Msg>,
-) => {
-  const taskZone = h.section
+export const recordDropDay = <Msg>(h: Html.H<Msg>, date: string) =>
+  h.section
     .class(
-      "data-[drop-active]:relative data-[drop-active]:isolate data-[drop-active]:after:pointer-events-none data-[drop-active]:after:absolute data-[drop-active]:after:inset-0 data-[drop-active]:after:z-10 data-[drop-active]:after:border-2 data-[drop-active]:after:border-ring",
+      "data-[drop-active]:relative data-[drop-active]:after:pointer-events-none data-[drop-active]:after:absolute data-[drop-active]:after:inset-0 data-[drop-active]:after:z-10 data-[drop-active]:after:border-2 data-[drop-active]:after:border-ring",
     )
-    .attrs({
-      "data-day": date,
-      "data-drop-active":
-        !options.busy && options.taskDropDay === date ? "" : undefined,
-    });
-  return options.busy
-    ? taskZone
-    : taskZone
-        .dropTarget({ accepts: [taskDragType, workoutDragType], dropEffect: "move" })
-        .on("dragenter", options.taskDropEntered(date))
-        .on("dragleave", options.taskDropLeft(date))
-        .on("drop", ({ data }) => {
-          const taskId = data[taskDragType];
-          const workoutId = data[workoutDragType];
-          for (const day of options.data.days) {
-            if (day.date === date) continue;
-            const task = day.tasks.find((task) => task.id === taskId);
-            if (task) return options.act(Action.UpdateTask({ id: task.id, payload: { date } }));
-            const workout = day.workouts.find((workout) => workout.id === workoutId);
-            if (workout) {
-              const days = (Date.parse(date) - Date.parse(day.date)) / 86_400_000;
-              const start = DateTime.makeZonedUnsafe(workout.startDate, { timeZone: options.timeZone });
-              const startDate = DateTime.formatIso(DateTime.add(start, { days }));
-              return options.act(Action.UpdateWorkout({ id: workout.id, payload: { startDate } }));
-            }
-          }
-        });
-};
+    .attr("data-day", date)
+    .attr(Sortable.list, date);
+
+const decodeDropDay = Schema.decodeUnknownOption(PlannerDay);
+
+export const recordDragRegion = <Msg>(h: Html.H<Msg>, options: Options<Msg>) =>
+  h.section
+    .onMount(TrackRecordDrag({ disabled: options.busy, pending: options.pendingRecords }).pipe(Mount.map((event) => {
+      if (options.busy || event._tag !== "Dropped" || event.from.list === event.to.list ||
+        options.pendingRecords.includes(event.id))
+        return Component.noop;
+      const destination = decodeDropDay(event.to.list);
+      const day = options.data.days.find(({ date }) => date === event.from.list);
+      if (!day || destination._tag === "None") return Component.noop;
+      const date = destination.value;
+      const task = day.tasks.find(({ id }) => recordKey("task", id) === event.id);
+      if (task) return options.act(Action.UpdateTask({ id: task.id, payload: { date } }));
+      const workout = day.workouts.find(({ id }) => recordKey("workout", id) === event.id);
+      if (workout) {
+        const days = (Date.parse(date) - Date.parse(day.date)) / 86_400_000;
+        const start = DateTime.makeZonedUnsafe(workout.startDate, { timeZone: options.timeZone });
+        const startDate = DateTime.formatIso(DateTime.add(start, { days }));
+        return options.act(Action.UpdateWorkout({ id: workout.id, payload: { startDate }, moveTo: date }));
+      }
+      return Component.noop;
+    })));
 
 const workoutEditor = (workout: Day["workouts"][number]): Editor => {
   const total = Math.round(workout.durationMinutes * 60);
@@ -653,8 +653,8 @@ const workoutList = <Msg>(
         checked: workout.status === "completed",
         editor: workoutEditor(workout),
         size: compact ? "small" : "large",
-        drag: compact ? { type: workoutDragType, id: workout.id } : undefined,
-        completionKey: `workout-${workout.id}`,
+        drag: compact ? { kind: "workout", id: workout.id } : undefined,
+         completionKey: recordKey("workout", workout.id),
         onCompletion: (checked) => Action.UpdateWorkout({
           id: workout.id, payload: { status: checked ? "completed" : "planned" },
         }),
@@ -755,7 +755,7 @@ export const dayPlan = <Msg>(
                            ...(today ? { editor, size: "large" as const } : { size: "icon" as const }),
                            name: habit.name,
                            checked: completed,
-                           completionKey: `habit-${habit.id}-${date}`,
+                            completionKey: recordKey("habit", habit.id),
                            onCompletion: (checked) =>
                              Action.CompleteHabit({ id: habit.id, date, completed: checked }),
                            icon: HabitIconView(h, habit.icon),

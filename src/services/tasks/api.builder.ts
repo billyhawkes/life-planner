@@ -1,11 +1,11 @@
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { Tasks } from "./index";
 
 const internalServerError = () => new HttpApiError.InternalServerError({});
 
-export const tasksHandler = HttpApiBuilder.group(AppApi, "tasks", (handlers) =>
+export const tasksHandler = HttpApiBuilder.group(LifePlannerApi, "tasks", (handlers) =>
   handlers
     .handle("listTasks", () =>
       Effect.gen(function* () {

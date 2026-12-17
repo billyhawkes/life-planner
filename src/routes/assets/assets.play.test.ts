@@ -7,8 +7,8 @@ import { HttpApiClient } from "effect/http-api";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { Html } from "effect/ui/html";
-import { AppApi } from "@/api";
-import { PlannerHttp } from "@/lib/api-client";
+import { LifePlannerApi } from "@/api";
+import { LifePlannerApiClient } from "@/api-client";
 import { AssetsView, RenamePlannerAsset } from "@/services/assets/client";
 import {
   healthArchiveUpload,
@@ -95,12 +95,11 @@ const client = HttpClient.make((request, url) => {
 
 const importTestLayer = (http: typeof client) => Layer.mergeAll(
   TestHost.layer(),
-  RenamePlannerAsset.live.pipe(
-    Layer.provideMerge(assetLibraryLayer),
+  Layer.merge(RenamePlannerAsset.layer, assetLibraryLayer).pipe(
     Layer.provide(AssetsClient.layer({ baseUrl })),
   ),
   Layer.merge(healthArchiveUpload, ImportWorkoutAsset.live).pipe(
-    Layer.provide(Layer.effect(PlannerHttp, HttpApiClient.make(AppApi, { baseUrl }))),
+    Layer.provide(Layer.effect(LifePlannerApiClient, HttpApiClient.make(LifePlannerApi, { baseUrl }))),
     Layer.provide(AssetsClient.layer({ baseUrl })),
   ),
 ).pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http)));

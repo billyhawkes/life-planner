@@ -19,8 +19,8 @@ import {
   SelectPopup, SelectPositioner, SelectTrigger, SelectValue,
 } from "@/components/effectcn/select";
 import { PlannerRoute } from "@/router";
-import { BudgetAccounts, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
-import { BudgetAccount, budgetCategories, budgetMatches, BudgetAssetId, BudgetAssetRequest, BudgetImportResult, BudgetPreview, BudgetStatementMime, BudgetTransactionId, NewBudgetAccount, TransactionType, typesForAmount } from "@/services/budgets/schema";
+import { BudgetAccounts, CreateBudgetAccount, ImportBudget, PreviewBudget, RetryBudgetAccounts, UpdateBudgetAccount } from "@/services/budgets/client";
+import { BudgetAccount, budgetCategories, budgetMatches, BudgetAssetId, BudgetAssetRequest, BudgetImportError, BudgetImportResult, BudgetPreview, BudgetStatementMime, BudgetTransactionId, NewBudgetAccount, TransactionType, typesForAmount } from "@/services/budgets/schema";
 import { BudgetImportSearch } from "./route";
 import { AccountsTable } from "./accounts-table";
 import { categoryIcon, dollars, duplicateOverrides, duplicatesDialog, overrideDuplicates, separateTransaction, statementTable, transactionLabels, transactionTypeIcon } from "./table";
@@ -50,13 +50,14 @@ const Message = UiSchema.TaggedEnum({
   CloseStatement: {},
   StatementExited: {},
   Account: { id: Schema.String },
+  RetryAccounts: {},
   AccountDetails: { id: Schema.String },
   CloseAccountDetails: {},
   AccountDetailsExited: {},
   AccountField: { field: AccountField, value: Schema.String },
   AccountLogo: { assetId: Schema.NullOr(BudgetAssetId) },
   SaveAccount: {},
-  AccountSaved: { account: BudgetAccount },
+  AccountSaved: { accountId: Schema.String },
   Choose: { assetId: Schema.String },
   Preview: {},
   Previewed: { preview: BudgetPreview, restored: Schema.optionalKey(Schema.Literal(true)) },
@@ -80,15 +81,20 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({ Imported: { notice: Schema.String } });
 
+const budgetError = (error: unknown, fallback: string) =>
+  error instanceof BudgetImportError ? error.message : fallback;
+const previewError = (error: unknown) =>
+  budgetError(error, "Could not read the statement. Check the file and try again.");
+
 const restorePreview = (request: typeof BudgetAssetRequest.Type) =>
-  PreviewBudget.make(request).pipe(Command.match({
+  PreviewBudget.make({ payload: request }).pipe(Command.match({
     onSuccess: (preview) => Message.Previewed({ preview, restored: true }),
-    onFailure: (error) => Message.RestoreFailed({ request, error }),
+    onFailure: (error) => Message.RestoreFailed({ request, error: previewError(error) }),
   }));
 
 const initial = {
   statementOpen: false, accountId: "", assetId: "", preview: null, busy: false, error: "", notice: "",
-  accountDraft: null, addedAccount: null, accountOnly: false, accountDetailsId: null,
+  accountDraft: null, accountOnly: false, accountDetailsId: null,
   excluded: [], targets: {}, editing: null, openSelect: null, comparison: null,
   statementClosing: false, accountDetailsClosing: false, editorClosing: false, comparisonClosing: false,
   restoring: false,
@@ -105,7 +111,7 @@ export const BudgetImportView = Html.component({
   }),
   model: Schema.Struct({
     statementOpen: Schema.Boolean, accountId: Schema.String, assetId: Schema.String, preview: Schema.NullOr(BudgetPreview),
-    accountDraft: Schema.NullOr(AccountDraft), addedAccount: Schema.NullOr(BudgetAccount),
+    accountDraft: Schema.NullOr(AccountDraft),
     accountOnly: Schema.Boolean,
     accountDetailsId: Schema.NullOr(Schema.String),
     statementClosing: Schema.Boolean,
@@ -127,7 +133,7 @@ export const BudgetImportView = Html.component({
     accounts: {
       query: BudgetAccounts, restore: false,
       args: ({ model, props }) => model.statementOpen || model.statementClosing ||
-        model.accountDetailsId !== null || props.search?.tab === "accounts" ? {} : undefined,
+        model.accountDetailsId !== null || model.preview !== null || props.search?.tab === "accounts" ? {} : undefined,
     },
     library: {
       query: AssetList, restore: false,
@@ -198,6 +204,7 @@ export const BudgetImportView = Html.component({
       ? $.evolve({ statementClosing: false, accountOnly: false, error: "", accountDraft: null })
       : $.model,
     Account: ($, { id }) => $.evolve({ accountId: id, error: "", openSelect: null }),
+    RetryAccounts: ($) => $.run(RetryBudgetAccounts.make({})),
     AccountDetails: ($, { id }) => $.evolve({ accountDetailsId: id, accountDetailsClosing: false }),
     CloseAccountDetails: ($) => $.model.accountDetailsId === null ? $.model : $.evolve({ accountDetailsClosing: true }),
     AccountDetailsExited: ($) => $.model.accountDetailsClosing || $.props.review || $.props.search?.tab !== "accounts"
@@ -216,24 +223,30 @@ export const BudgetImportView = Html.component({
       });
       if (account._tag === "None")
         return $.evolve({ error: "Enter a valid account name and, if provided, an HTTP or HTTPS URL." });
-      const result = Command.match({
-        onSuccess: (account: typeof BudgetAccount.Type) => Message.AccountSaved({ account }),
-        onFailure: (error: string) => Message.Failed({ error }),
-      });
+      const onSuccess = (account: typeof BudgetAccount.Type) => Message.AccountSaved({ accountId: account.id });
       const next = $.evolve({ busy: true, error: "" });
       return draft.id
-        ? next.run(UpdateBudgetAccount.make({ accountId: draft.id, details: account.value }).pipe(result))
-        : next.run(CreateBudgetAccount.make(account.value).pipe(result));
+        ? next.run(UpdateBudgetAccount.make({ accountId: draft.id, details: account.value }).pipe(Command.match({
+          onSuccess,
+          onFailure: (error) => Message.Failed({
+            error: error._tag === "NotFound" ? "This account no longer exists."
+              : budgetError(error, "Could not save the account. Try again."),
+          }),
+        })))
+        : next.run(CreateBudgetAccount.make({ payload: account.value }).pipe(Command.match({
+          onSuccess,
+          onFailure: (error) => Message.Failed({
+            error: budgetError(error, "Could not save the account. Try again."),
+          }),
+        })));
     },
-    AccountSaved: ($, { account }) => {
+    AccountSaved: ($, { accountId }) => {
       const edited = $.model.accountDraft?.id != null;
       const showAccounts = !edited && $.props.search !== null && !$.props.review;
       const next = $.evolve({
-        accountId: edited ? $.model.accountId : account.id, addedAccount: account, busy: false,
+        accountId: edited ? $.model.accountId : accountId, busy: false,
         statementOpen: false, statementClosing: true,
         notice: !edited && !showAccounts ? "Account added." : "",
-        preview: $.model.preview?.accountId === account.id
-          ? { ...$.model.preview, account: account.name } : $.model.preview,
       });
       return !showAccounts ? next : next.run(Router.patchSearch(
         PlannerRoute, PlannerRoute.budgets({ search: $.props.search ?? {} }), { tab: "accounts" }, { history: "push" },
@@ -245,9 +258,9 @@ export const BudgetImportView = Html.component({
       const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId: $.model.accountId, assetId: $.model.assetId });
       if (request._tag === "None") return $.evolve({ error: "Choose an account and a statement." });
       return $.evolve({ busy: true, error: "" }).run(
-        PreviewBudget.make(request.value).pipe(Command.match({
+        PreviewBudget.make({ payload: request.value }).pipe(Command.match({
           onSuccess: (preview) => Message.Previewed({ preview }),
-          onFailure: (error) => Message.Failed({ error }),
+          onFailure: (error) => Message.Failed({ error: previewError(error) }),
         })),
       );
     },
@@ -365,16 +378,16 @@ export const BudgetImportView = Html.component({
       });
       if (!rows.length) return $.model;
       return $.evolve({ busy: true, error: "", openSelect: null }).run(
-        ImportBudget.make({
+        ImportBudget.make({ payload: {
           accountId: preview.accountId, assetId: preview.assetId, hash: preview.hash, confirmationId: preview.confirmationId, rows,
-        }).pipe(Command.match({
+        } }).pipe(Command.match({
           onSuccess: (result) => Message.Saved({ result }),
-          onFailure: (error) => Message.Failed({ error }),
+          onFailure: (error) => Message.Failed({ error: budgetError(error, "Could not save the import. Try again.") }),
         })),
       );
     },
     Saved: ($, { result }) => $.set({
-      ...initial, accountId: $.model.accountId, addedAccount: $.model.addedAccount,
+      ...initial, accountId: $.model.accountId,
     }).emit(Events.Imported({
       notice: [
         result.imported > 0 && `Imported ${result.imported} ${result.imported === 1 ? "transaction" : "transactions"}.`,
@@ -386,9 +399,11 @@ export const BudgetImportView = Html.component({
   view: (h, model) => {
     const { accountId: _accountId, assetId: _assetId, ...budgetSearch } = h.props.search ?? {};
     const accountsResult = h.queries.accounts;
-    const loadedAccounts = accountsResult._tag === "Success" ? accountsResult.value : [];
-    const accounts = model.addedAccount && !loadedAccounts.some(({ id }) => id === model.addedAccount?.id)
-      ? [...loadedAccounts, model.addedAccount] : loadedAccounts;
+    const accounts = accountsResult._tag === "Success" ? accountsResult.value : [];
+    const accountsLoadFailed = accountsResult._tag === "Failure";
+    const retryAccounts = () => Button(h, {
+      variant: "outline", size: "sm", onPress: Message.RetryAccounts(),
+    }).children("Retry accounts");
     const selectedAccount = accounts.find(({ id }) => id === model.accountId);
     const accountDetails = accounts.find(({ id }) => id === model.accountDetailsId);
     const library = h.queries.library;
@@ -452,15 +467,18 @@ export const BudgetImportView = Html.component({
       !h.props.review && h.props.search && BudgetsView(h, {
         props: { search: h.props.search, currentMonth: h.props.currentMonth },
         slots: {
-          accounts: AccountsTable(h, {
-            props: {
-              rows: accounts,
-              loading: accountsResult._tag === "Initial",
-              ...(accountsResult._tag === "Failure" ? { error: "Could not load budget accounts." } : {}),
-            },
-            onEmit: (event) => event._tag === "Edit" ? Message.EditAccount({ account: event.account })
-              : Message.AccountDetails({ id: event.id }),
-          }),
+           accounts: h.div.class("grid min-w-0 gap-2").children(
+             accountsLoadFailed && h.div.children(retryAccounts()),
+             AccountsTable(h, {
+               props: {
+                 rows: accounts,
+                 loading: accountsResult._tag === "Initial",
+                 ...(accountsLoadFailed ? { error: "Could not load budget accounts." } : {}),
+               },
+               onEmit: (event) => event._tag === "Edit" ? Message.EditAccount({ account: event.account })
+                 : Message.AccountDetails({ id: event.id }),
+             }),
+           ),
         },
       }),
        model.notice && h.p.attr("role", "status").children(model.notice),
@@ -483,14 +501,14 @@ export const BudgetImportView = Html.component({
        !model.statementOpen && !model.statementClosing && model.error && h.p.attr("role", "alert").children(model.error),
       !model.statementOpen && model.busy && h.p.attr("role", "status").children(model.restoring ? "Reading statement…" : "Saving transactions…"),
           preview && h.div.class("grid min-w-0 gap-3").children(
-              h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${preview.account}. Duplicates override saved transactions by default. To skip a duplicate or add it separately, use Actions → Edit → Save to.`),
+               h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${accounts.find(({ id }) => id === preview.accountId)?.name ?? preview.account}. Duplicates override saved transactions by default. To skip a duplicate or add it separately, use Actions → Edit → Save to.`),
              statementTable(h, preview, {
               excluded: model.excluded, busy: model.busy,
               targets: model.targets,
               selection: (ids) => Message.Selection({ ids }),
               edit: (index) => Message.EditRow({ index }),
               compare: (index) => Message.CompareDuplicates({ index }),
-           }),
+            }),
            h.div.class("flex justify-end").children(
              Button(h, { props: { disabled: model.busy || model.excluded.length === preview.rows.length }, onPress: Message.Save() })
                .children("Confirm import"),
@@ -564,7 +582,10 @@ export const BudgetImportView = Html.component({
                     editSelect("account", "Account", selectedAccount?.id ?? null,
                        accounts.map(({ id, name, logoAssetId }) => ({ value: id, label: name, logoAssetId, icon: Landmark })),
                       (id) => accounts.some((account) => account.id === id) ? Message.Account({ id }) : undefined),
-                    accountsResult._tag === "Failure" && h.p.attr("role", "alert").children("Could not load budget accounts."),
+                    accountsLoadFailed && h.div.class("flex flex-wrap items-center gap-2").children(
+                      h.p.attr("role", "alert").children("Could not load budget accounts."),
+                      retryAccounts(),
+                    ),
                     accountsResult._tag === "Success" && !accounts.length &&
                        h.p.class("text-muted-foreground").children("Create an account from Create → Budgets → Account before importing a statement."),
                     selectedAccount?.notes && h.p.class("whitespace-pre-wrap wrap-anywhere text-muted-foreground").children(selectedAccount.notes),

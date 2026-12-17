@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { Timeline } from "./index";
 import { TimelineError } from "./schema";
 
@@ -13,7 +13,7 @@ const timelineApiError = (error: TimelineError) =>
     : new HttpApiError.InternalServerError({});
 
 export const timelineHandler = HttpApiBuilder.group(
-  AppApi,
+  LifePlannerApi,
   "timeline",
   (handlers) =>
     handlers

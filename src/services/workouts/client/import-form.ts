@@ -6,19 +6,19 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@/components/effectcn/button";
-import { PlannerHttp } from "@/lib/api-client";
+import { LifePlannerApiClient } from "@/api-client";
 import { WorkoutIndex } from "../schema";
-import { RefreshWorkouts, workoutQueries, workoutWrites } from "./index";
+import { importWorkoutArchive, RefreshWorkouts, workoutQueries } from "./index";
 
 export const healthArchiveUpload = Layer.unwrap(
-  Effect.map(PlannerHttp, ({ workouts }) =>
+  Effect.map(LifePlannerApiClient, ({ workouts }) =>
     assetUploadLayer({
       // The ZIP stays in the browser until confirmation, then goes directly to
       // the workouts endpoint. No asset or presigned upload is created.
       upload: (file) => Promise.resolve(file),
       publish: (file, signal) =>
         Effect.runPromise(
-          workoutWrites.importArchive(workouts, file).pipe(
+          importWorkoutArchive(workouts, file).pipe(
             Effect.map(() => ({
               status: "published" as const,
               // AssetInput uses this as a UI receipt; it isn't a stored asset ID.
@@ -48,7 +48,7 @@ export class ImportWorkoutAsset extends Command.Service<ImportWorkoutAsset>()(
   },
 ) {
   static readonly live = this.toLayer(Effect.gen(function* () {
-    const { workouts } = yield* PlannerHttp;
+    const { workouts } = yield* LifePlannerApiClient;
     const { assets } = yield* AssetsClient;
     return ({ id, mimeType }) => Effect.gen(function* () {
       const response = yield* assets.file({
@@ -70,7 +70,7 @@ export class ImportWorkoutAsset extends Command.Service<ImportWorkoutAsset>()(
         const bytes = yield* response.arrayBuffer.pipe(
           Effect.mapError(() => "Could not download the selected archive."),
         );
-        yield* workoutWrites.importArchive(workouts, new File([bytes], "export.zip", {
+        yield* importWorkoutArchive(workouts, new File([bytes], "export.zip", {
           type: "application/zip",
         })).pipe(Effect.mapError(() => "Could not import the selected Apple Health ZIP."));
       }

@@ -1,9 +1,11 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { HttpApiError } from "effect/http-api";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 import { TrackTimelinePointer } from "@/components/timeline-pointer";
+import { TrackRecordDrag } from "@/components/record-dnd";
 import { App } from "./app";
 import { RetryTimeline } from "@/services/timeline/client";
 import { ApplyTheme } from "./theme";
@@ -28,7 +30,7 @@ it.effect("retries only the failed timeline query for the page being viewed", ()
       .loaded("tasks", [])
       .loaded("habits", [])
       .loaded("workouts", [])
-      .loadFailed("timeline", "Could not load the timeline.")
+      .loadFailed("timeline", new HttpApiError.InternalServerError())
       .expect(alert)
       .toHaveText("Could not load the timeline.")
       .click(HtmlLocator.role("button", { name: "Try again" }))
@@ -39,6 +41,7 @@ it.effect("retries only the failed timeline query for the page being viewed", ()
         blocks: [],
       })
       .expectMount(TrackTimelinePointer({ timeZone }))
+      .expectMount(TrackRecordDrag({ disabled: false, pending: [] }))
       .expect(alert)
       .toBeAbsent()
       .expect(HtmlLocator.role("region", { name: "Weekly timeline columns" }))
@@ -81,7 +84,7 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
       .toExist()
       .expect(task)
       .toExist()
-      .loadFailed("timeline", "Could not load the timeline.")
+      .loadFailed("timeline", new HttpApiError.InternalServerError())
       .expect(projectsLoading)
       .toBeAbsent()
       .expect(alert)

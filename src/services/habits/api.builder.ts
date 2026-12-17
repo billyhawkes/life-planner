@@ -1,12 +1,12 @@
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
-import { AppApi } from "@/api";
+import { LifePlannerApi } from "@/api";
 import { Habits } from "./index";
 
 const internalServerError = () => new HttpApiError.InternalServerError({});
 
 export const habitsHandler = HttpApiBuilder.group(
-  AppApi,
+  LifePlannerApi,
   "habits",
   (handlers) =>
     handlers

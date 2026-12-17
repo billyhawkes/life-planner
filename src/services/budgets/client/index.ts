@@ -1,88 +1,66 @@
-import { Effect, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { HttpApiClient } from "effect/http-api";
-import { Command, Component, Query } from "effect/ui";
-import { PlannerHttp } from "@/lib/api-client";
+import { Command, Component, UiHttpApi } from "effect/ui";
+import { LifePlannerApi } from "@/api";
+import { LifePlannerApiClient } from "@/api-client";
 import { BudgetIntakeApi } from "../api.group";
-import { BudgetAccount, BudgetAssetRequest, BudgetConfirmation, BudgetImportResult, BudgetPreview, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "../schema";
+import { UpdateBudgetAccountRequest } from "../schema";
 
-const intakeClient = HttpApiClient.make(BudgetIntakeApi);
-
-export class BudgetQuery extends Query.Service<BudgetQuery>()("BudgetQuery", {
-  args: {},
-  success: Schema.Array(BudgetTransaction),
-  error: Schema.String,
-  staleTime: "30 seconds",
-}) {
-  static readonly live = this.toLayer(Effect.map(PlannerHttp, ({ budgets }) => () =>
-    budgets.listTransactions().pipe(Effect.mapError(() => "Could not load transactions.")),
-  ));
+class BudgetIntakeHttp extends Context.Service<BudgetIntakeHttp, HttpApiClient.ForApi<typeof BudgetIntakeApi>>()(
+  "BudgetIntakeHttp",
+) {
+  static readonly layer = Layer.effect(this, HttpApiClient.make(BudgetIntakeApi));
 }
 
-export class BudgetAccounts extends Query.Service<BudgetAccounts>()("BudgetAccounts", {
-  args: {},
-  success: Schema.Array(BudgetAccount),
-  error: Schema.String,
-  staleTime: "30 seconds",
-}) {
-  static readonly live = this.toLayer(Effect.map(PlannerHttp, ({ budgets }) => () =>
-    budgets.listAccounts().pipe(Effect.mapError(() => "Could not load budget accounts.")),
-  ));
-}
+const budgets = { api: LifePlannerApi, client: LifePlannerApiClient, group: "budgets" } as const;
+const intake = { api: BudgetIntakeApi, client: BudgetIntakeHttp, group: "budgetIntake" } as const;
 
-export class CreateBudgetAccount extends Command.Service<CreateBudgetAccount>()("CreateBudgetAccount", {
-  args: NewBudgetAccount.fields,
-  success: BudgetAccount,
-  error: Schema.String,
+export class BudgetQuery extends UiHttpApi.QueryService<BudgetQuery>()("BudgetQuery", {
+  ...budgets, endpoint: "listTransactions",
+  staleTime: "30 seconds",
+}) {}
+
+export class BudgetAccounts extends UiHttpApi.QueryService<BudgetAccounts>()("BudgetAccounts", {
+  ...budgets, endpoint: "listAccounts",
+  staleTime: "30 seconds",
+}) {}
+
+export class CreateBudgetAccount extends UiHttpApi.CommandService<CreateBudgetAccount>()("CreateBudgetAccount", {
+  ...budgets, endpoint: "createAccount",
   invalidates: () => [BudgetAccounts],
-}) {
-  static readonly live = this.toLayer(Effect.map(PlannerHttp, ({ budgets }) => (payload) =>
-    budgets.createAccount({ payload }).pipe(Effect.mapError((error) => error._tag === "BudgetImportError"
-      ? error.message : "Could not save the account. Try again.")),
-  ));
-}
+}) {}
 
-export class UpdateBudgetAccount extends Command.Service<UpdateBudgetAccount>()("UpdateBudgetAccount", {
+export class UpdateBudgetAccount extends UiHttpApi.CommandService<UpdateBudgetAccount>()("UpdateBudgetAccount", {
+  ...budgets, endpoint: "updateAccount",
   args: UpdateBudgetAccountRequest.fields,
-  success: BudgetAccount,
-  error: Schema.String,
+  request: ({ accountId, details }) => ({ params: { accountId }, payload: details }),
   invalidates: () => [BudgetAccounts, BudgetQuery],
   optimistic: ({ accountId, details }) => [BudgetAccounts.patch({}, (accounts) =>
     accounts.map((account) => account.id === accountId ? { ...account, ...details } : account),
   )],
-}) {
-  static readonly live = this.toLayer(Effect.map(PlannerHttp, ({ budgets }) => ({ accountId, details }) =>
-    budgets.updateAccount({ params: { accountId }, payload: details }).pipe(Effect.mapError((error) =>
-      error._tag === "BudgetImportError" ? error.message
-        : error._tag === "NotFound" ? "This account no longer exists."
-          : "Could not save the account. Try again.")),
-  ));
-}
+}) {}
 
 export const RefreshBudgets = Command.make("RefreshBudgets", {}, () =>
   BudgetQuery.invalidate().pipe(Effect.as(Component.noop)),
 );
 
-export class PreviewBudget extends Command.Service<PreviewBudget>()("PreviewBudget", {
-  args: BudgetAssetRequest.fields,
-  success: BudgetPreview,
-  error: Schema.String,
-}) {
-  static readonly live = this.toLayer(Effect.map(intakeClient, ({ budgetIntake }) => (payload) =>
-    budgetIntake.previewStatement({ payload }).pipe(
-      Effect.mapError((error) => error._tag === "BudgetImportError"
-        ? error.message : "Could not read the statement. Check the file and try again."),
-    ),
-  ));
-}
+export const RetryBudgetAccounts = Command.make("RetryBudgetAccounts", {}, () =>
+  BudgetAccounts.invalidate({}).pipe(Effect.as(Component.noop)),
+);
 
-export class ImportBudget extends Command.Service<ImportBudget>()("ImportBudget", {
-  args: BudgetConfirmation.fields,
-  success: BudgetImportResult,
-  error: Schema.String,
+export const budgetClientLayer = Layer.mergeAll(
+  BudgetQuery.layer, BudgetAccounts.layer, CreateBudgetAccount.layer, UpdateBudgetAccount.layer,
+);
+
+export class PreviewBudget extends UiHttpApi.CommandService<PreviewBudget>()("PreviewBudget", {
+  ...intake, endpoint: "previewStatement",
+}) {}
+
+export class ImportBudget extends UiHttpApi.CommandService<ImportBudget>()("ImportBudget", {
+  ...intake, endpoint: "applyImport",
   invalidates: () => [BudgetQuery],
-}) {
-  static readonly live = this.toLayer(Effect.map(intakeClient, ({ budgetIntake }) => (payload) =>
-    budgetIntake.applyImport({ payload }).pipe(Effect.mapError((error) => error._tag === "BudgetImportError"
-      ? error.message : "Could not save the import. Try again.")),
-  ));
-}
+}) {}
+
+export const BudgetIntakeLive = Layer.merge(PreviewBudget.layer, ImportBudget.layer).pipe(
+  Layer.provide(BudgetIntakeHttp.layer),
+);
