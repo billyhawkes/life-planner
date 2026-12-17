@@ -160,11 +160,13 @@ it("uses catalog defaults for investment contributions, direct deposits, and int
   expect(suggestDefaults(row("Auto-withdrawal by WS Investments", unclassified))).toMatchObject({
     type: "investment-contribution", categories: ["Investments"],
   });
-  expect(suggestDefaults(row("Direct deposit from KRAK CONSULTANT", { ...unclassified, cents: 100 }))).toMatchObject({
-    type: "income", categories: ["Income"],
-  });
+  for (const description of ["Direct deposit from KRAK CONSULTANT", "Direct deposit from CANADA"]) {
+    expect(suggestDefaults(row(description, { ...unclassified, cents: 100 }))).toMatchObject({
+      type: "income", categories: ["Income"],
+    });
+    expect(suggestDefaults(row(description, unclassified)).type).toBe("unclassified");
+  }
   expect(suggestDefaults(row("Auto-withdrawal by WS Investments", { ...unclassified, cents: 100 })).type).toBe("unclassified");
-  expect(suggestDefaults(row("Direct deposit from KRAK CONSULTANT", unclassified)).type).toBe("unclassified");
   expect(suggestDefaults(row("Interest received", { ...unclassified, cents: 100 })).type).toBe("income");
   expect(suggestDefaults(row("Interest charged", unclassified)).type).toBe("expense");
 });

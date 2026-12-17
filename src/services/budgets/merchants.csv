@@ -38,6 +38,7 @@ LCBO,contains,Groceries,expense
 CLOUDFLARE,contains,Software,expense
 AUTO WITHDRAWAL BY WS INVESTMENTS,exact,Investments,investment-contribution,debit
 DIRECT DEPOSIT FROM KRAK CONSULTANT,exact,Income,income,credit
+DIRECT DEPOSIT FROM CANADA,exact,Income,income,credit
 PAYMENT RECEIVED THANK YOU,exact,Transfers,transfer,credit
 TRANSFER FROM,starts_with,Transfers,transfer,debit
 INTEREST RECEIVED,contains,Interest,income

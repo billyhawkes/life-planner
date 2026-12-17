@@ -63,8 +63,6 @@ const cashFlowColors = new Map([
   ["Investing", "oklch(56% 0.17 300)"],
 ]);
 
-const cashFlowLabel = (category: string) => category === "Money in" ? "Savings" : category;
-
 export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period: string, kind: BudgetChartKind) => {
   const isSpending = kind !== "cash-flow";
   const byAccount = kind === "spending-by-account";
@@ -147,7 +145,7 @@ export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period:
             },
             ...cashFlowCategories.map((category) => {
               const color = cashFlowColors.get(category);
-              return { label: cashFlowLabel(category), value: dollars(summary.allocation[category]), ...(color === undefined ? {} : { color }) };
+              return { label: category, value: dollars(summary.allocation[category]), ...(color === undefined ? {} : { color }) };
             }),
           ],
         };
@@ -202,7 +200,7 @@ export const budgetInsightsView = <Msg>(
                     "aria-hidden": "true",
                     style: `background-color:${chart.colors[index]}`,
                   }),
-                   spending ? category : `${cashFlowLabel(category)}: ${dollars(data.cashFlowTotals.get(category) ?? 0)}`,
+                   spending ? category : `${category}: ${dollars(data.cashFlowTotals.get(category) ?? 0)}`,
                 ),
               ),
             ),
@@ -215,7 +213,7 @@ export const budgetInsightsView = <Msg>(
             h.p.class("text-xs text-muted-foreground").children(
               spending
                 ? `Amounts in CAD, after refunds. Only ${unit}s with recorded expenses or refunds count toward the average. Hover or use the arrow keys to explore totals.`
-                 : "The Savings series shows total money in: income, refunds, and investment withdrawals. Spending and investment contributions are shown below zero. Amounts are in CAD.",
+                 : "Money in includes income, refunds, and investment withdrawals. Spending and investment contributions are shown below zero. Amounts are in CAD.",
             ),
           ],
       ),
@@ -227,7 +225,7 @@ export const budgetInsightsView = <Msg>(
       value: "cash-flow",
       title: "Cash Flow",
       cents: data.cashFlowTotals.get("Money in") ?? 0,
-      description: `Total money in · Savings: ${dollars(data.totalNetCashFlow)}`,
+      description: `Total money in · Money in: ${dollars(data.totalNetCashFlow)}`,
     },
   ] as const;
   return Tabs(h, {

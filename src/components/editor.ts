@@ -195,14 +195,14 @@ export const modal = <Msg, R = never>(
     view: (dialog) =>
       dialog.portal(h.div)?.children(
         DialogBackdrop(h, dialog),
-        DialogViewport(h, dialog).children(
-          DialogPopup(h, dialog).children(
-             DialogTitle(h, dialog, { class: "pr-8" }).children(options.title),
+        DialogViewport(h, dialog, { class: "grid-cols-1 grid-rows-1" }).children(
+          DialogPopup(h, dialog, { class: "min-w-0 max-h-[calc(100dvh-2rem)] overflow-hidden" }).children(
+            DialogTitle(h, dialog, { class: "shrink-0 pr-8" }).children(options.title),
             // Leave room for focus rings without shifting the form.
             h.section
-              .class("-m-1.5 min-h-0 overflow-auto p-1.5")
-               .children(options.body()),
-             DialogCloseIcon(h, dialog).attr("disabled", options.busy ? "" : undefined),
+              .class("-m-1.5 min-h-0 overflow-auto overscroll-contain p-1.5")
+              .children(options.body()),
+            DialogCloseIcon(h, dialog).attr("disabled", options.busy ? "" : undefined),
           ),
         ),
       ) ?? h.span.attr("hidden", ""),
