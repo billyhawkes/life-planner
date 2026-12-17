@@ -1,5 +1,6 @@
 import { SecureRandom } from "effect/crypto";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
+import { instantIso, instantMillis, localTimestampMillis } from "@/lib/planner-date";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseLive, DatabaseTest } from "@/db";
 import { maximumWarning } from "./helpers";
@@ -147,11 +148,11 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               // does, then send explicit instants instead of relying on the DB timezone.
               const payload = {
                 ...decoded,
-                startTime: new Date(decoded.startTime).toISOString(),
+                startTime: instantIso(localTimestampMillis(decoded.startTime)),
                 endTime:
                   decoded.endTime === null
                     ? null
-                    : new Date(decoded.endTime).toISOString(),
+                    : instantIso(localTimestampMillis(decoded.endTime)),
               };
               yield* lock;
               const label = yield* labelById({ id: payload.labelId });
@@ -186,10 +187,12 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               const label = yield* labelById({ id: input.labelId });
               if (Option.isNone(label) || label.value.archived)
                 return yield* fail("Choose an active project.");
+              const clockTime = yield* Clock.currentTimeMillis;
               if (!input.confirmMaximum) {
                 const warning = maximumWarning(
                   label.value,
                   yield* listBlocks({}),
+                  clockTime,
                 );
                 if (warning)
                   return yield* new TimelineError({
@@ -198,14 +201,11 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                   });
               }
               const running = yield* runningBlockStart({});
-              const now = new Date(
-                Math.max(
-                  yield* Clock.currentTimeMillis,
-                  Option.isSome(running)
-                    ? Date.parse(running.value.startTime) + 1
-                    : 0,
-                ),
-              ).toISOString();
+              const now = instantIso(
+                Option.isSome(running)
+                  ? Math.max(clockTime, instantMillis(running.value.startTime) + 1)
+                  : clockTime,
+              );
               yield* sql`UPDATE time_blocks SET end_time = ${now}::timestamptz WHERE end_time IS NULL`;
               yield* sql`INSERT INTO time_blocks (id, label_id, start_time) VALUES (${yield* random.uuidV7()}, ${input.labelId}, ${now}::timestamptz)`;
             }),
@@ -217,7 +217,8 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         sql.withTransaction(
           Effect.gen(function* () {
             yield* lock;
-            yield* sql`UPDATE time_blocks SET end_time = greatest(${new Date().toISOString()}::timestamptz, start_time + interval '1 millisecond') WHERE id = ${input.id} AND end_time IS NULL`;
+            const now = DateTime.formatIso(yield* DateTime.now);
+            yield* sql`UPDATE time_blocks SET end_time = greatest(${now}::timestamptz, start_time + interval '1 millisecond') WHERE id = ${input.id} AND end_time IS NULL`;
           }),
         ),
       ),

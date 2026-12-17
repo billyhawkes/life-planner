@@ -1,8 +1,9 @@
 import { SecureRandom } from "effect/crypto";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 
 import { DatabaseLive, DatabaseTest } from "@/db";
+import { instantIso, instantMillis, localTimestampMillis } from "@/lib/planner-date";
 import {
   Workout,
   WorkoutDataError,
@@ -20,13 +21,12 @@ const databaseError = (message: string) => (cause: unknown) =>
   new WorkoutDataError({ message, cause });
 const decodeWorkouts = Schema.decodeUnknownEffect(Schema.Array(Workout));
 
-const weekRange = (date = new Date()) => {
-  const start = new Date(date);
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 7);
-  return { start, end };
+const mondayStart = (date: DateTime.DateTime) =>
+  DateTime.startOf(date, "week", { weekStartsOn: 1 });
+
+const weekRange = (date: DateTime.Utc) => {
+  const start = mondayStart(DateTime.setZone(date, DateTime.zoneMakeLocal()));
+  return { start, end: DateTime.add(start, { days: 7 }) };
 };
 
 const planActivityKey = (activity: string) =>
@@ -38,7 +38,7 @@ const findMatchingPlan = (
   used: ReadonlySet<string>,
 ) => {
   const activity = planActivityKey(workout.activityType);
-  const start = Date.parse(workout.startDate);
+  const start = instantMillis(workout.startDate);
   const matchWindow = 12 * 60 * 60 * 1000;
   let closest: Workout | undefined;
   let closestDifference = matchWindow + 1;
@@ -48,7 +48,7 @@ const findMatchingPlan = (
       planActivityKey(plan.activityType) !== activity
     )
       continue;
-    const difference = Math.abs(Date.parse(plan.startDate) - start);
+    const difference = Math.abs(instantMillis(plan.startDate) - start);
     if (difference <= matchWindow && difference < closestDifference) {
       closest = plan;
       closestDifference = difference;
@@ -110,9 +110,9 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       function* (input: WorkoutSearchInput) {
         const filters = [sql`TRUE`];
         if (input.week) {
-          const { start, end } = weekRange();
+          const { start, end } = weekRange(yield* DateTime.now);
           filters.push(
-            sql`start_date >= ${start.toISOString()}::timestamptz AND start_date < ${end.toISOString()}::timestamptz`,
+            sql`start_date >= ${DateTime.formatIso(start)}::timestamptz AND start_date < ${DateTime.formatIso(end)}::timestamptz`,
           );
         }
         if (input.after)
@@ -159,35 +159,33 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       readonly search?: string;
       readonly sort?: string;
     }) {
-      const start = input.month
-        ? new Date(`${input.month}-01T00:00`)
-        : weekRange(input.week ? new Date(`${input.week}T12:00`) : undefined)
-            .start;
-      if (!Number.isFinite(start.getTime()))
+      const selectedDay = input.month ? `${input.month}-01` : input.week;
+      const timeZone = DateTime.zoneMakeLocal();
+      const selected = selectedDay
+        ? DateTime.makeZoned(selectedDay, { timeZone, adjustForTimeZone: true })
+        : Option.some(DateTime.setZone(yield* DateTime.now, timeZone));
+      if (Option.isNone(selected))
         return yield* new WorkoutDataError({
           message: "Invalid schedule month",
         });
-      if (input.month) start.setDate(1 - ((start.getDay() + 6) % 7));
+      const start = mondayStart(selected.value);
       const length = input.month ? 42 : 7;
-      const end = new Date(start);
-      end.setDate(end.getDate() + length);
+      const dayAt = (days: number) => DateTime.add(start, { days });
       const result = yield* search({
         search: input.search,
         sort: input.sort,
-        after: start.toISOString(),
-        before: end.toISOString(),
+        after: DateTime.formatIso(start),
+        before: DateTime.formatIso(dayAt(length)),
         pageSize: null,
       });
       const days = Array.from({ length }, (_, index) => {
-        const date = new Date(start);
-        date.setDate(date.getDate() + index);
-        const next = new Date(date);
-        next.setDate(next.getDate() + 1);
+        const date = dayAt(index);
+        const next = dayAt(index + 1);
         return {
-          date,
+          date: DateTime.formatIsoDate(date),
           workouts: result.workouts.filter((workout) => {
-            const time = Date.parse(workout.startDate);
-            return time >= date.getTime() && time < next.getTime();
+            const time = instantMillis(workout.startDate);
+            return time >= date.epochMilliseconds && time < next.epochMilliseconds;
           }),
         };
       });
@@ -202,18 +200,18 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
         readonly activityType: string;
         readonly after?: string | undefined;
       }) {
-        const now = new Date();
+        const now = yield* DateTime.now;
         const { start, end } = weekRange(now);
         const [totals] = yield* sql<{
           completedCount: number;
           distanceKilometres: number;
         }>`SELECT count(*)::integer AS "completedCount",
       coalesce(sum(distance_kilometres) FILTER (WHERE activity_type IN ('Running', 'Cycling')), 0)::double precision AS "distanceKilometres"
-      FROM workouts WHERE status = 'completed' AND start_date >= ${start.toISOString()}::timestamptz AND start_date < ${end.toISOString()}::timestamptz`;
+      FROM workouts WHERE status = 'completed' AND start_date >= ${DateTime.formatIso(start)}::timestamptz AND start_date < ${DateTime.formatIso(end)}::timestamptz`;
         const [latest] = yield* sql<{
           pace: number;
         }>`SELECT duration_minutes / distance_kilometres AS pace FROM workouts
-      WHERE status = 'completed' AND activity_type = 'Running' AND distance_kilometres > 0 AND start_date <= ${now.toISOString()}::timestamptz
+      WHERE status = 'completed' AND activity_type = 'Running' AND distance_kilometres > 0 AND start_date <= ${DateTime.formatIso(now)}::timestamptz
       ORDER BY start_date DESC, id ASC LIMIT 1`;
         const knownActivity = findWorkoutActivity(activityType);
         const matchesActivity = knownActivity
@@ -264,10 +262,11 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
     const summary = Effect.fn("Workouts.summary")(
       function* (input: typeof WorkoutSummaryQuery.Type) {
         const days = Math.min(Math.max(input.days ?? 28, 1), 3650);
+        const now = yield* Clock.currentTimeMillis;
         const rows = yield* sql<{
           workout: unknown;
         }>`SELECT ${columns} FROM workouts
-      WHERE status = 'completed' AND start_date >= ${new Date(Date.now() - days * 86400000).toISOString()}::timestamptz`.pipe(
+      WHERE status = 'completed' AND start_date >= ${instantIso(now - days * 86400000)}::timestamptz`.pipe(
           Effect.flatMap(decodeRows),
         );
         const byActivityType: Record<string, number> = {};
@@ -295,34 +294,28 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       Effect.mapError(databaseError("Could not summarize workouts")),
     );
 
-    const values = (payload: WorkoutPayload) => ({
+    const values = (payload: WorkoutPayload, now: DateTime.Utc) => ({
       activity_type: payload.activityType.trim(),
       status: payload.status,
       start_date: payload.startDate,
-      end_date: new Date(
-        Date.parse(payload.startDate) + payload.durationMinutes * 60000,
-      ).toISOString(),
+      end_date: instantIso(localTimestampMillis(payload.startDate) + payload.durationMinutes * 60000),
       duration_minutes: payload.durationMinutes,
       source_name: "Manual",
       indoor: payload.indoor ?? false,
       distance_kilometres: payload.distanceKilometres ?? null,
       notes: payload.notes?.trim() || null,
       imported: false,
-      updated_at: new Date().toISOString(),
+      updated_at: DateTime.formatIso(now),
     });
 
     const insert = SqlSchema.findOne({
       Request: WorkoutPayload,
       Result: workoutRow,
-      execute: (payload) =>
-        random
-          .uuidV7()
-          .pipe(
-            Effect.flatMap(
-              (id) =>
-                sql`INSERT INTO workouts ${sql.insert({ id, ...values(payload) })} RETURNING ${columns}`,
-            ),
-          ),
+      execute: (payload) => Effect.gen(function* () {
+        const id = yield* random.uuidV7();
+        const now = yield* DateTime.now;
+        return yield* sql`INSERT INTO workouts ${sql.insert({ id, ...values(payload, now) })} RETURNING ${columns}`;
+      }),
     });
     const create = Effect.fn("Workouts.create")((payload: WorkoutPayload) =>
       insert(payload).pipe(

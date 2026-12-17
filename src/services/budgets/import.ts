@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { DateTime, Effect, Schema, Stream } from "effect";
 import { Csv } from "effect/encoding";
 import { BudgetImportError, BudgetRow, maxBudgetRows, PostedDate, type TransactionType } from "./schema";
 
@@ -149,9 +149,7 @@ const parseRunningBalanceColumns = Effect.fn("Budgets.parseRunningBalanceColumns
   if (!Schema.is(PostedDate)(start) || !Schema.is(PostedDate)(end) || start > end ||
       Number(endYear) - Number(startYear) > 1)
     return yield* reconciliation();
-  const nextDay = new Date(`${end}T00:00:00Z`);
-  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-  const dayAfterEnd = nextDay.toISOString().slice(0, 10);
+  const dayAfterEnd = DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(end), { days: 1 }));
 
   // The extractor can put the summary amounts after the dates, and some
   // deposit amounts on the same line as their running balance.

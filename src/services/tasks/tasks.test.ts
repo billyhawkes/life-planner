@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db";
-import { dateKey } from "@/services/workouts/helpers";
+import { localTimestampMillis } from "@/lib/planner-date";
 import { Tasks } from "./index";
 import { decodeTaskCompletion, decodeTaskForm } from "./schema";
 
@@ -76,14 +77,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             expect(
               (yield* tasks.list({})).find((row) => row.id === task.id),
             ).toEqual(task);
-            for (const completed of [true, true, false]) {
-              expect(
-                 yield* tasks.update({
-                  id: task.id,
-                  payload: { completed },
-                }),
-              ).toMatchObject({ completed, date: dateKey(new Date()) });
-            }
+            yield* Effect.gen(function* () {
+              yield* TestClock.setTime(localTimestampMillis("2026-01-08T12:00"));
+              for (const completed of [true, true, false]) {
+                expect(yield* tasks.update({ id: task.id, payload: { completed } }))
+                  .toMatchObject({ completed, date: "2026-01-08" });
+                yield* TestClock.adjust("1 day");
+              }
+            }).pipe(Effect.provide(TestClock.layer()));
             const payload = {
               title: "Scheduled",
               date: "2026-11-21",

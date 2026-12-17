@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { PlannerDay } from "@/lib/planner-date";
+import { instantMillis, PlannerDay } from "@/lib/planner-date";
 
 export const DEFAULT_HABIT_ICON = "circle-check";
 
@@ -31,7 +31,7 @@ export const HabitScheduleQuery = Schema.Struct({
   before: PlannerDay,
 }).check(
   Schema.makeFilter(({ after, before }) => {
-    const days = (Date.parse(before) - Date.parse(after)) / 86_400_000;
+    const days = (instantMillis(before) - instantMillis(after)) / 86_400_000;
     return days > 0 && days <= 42;
   }, { message: "Choose a range of one to 42 days." }),
 ).annotate({ identifier: "HabitScheduleQuery" });

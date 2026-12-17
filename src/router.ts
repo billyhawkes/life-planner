@@ -1,6 +1,6 @@
 import { Route } from "effect/ui";
+import { DateTime } from "effect";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
-import { dateKey } from "@/services/workouts/helpers";
 import { AssetsRoute } from "./routes/assets/route";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
@@ -52,11 +52,10 @@ export const weekLinks = (day: string) => {
   };
 };
 
-export const adjacentMonth = (month: string, offset: number) => {
-  const date = new Date(`${month}-01T12:00`);
-  date.setMonth(date.getMonth() + offset);
-  return dateKey(date).slice(0, 7);
-};
+export const adjacentMonth = (month: string, offset: number) =>
+  DateTime.formatIsoDate(
+    DateTime.add(DateTime.makeUnsafe(`${month}-01`), { months: offset }),
+  ).slice(0, 7);
 
 export const monthLinks = (
   month: string,

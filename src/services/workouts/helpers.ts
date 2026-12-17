@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { PlannerDay, PlannerMonth } from "@/lib/planner-date";
+import { mondayOf, PlannerDay, PlannerMonth } from "@/lib/planner-date";
 import { defaultWorkoutActivity, workoutActivity } from "./activities";
 
 const isPlannerDay = Schema.is(PlannerDay);
@@ -17,7 +17,7 @@ export type ViewOptions = {
 
 export const readOptions = (
   values: Record<string, string>,
-  today = dateKey(new Date()),
+  today: string,
 ): ViewOptions => ({
   view:
     values.view === "stats"
@@ -50,12 +50,5 @@ export const formatPace = (value: number) => {
   const seconds = Math.round(value * 60);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
-export const dateKey = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-export const weekStart = (value?: string, today = dateKey(new Date())) => {
-  const date = new Date(`${isPlannerDay(value) ? value : today}T12:00`);
-  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
-  return dateKey(date);
-};
-export const localDateTime = (date: Date) =>
-  `${dateKey(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+export const weekStart = (value: string | undefined, today: string) =>
+  mondayOf(isPlannerDay(value) ? value : today);

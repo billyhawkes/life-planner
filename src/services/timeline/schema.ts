@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { PlannerDay } from "@/lib/planner-date";
+import { localTimestampMillis, PlannerDay } from "@/lib/planner-date";
 
 export const GoalType = Schema.Literals(["minimum", "maximum"]).annotate({
   identifier: "TimeGoalType",
@@ -62,7 +62,7 @@ export const TimelineTimestamp = Schema.String.check(
         value,
       ) &&
       Schema.is(PlannerDay)(value.slice(0, 10)) &&
-      Number.isFinite(Date.parse(value)),
+      Number.isFinite(localTimestampMillis(value)),
   ),
 ).annotate({ identifier: "TimeTimestamp" });
 export const BlockPayload = Schema.Struct({
@@ -75,7 +75,7 @@ export const BlockPayload = Schema.Struct({
     Schema.makeFilter(
       (value) =>
         value.endTime === null ||
-        Date.parse(value.endTime) > Date.parse(value.startTime),
+        localTimestampMillis(value.endTime) > localTimestampMillis(value.startTime),
     ),
   )
   .annotate({ identifier: "TimeBlockPayload" });

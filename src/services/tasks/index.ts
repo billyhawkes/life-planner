@@ -1,8 +1,8 @@
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { DatabaseLive, DatabaseTest } from "@/db";
-import { dateKey } from "@/services/workouts/helpers";
+import { localDay } from "@/lib/planner-date";
 import {
   ListTasksRequest,
   Task,
@@ -53,18 +53,21 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
     const updateQuery = SqlSchema.findOneOption({
       Request: UpdateTaskRequest,
       Result: Task,
-      execute: ({ id, payload }) => sql`
+      execute: ({ id, payload }) => Effect.gen(function* () {
+        const today = localDay(yield* Clock.currentTimeMillis);
+        return yield* sql`
         UPDATE tasks SET title = COALESCE(${payload.title ?? null}, title),
           notes = COALESCE(${payload.notes ?? null}, notes),
           completed = COALESCE(${payload.completed ?? null}, completed),
           project_id = CASE WHEN ${payload.projectId !== undefined}
             THEN ${payload.projectId ?? null}::text ELSE project_id END,
           date = CASE WHEN COALESCE(${payload.completed ?? null}, completed)
-            THEN COALESCE(${payload.date ?? null}::date, date, ${dateKey(new Date())}::date)
+            THEN COALESCE(${payload.date ?? null}::date, date, ${today}::date)
             WHEN ${payload.date !== undefined} THEN ${payload.date ?? null}::date
             ELSE date END
         WHERE id = ${id}
-        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`,
+        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`;
+      }),
     });
     const removeQuery = SqlSchema.findAll({
       Request: TaskIdParams,

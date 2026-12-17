@@ -17,7 +17,7 @@ import {
   timelineStepMinutes,
   type EditMode,
 } from "@/services/timeline/adjustment";
-import { plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
+import { formatCalendarDay, instantIso, instantMillis, plannerDate, plannerLocalDateTime } from "@/lib/planner-date";
 import { Action } from "@/app/editor-state";
 import {
   addRecord,
@@ -38,8 +38,8 @@ const timelineHeightClass = "h-[calc(var(--timeline-hours)*2.65rem)]";
 const summaryClass = "text-[0.8rem] text-muted-foreground tabular-nums";
 const insetFocusClass = "focus-visible:-outline-offset-2";
 const editorTimes = (start: string, end: string | null, timeZone: string) => ({
-  startTime: plannerLocalDateTime(Date.parse(start), timeZone),
-  endTime: end ? plannerLocalDateTime(Date.parse(end), timeZone) : "",
+  startTime: plannerLocalDateTime(instantMillis(start), timeZone),
+  endTime: end ? plannerLocalDateTime(instantMillis(end), timeZone) : "",
   originalStartTime: start,
   originalEndTime: end ?? "",
 });
@@ -63,8 +63,8 @@ const persist = <Msg>(
 ) => {
   if (!block.endTime) return undefined;
   const [start, end] = adjustedTimes(
-    Date.parse(block.startTime),
-    Date.parse(block.endTime),
+    instantMillis(block.startTime),
+    instantMillis(block.endTime),
     mode,
     target,
     origin,
@@ -80,8 +80,8 @@ const saveRange = <Msg>(
 ) => {
   if (options.busy || !block.endTime) return undefined;
   if (
-    nextStart === Date.parse(block.startTime) &&
-    nextEnd === Date.parse(block.endTime)
+    nextStart === instantMillis(block.startTime) &&
+    nextEnd === instantMillis(block.endTime)
   )
     return undefined;
   return options.act(
@@ -90,8 +90,8 @@ const saveRange = <Msg>(
       payload: {
         labelId: block.labelId,
         notes: block.notes,
-        startTime: new Date(nextStart).toISOString(),
-        endTime: new Date(nextEnd).toISOString(),
+        startTime: instantIso(nextStart),
+        endTime: instantIso(nextEnd),
       },
     }),
   );
@@ -130,7 +130,7 @@ const dayGrid = <Msg>(
     event: Html.KeyPayload,
   ) => {
     if (!block.endTime || (mode === "move" && !event.alt)) return undefined;
-    const timestamp = Date.parse(
+    const timestamp = instantMillis(
       mode === "end" ? block.endTime : block.startTime,
     );
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -213,8 +213,8 @@ const dayGrid = <Msg>(
                   fields: {
                     ...slot.fields,
                     ...editorTimes(
-                      new Date(time).toISOString(),
-                      new Date(Math.min(time + hour, end)).toISOString(),
+                      instantIso(time),
+                      instantIso(Math.min(time + hour, end)),
                       timeZone,
                     ),
                   },
@@ -229,8 +229,8 @@ const dayGrid = <Msg>(
           );
       }),
       options.data.blocks.flatMap((block) => {
-        const from = Date.parse(block.startTime);
-        const until = block.endTime ? Date.parse(block.endTime) : now;
+        const from = instantMillis(block.startTime);
+        const until = block.endTime ? instantMillis(block.endTime) : now;
         if (from >= end || until <= start) return [];
         const top = position(Math.max(from, start));
         const bottom = position(Math.min(until, end));
@@ -427,7 +427,6 @@ export const weekTimeline = <Msg>(
               ),
             dates.map((day) => {
               const plan = plans.get(day);
-              const date = new Date(`${day}T12:00`);
               return recordDropDay(h, day)
                 .key(day)
                 .class(
@@ -451,14 +450,14 @@ export const weekTimeline = <Msg>(
                           })
                           .children(
                             h.strong.children(
-                              date.toLocaleDateString("en", {
+                              formatCalendarDay(day, {
                                 weekday: "long",
                               }),
                             ),
                             h.span
                               .class("text-[0.725rem] text-muted-foreground")
                               .children(
-                                date.toLocaleDateString("en", {
+                                formatCalendarDay(day, {
                                   month: "short",
                                   day: "numeric",
                                 }),

@@ -1,4 +1,5 @@
 import type { Html } from "effect/ui/html";
+import { formatCalendarDay, mondayOf } from "@/lib/planner-date";
 import { adjacentDay } from "@/services/timeline/helpers";
 import {
   CreateMenu,
@@ -14,8 +15,7 @@ export const CalendarView = <Msg>(
   today: string,
   options: Options<Msg>,
 ) => {
-  const first = new Date(`${month}-01T12:00`);
-  const firstDay = adjacentDay(`${month}-01`, -((first.getDay() + 6) % 7));
+  const firstDay = mondayOf(`${month}-01`);
   const days = new Map(options.data.days.map((day) => [day.date, day]));
   return recordDragRegion(h, options).attr("aria-label", "Month calendar").children(
     h.div
@@ -36,7 +36,6 @@ export const CalendarView = <Msg>(
             ),
             Array.from({ length: 42 }, (_, index) => {
               const key = adjacentDay(firstDay, index);
-              const date = new Date(`${key}T12:00`);
               const plan = days.get(key);
               return recordDropDay(h, key)
                 .key(key)
@@ -55,7 +54,7 @@ export const CalendarView = <Msg>(
                         .attrs({
                           datetime: key,
                           "aria-current": key === today ? "date" : undefined,
-                          "aria-label": date.toLocaleDateString("en", {
+                          "aria-label": formatCalendarDay(key, {
                             weekday: "long",
                             month: "long",
                             day: "numeric",
@@ -65,12 +64,12 @@ export const CalendarView = <Msg>(
                           h.span
                             .class("[@media(max-width:768px)]:hidden")
                             .attr("aria-hidden", "true")
-                            .children(String(date.getDate())),
+                            .children(String(Number(key.slice(-2)))),
                           h.span
                             .class("hidden [@media(max-width:768px)]:inline")
                             .attr("aria-hidden", "true")
                             .children(
-                              date.toLocaleDateString("en", {
+                              formatCalendarDay(key, {
                                 weekday: "long",
                                 month: "short",
                                 day: "numeric",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { Effect, Layer, Stream } from "effect";
+import { Clock, DateTime, Effect, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -14,7 +14,7 @@ import { Tasks } from "@/services/tasks";
 import { Timeline } from "@/services/timeline";
 import { adjacentDay } from "@/services/timeline/helpers";
 import { Workouts } from "@/services/workouts";
-import { dateKey } from "@/services/workouts/helpers";
+import { localDay } from "@/lib/planner-date";
 
 it("serves Workouts instead of the retired Stats and Menu pages", async () => {
   const web = HttpRouter.toWebHandler(
@@ -125,7 +125,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         expect((yield* request("/api/health")).status).toBe(200);
         expect((yield* request("/api/docs")).status).toBe(200);
 
-        const day = dateKey(new Date());
+        const day = localDay(yield* Clock.currentTimeMillis);
         const task = yield* json("/api/tasks", "POST", {
           title: fixture,
           date: day,
@@ -176,7 +176,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         const workout = yield* json("/api/workouts", "POST", {
           activityType: fixture,
           status: "planned",
-          startDate: new Date().toISOString(),
+          startDate: DateTime.formatIso(yield* DateTime.now),
           durationMinutes: 45,
         });
         expect(workout.status).toBe(200);

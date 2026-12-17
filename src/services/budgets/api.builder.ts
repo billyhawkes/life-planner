@@ -1,5 +1,6 @@
 import { CurrentActor } from "@krak-stack/registry/access";
 import { Effect, Layer, Option } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
 import { BudgetIntakeApi } from "./api.group";
@@ -46,7 +47,10 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
       const preview = yield* service.preview({ ...statement, accountId: payload.accountId }).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
-      const confirmationId = yield* Effect.sync(() => crypto.randomUUID());
+      const random = yield* SecureRandom.SecureRandom.pipe(
+        Effect.provide(SecureRandom.layerWebCrypto),
+      );
+      const confirmationId = yield* random.uuidV4();
       return { ...preview, confirmationId, assetId: payload.assetId };
     }))
     .handle("applyImport", ({ payload }) => Effect.gen(function* () {

@@ -6,6 +6,7 @@ import { decorative } from "@tanstack/charts/mark/decorative";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { tooltip } from "@tanstack/charts/tooltip";
+import { instantMillis } from "@/lib/planner-date";
 import type { Html } from "effect/ui/html";
 import { Tabs } from "effect/ui/kit";
 import { Button } from "@/components/effectcn/button";
@@ -22,7 +23,7 @@ const axisDollars = new Intl.NumberFormat("en-CA", {
 const wholeDollars = new Intl.NumberFormat("en-CA", {
   style: "currency", currency: "CAD", maximumFractionDigits: 0,
 });
-const monthDate = (month: string) => new Date(`${month}-01T00:00:00Z`);
+const monthDate = (month: string) => instantMillis(`${month}-01`);
 export const budgetPeriodLabel = (period: string) =>
   budgetPeriodIsYear(period) ? `Full year ${period}` : longMonth.format(monthDate(period));
 

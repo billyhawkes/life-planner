@@ -46,7 +46,7 @@ import {
   duration,
   weeklyMinutes,
 } from "@/services/timeline/helpers";
-import { formatNumber, localDateTime } from "@/services/workouts/helpers";
+import { formatNumber } from "@/services/workouts/helpers";
 import { workoutActivityIcon } from "./workout-icon";
 import { defaultWorkoutActivity, workoutActivity } from "@/services/workouts/activities";
 import {
@@ -60,7 +60,7 @@ import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import { HabitIconView, RecordIcon } from "./record-icon";
 import { panel } from "./panel";
 import { PlannerRoute } from "@/router";
-import { PlannerDay } from "@/lib/planner-date";
+import { formatCalendarDay, inLocalZone, instantMillis, PlannerDay } from "@/lib/planner-date";
 import { TrackRecordDrag } from "./record-dnd";
 
 type Day = PlannerData["days"][number];
@@ -145,7 +145,7 @@ export const CreateMenu = <Msg>(
 ) => {
   const key = dayScoped ? `create:day:${day}` : headerCreateMenuKey;
   const menuLabel = dayScoped
-    ? `Create for ${new Date(`${day}T12:00`).toLocaleDateString("en", {
+    ? `Create for ${formatCalendarDay(day, {
         dateStyle: "full",
       })}`
     : "Create an item";
@@ -384,9 +384,8 @@ const recordItem = <Msg>(
   const project = item.variant === "project";
   const taskProject = item.variant === "task" ? item.project : undefined;
   const taskDate = item.variant === "task" ? item.date : null;
-  const taskDateLabel = taskDate && new Date(`${taskDate}T00:00:00Z`).toLocaleDateString("en", {
+  const taskDateLabel = taskDate && formatCalendarDay(taskDate, {
     dateStyle: "medium",
-    timeZone: "UTC",
   });
   const checked = !project && item.checked;
   const { detail, action, meter } = project ? item : {};
@@ -614,7 +613,7 @@ export const recordDragRegion = <Msg>(h: Html.H<Msg>, options: Options<Msg>) =>
       if (task) return options.act(Action.UpdateTask({ id: task.id, payload: { date } }));
       const workout = day.workouts.find(({ id }) => recordKey("workout", id) === event.id);
       if (workout) {
-        const days = (Date.parse(date) - Date.parse(day.date)) / 86_400_000;
+        const days = (instantMillis(date) - instantMillis(day.date)) / 86_400_000;
         const start = DateTime.makeZonedUnsafe(workout.startDate, { timeZone: options.timeZone });
         const startDate = DateTime.formatIso(DateTime.add(start, { days }));
         return options.act(Action.UpdateWorkout({ id: workout.id, payload: { startDate }, moveTo: date }));
@@ -630,7 +629,7 @@ const workoutEditor = (workout: Day["workouts"][number]): Editor => {
     fields: {
       activityType: workout.activityType,
       status: workout.status,
-      startDate: localDateTime(new Date(workout.startDate)),
+      startDate: DateTime.formatIsoOffset(inLocalZone(workout.startDate)).slice(0, 16),
       minutes: String(Math.floor(total / 60)),
       seconds: String(total % 60),
       indoor: String(workout.indoor),

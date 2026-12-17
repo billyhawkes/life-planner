@@ -2,6 +2,7 @@ import { AssetInput, assetUploadLayer } from "@krak-stack/registry/assets/asset-
 import { AssetsClient } from "@krak-stack/registry/assets/client";
 import { AssetList, AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { Effect, Layer, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -19,10 +20,10 @@ export const healthArchiveUpload = Layer.unwrap(
       publish: (file, signal) =>
         Effect.runPromise(
           importWorkoutArchive(workouts, file).pipe(
-            Effect.map(() => ({
-              status: "published" as const,
+            Effect.flatMap(() => Effect.gen(function* () {
+              const random = yield* SecureRandom.SecureRandom;
               // AssetInput uses this as a UI receipt; it isn't a stored asset ID.
-              assetId: crypto.randomUUID(),
+              return { status: "published" as const, assetId: yield* random.uuidV4() };
             })),
             Effect.catchTag("BadRequest", () =>
               Effect.succeed({
@@ -30,6 +31,7 @@ export const healthArchiveUpload = Layer.unwrap(
                 message: "Choose a valid Apple Health ZIP archive.",
               }),
             ),
+            Effect.provide(SecureRandom.layerWebCrypto),
           ),
           { signal },
         ),

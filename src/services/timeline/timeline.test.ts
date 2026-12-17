@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Clock, Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db";
 import { Timeline } from "./index";
@@ -10,7 +11,7 @@ import {
   weeklyMinutes,
   maximumWarning,
 } from "./helpers";
-import { dateKey } from "@/services/workouts/helpers";
+import { instantIso, instantMillis, localDay } from "@/lib/planner-date";
 import { decodeBlockForm, decodeProjectForm } from "./schema";
 
 describe("Time validation", () => {
@@ -143,9 +144,10 @@ describe("Time validation", () => {
       endTime: new Date("2026-01-02T01:00").toISOString(),
       notes: "",
     };
-    expect(blockMinutes(block, "2026-01-01")).toBe(60);
-    expect(blockMinutes(block, "2026-01-02")).toBe(60);
-    expect(blockMinutes(block, "2026-01-03")).toBe(0);
+    const now = instantMillis(block.endTime);
+    expect(blockMinutes(block, "2026-01-01", now)).toBe(60);
+    expect(blockMinutes(block, "2026-01-02", now)).toBe(60);
+    expect(blockMinutes(block, "2026-01-03", now)).toBe(0);
     expect(
       blockMinutes(
         { ...block, endTime: null },
@@ -221,8 +223,9 @@ describe("Time validation", () => {
       endTime: new Date("2026-01-05T01:00").toISOString(),
       notes: "",
     };
-    expect(weeklyMinutes([crossing], "2026-01-04")).toBe(60);
-    expect(weeklyMinutes([crossing], "2026-01-05")).toBe(60);
+    const now = instantMillis(crossing.endTime);
+    expect(weeklyMinutes([crossing], "2026-01-04", now)).toBe(60);
+    expect(weeklyMinutes([crossing], "2026-01-05", now)).toBe(60);
     expect(
       weeklyMinutes(
         [{ ...crossing, endTime: null }],
@@ -363,23 +366,26 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                 (row) => row.id === label.id,
               )?.weeklyGoalMinutes,
             ).toBe(2400);
+            yield* TestClock.setTime(instantMillis("2026-01-08T12:00:00Z"));
             yield* timeline.start({ labelId: label.id });
-            yield* Effect.sleep("10 millis");
+            // Starting again at the same clock time preserves a positive duration.
             yield* timeline.start({ labelId: label.id });
             const blocks = yield* timeline.listBlocks({});
             expect(blocks.filter((row) => row.endTime === null)).toHaveLength(
               1,
             );
             const running = blocks.find((row) => row.endTime === null)!;
-            yield* Effect.sleep("10 millis");
+            expect(running.startTime).toBe("2026-01-08T12:00:00.001Z");
+            yield* TestClock.adjust("1 minute");
             yield* timeline.stop({ id: running.id });
+            yield* TestClock.adjust("1 second");
             yield* timeline.stop({ id: running.id });
             yield* timeline.cancel({ id: running.id });
             expect(
               (yield* timeline.listBlocks({})).find(
                 (row) => row.id === running.id,
               )?.endTime,
-            ).toBeTruthy();
+            ).toBe("2026-01-08T12:01:00.000Z");
             expect(
               (yield* timeline.listBlocks({})).filter(
                 (row) => row.endTime === null,
@@ -400,16 +406,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                 (row) => row.id === label.id,
               )?.goalType,
             ).toBe("maximum");
-            const now = Date.now();
-            // Keep this block in the current Monday–Sunday week even near midnight.
-            const weekStart = dayRange(
-              weekDays(dateKey(new Date(now)))[0]!,
-            ).start;
+            yield* TestClock.adjust("7 days");
+            const now = yield* Clock.currentTimeMillis;
+            const weekStart = dayRange(weekDays(localDay(now))[0]!).start;
             yield* timeline.saveBlock({
               payload: {
                 labelId: label.id,
-                startTime: new Date(weekStart).toISOString(),
-                endTime: new Date(weekStart + 60000).toISOString(),
+                startTime: instantIso(weekStart),
+                endTime: instantIso(weekStart + 60000),
                 notes: "Maximum reached",
               },
             });
@@ -459,6 +463,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toBe(false);
           }).pipe(
             Effect.scoped,
+            Effect.provide(TestClock.layer()),
             Effect.provide(
               Timeline.baseLayer.pipe(Layer.provideMerge(DatabaseTest)),
             ),

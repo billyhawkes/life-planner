@@ -28,7 +28,7 @@ import { editorForm, modal, names } from "@/components/editor";
 import { RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
 import { CreateMenu, headerCreateMenuKey, recordListSkeleton } from "@/components/records";
-import { plannerDate } from "@/lib/planner-date";
+import { formatCalendarDay, instantMillis, plannerDate } from "@/lib/planner-date";
 import { blockFormInstants, CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, RetryTimeline, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
 import { decodeBlockForm, decodeProjectForm, TimelineError } from "@/services/timeline/schema";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
@@ -107,7 +107,7 @@ const descriptions = {
   workouts: "See how your training is trending and import workout records.",
 };
 const dayTitle = (day: string) =>
-  new Date(`${day}T12:00`).toLocaleDateString("en", {
+  formatCalendarDay(day, {
     weekday: "long",
     month: "short",
     day: "numeric",
@@ -128,13 +128,14 @@ const weekTitle = (day: string) => {
   return new Intl.DateTimeFormat("en", {
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   }).formatRange(
-    new Date(`${dates[0]}T12:00`),
-    new Date(`${dates[6]}T12:00`),
+    instantMillis(dates[0]!),
+    instantMillis(dates[6]!),
   );
 };
 const monthTitle = (month: string) =>
-  new Date(`${month}-01T12:00`).toLocaleDateString("en", {
+  formatCalendarDay(`${month}-01`, {
     month: "long",
     year: "numeric",
   });
@@ -608,7 +609,7 @@ export const App = Html.component({
     const elapsed = session
       ? Math.max(
           0,
-          Math.floor((model.now - Date.parse(session.startTime)) / 1000),
+          Math.floor((model.now - instantMillis(session.startTime)) / 1000),
         )
       : 0;
     const timerPrompt = model.timerPrompt;

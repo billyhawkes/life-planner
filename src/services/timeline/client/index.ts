@@ -2,7 +2,7 @@ import { DateTime, Effect, Layer, Schema } from "effect";
 import { Command, Component, UiHttpApi } from "effect/ui";
 import { LifePlannerApi } from "@/api";
 import { LifePlannerApiClient } from "@/api-client";
-import { plannerLocalDateTime, plannerWallTime } from "@/lib/planner-date";
+import { instantMillis, plannerLocalDateTime, plannerWallTime } from "@/lib/planner-date";
 import {
   BlockPayload,
   TimelineQueryArgs,
@@ -25,7 +25,7 @@ export const blockFormInstants = (
     // the second occurrence of an hour when clocks go back.
     if (
       previous &&
-      plannerLocalDateTime(Date.parse(previous), timeZone) === value
+      plannerLocalDateTime(instantMillis(previous), timeZone) === value
     )
       return previous;
     const zoned = plannerWallTime(value, timeZone);

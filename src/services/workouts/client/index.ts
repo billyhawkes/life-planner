@@ -2,7 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiHttpApi } from "effect/ui";
 import { LifePlannerApi } from "@/api";
 import { LifePlannerApiClient } from "@/api-client";
-import { PlannerDay } from "@/lib/planner-date";
+import { instantIso, instantMillis, PlannerDay } from "@/lib/planner-date";
 import { UpdateWorkoutRequest, WorkoutOverviewQuery, WorkoutScheduleQuery } from "../schema";
 
 const workouts = { api: LifePlannerApi, client: LifePlannerApiClient, group: "workouts" } as const;
@@ -48,7 +48,7 @@ export class UpdateWorkout extends UiHttpApi.CommandService<UpdateWorkout>()("Up
       return [WorkoutQuery.patch(schedule, (days) => {
         const workout = days.flatMap((day) => day.workouts).find((item) => item.id === id);
         if (!workout || !days.some((day) => day.date === moveTo)) return days;
-        const endDate = new Date(Date.parse(startDate) + workout.durationMinutes * 60_000).toISOString();
+        const endDate = instantIso(instantMillis(startDate) + workout.durationMinutes * 60_000);
         return days.map((day) => ({
           ...day,
           workouts: day.date === moveTo

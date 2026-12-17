@@ -1,28 +1,22 @@
-import { dateKey } from "@/services/workouts/helpers";
-import { PlannerDay } from "@/lib/planner-date";
+import { inLocalZone, localDay, localTimestampMillis, mondayOf, PlannerDay } from "@/lib/planner-date";
 import { DateTime, Schema } from "effect";
 import type { TimeBlock, TimeLabel } from "./schema";
 
-export const selectedDay = (value?: string, today = dateKey(new Date())) =>
+export const selectedDay = (value: string | undefined, today: string) =>
   Schema.is(PlannerDay)(value) ? value : today;
 export const dayRange = (day: string, timeZone?: string) => {
-  if (timeZone !== undefined) {
-    const midnight = (date: string) =>
-      DateTime.makeZonedUnsafe(`${date}T00:00`, {
-        timeZone,
-        adjustForTimeZone: true,
-      }).epochMilliseconds;
-    return { start: midnight(day), end: midnight(adjacentDay(day, 1)) };
-  }
-  const start = new Date(`${day}T00:00:00`);
-  const end = new Date(start);
-  end.setDate(end.getDate() + 1);
-  return { start: start.getTime(), end: end.getTime() };
+  const zone = timeZone ?? DateTime.zoneMakeLocal();
+  const midnight = (date: string) =>
+    DateTime.makeZonedUnsafe(`${date}T00:00`, {
+      timeZone: zone,
+      adjustForTimeZone: true,
+    }).epochMilliseconds;
+  return { start: midnight(day), end: midnight(adjacentDay(day, 1)) };
 };
 export const blockMinutes = (
   block: TimeBlock,
   day: string,
-  now = Date.now(),
+  now: number,
   timeZone?: string,
 ) => {
   const range = dayRange(day, timeZone);
@@ -30,9 +24,9 @@ export const blockMinutes = (
     Math.max(
       0,
       Math.min(
-        Date.parse(block.endTime ?? new Date(now).toISOString()),
+        block.endTime === null ? now : localTimestampMillis(block.endTime),
         range.end,
-      ) - Math.max(Date.parse(block.startTime), range.start),
+      ) - Math.max(localTimestampMillis(block.startTime), range.start),
     ) / 60000
   );
 };
@@ -40,24 +34,20 @@ export const duration = (minutes: number) => {
   const total = Math.floor(minutes);
   return `${Math.floor(total / 60)}h ${total % 60}m`;
 };
-export const adjacentDay = (day: string, offset: number) => {
-  const date = new Date(`${day}T12:00:00`);
-  date.setDate(date.getDate() + offset);
-  return dateKey(date);
-};
+export const adjacentDay = (day: string, offset: number) =>
+  DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(day), { days: offset }));
 export const blockDateTime = (value: string) => {
-  const date = new Date(value);
-  return `${dateKey(date)}T${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}:${String(date.getSeconds()).padStart(2, "0")}.${String(date.getMilliseconds()).padStart(3, "0")}`;
+  const date = inLocalZone(value);
+  return DateTime.formatIsoOffset(date).slice(0, 23);
 };
 export const weekDays = (day: string) => {
-  const date = new Date(`${day}T12:00:00`);
-  const monday = adjacentDay(day, -((date.getDay() + 6) % 7));
+  const monday = mondayOf(day);
   return Array.from({ length: 7 }, (_, index) => adjacentDay(monday, index));
 };
 export const weeklyMinutes = (
   blocks: readonly TimeBlock[],
   day: string,
-  now = Date.now(),
+  now: number,
   timeZone?: string,
 ) =>
   weekDays(day).reduce(
@@ -72,10 +62,10 @@ export const weeklyMinutes = (
 export const maximumWarning = (
   label: TimeLabel,
   blocks: readonly TimeBlock[],
-  now = Date.now(),
+  now: number,
 ) => {
   if (label.goalType !== "maximum") return undefined;
-  const day = dateKey(new Date(now));
+  const day = localDay(now);
   const matching = blocks.filter((block) => block.labelId === label.id);
   const periods = [];
   if (
@@ -100,7 +90,7 @@ export type TimelineWindow = {
 export const timelineWindow = (
   blocks: readonly TimeBlock[],
   days: readonly string[],
-  now = Date.now(),
+  now: number,
 ): TimelineWindow => {
   let startHour = 6;
   let endHour = 22;
@@ -108,17 +98,17 @@ export const timelineWindow = (
     const range = dayRange(day);
     for (const block of blocks) {
       if (blockMinutes(block, day, now) <= 0) continue;
-      const start = Math.max(Date.parse(block.startTime), range.start);
+      const start = Math.max(localTimestampMillis(block.startTime), range.start);
       const end = Math.min(
-        Date.parse(block.endTime ?? new Date(now).toISOString()),
+        block.endTime === null ? now : localTimestampMillis(block.endTime),
         range.end,
       );
-      const first = new Date(start);
-      const last = new Date(end);
-      startHour = Math.min(startHour, first.getHours());
+      const hour = (instant: number) =>
+        DateTime.getPart(inLocalZone(instant), "hour");
+      startHour = Math.min(startHour, hour(start));
       endHour = Math.max(
         endHour,
-        end === range.end ? 24 : Math.min(24, last.getHours() + 1),
+        end === range.end ? 24 : Math.min(24, hour(end) + 1),
       );
     }
   }

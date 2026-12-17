@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { instantIso, localTimestampMillis } from "@/lib/planner-date";
 import { WorkoutDataError, type Workout } from "./schema";
 
 const Attribute = Schema.Record(Schema.String, Schema.String).annotate({
@@ -24,7 +25,7 @@ const appleDateToIso = (value: string) => {
     /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) ([+-]\d{2})(\d{2})$/.exec(value);
   return match
     ? `${match[1]}T${match[2]}${match[3]}:${match[4]}`
-    : new Date(value).toISOString();
+    : instantIso(localTimestampMillis(value));
 };
 const finiteNumber = (value: string | undefined) =>
   value !== undefined && Number.isFinite(Number(value))

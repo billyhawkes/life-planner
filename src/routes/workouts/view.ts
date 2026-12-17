@@ -14,6 +14,7 @@ import { createChartCursor, cursorHost } from "@tanstack/charts/cursor";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
 import { scaleUtc } from "@tanstack/charts/scales/time";
 import { tooltip } from "@tanstack/charts/tooltip";
+import { DateTime } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import { Select, Tabs } from "effect/ui/kit";
@@ -65,7 +66,7 @@ const makeTrainingChart = (
     : trends.filter((workout) => (workout.distanceKilometres ?? 0) > 0);
   const rows = workouts.map((workout) => ({
     ...workout,
-    date: new Date(workout.startDate),
+    date: DateTime.toDateUtc(DateTime.makeUnsafe(workout.startDate)),
     value: duration
       ? workout.durationMinutes
       : distance
@@ -115,7 +116,7 @@ const makeTrainingChart = (
             : scaleUtc,
         axis: {
           ticks: {
-            ...(first === last ? { values: [new Date(first)] } : { count: 5 }),
+            ...(first === last ? { values: [DateTime.toDateUtc(DateTime.makeUnsafe(first))] } : { count: 5 }),
             format: (value) => dateLabel.format(value),
           },
         },

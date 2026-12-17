@@ -1,9 +1,9 @@
 import { Clock, Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
+import { instantIso } from "@/lib/planner-date";
 import { Workouts } from "./index";
 import { readHealthArchive } from "./health-import";
-import { dateKey } from "./helpers";
 
 const internalServerError = () => new HttpApiError.InternalServerError({});
 
@@ -17,9 +17,7 @@ export const workoutsHandler = HttpApiBuilder.group(
           const service = yield* Workouts;
           const { day, ...options } = query;
           const schedule = yield* service.schedule(day ? { ...options, week: day } : options);
-          return schedule.days
-            .map(({ date, workouts }) => ({ date: dateKey(date), workouts }))
-            .filter((entry) => day === undefined || entry.date === day);
+          return schedule.days.filter((entry) => day === undefined || entry.date === day);
         }).pipe(Effect.mapError(internalServerError)),
       )
       .handle("workoutOverview", ({ query }) =>
@@ -28,7 +26,7 @@ export const workoutsHandler = HttpApiBuilder.group(
           const now = yield* Clock.currentTimeMillis;
           const overview = yield* service.overview({
             activityType: query.activity,
-            after: query.range === "all" ? undefined : new Date(now - Number(query.range) * 86400000).toISOString(),
+            after: query.range === "all" ? undefined : instantIso(now - Number(query.range) * 86400000),
           });
           return {
             ...overview,

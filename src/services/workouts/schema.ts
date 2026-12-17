@@ -1,6 +1,6 @@
-import { Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 import { Multipart } from "effect/http";
-import { PlannerDay, PlannerMonth } from "@/lib/planner-date";
+import { parseLocalTimestamp, PlannerDay, PlannerMonth } from "@/lib/planner-date";
 
 export const HealthImportPayload = Schema.Struct({
   archive: Schema.optional(Multipart.SingleFileSchema),
@@ -98,7 +98,7 @@ export const WorkoutPayload = Schema.Struct({
     Schema.Literal("completed"),
   ]),
   startDate: Schema.String.check(
-    Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
+    Schema.makeFilter((value) => Option.isSome(parseLocalTimestamp(value))),
   ),
   durationMinutes: Schema.Number.check(
     Schema.isFinite(),
@@ -139,7 +139,7 @@ export const UpdateWorkoutRequest = Schema.Struct({
 export const decodeWorkoutForm = (values: Record<string, string>) => {
   const minutes = Number(values.minutes);
   const seconds = Number(values.seconds);
-  const start = new Date(values.startDate);
+  const start = parseLocalTimestamp(values.startDate);
   const validDuration =
     Boolean(values.minutes?.trim() && values.seconds?.trim()) &&
     Number.isInteger(minutes) &&
@@ -151,7 +151,7 @@ export const decodeWorkoutForm = (values: Record<string, string>) => {
   return Schema.decodeUnknownEffect(WorkoutPayload)({
     activityType: values.activityType?.trim(),
     status: values.status,
-    startDate: Number.isFinite(start.getTime()) ? start.toISOString() : "",
+    startDate: Option.isSome(start) ? DateTime.formatIso(start.value) : "",
     durationMinutes: validDuration ? minutes + seconds / 60 : NaN,
     indoor: values.indoor === "true",
     ...(values.distance?.trim()
@@ -191,7 +191,7 @@ export type WorkoutPage = {
 };
 
 export type WorkoutDay = {
-  readonly date: Date;
+  readonly date: string;
   readonly workouts: ReadonlyArray<Workout>;
 };
 

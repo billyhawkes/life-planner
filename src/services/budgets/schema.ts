@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { PlannerDay } from "@/lib/planner-date";
 
 export const BudgetStatementMime = Schema.Literals(["application/pdf", "text/csv"])
   .annotate({ identifier: "BudgetStatementMime" });
@@ -39,12 +40,8 @@ export const UpdateBudgetAccountRequest = Schema.Struct({
   details: NewBudgetAccount,
 }).annotate({ identifier: "UpdateBudgetAccountRequest" });
 
-export const PostedDate = Schema.String.check(
+export const PostedDate = PlannerDay.check(
   Schema.isPattern(/^[1-9]\d{3}-\d{2}-\d{2}$/),
-  Schema.makeFilter((value) => {
-    const date = new Date(`${value}T00:00:00Z`);
-    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-  }),
 ).annotate({ identifier: "BudgetPostedDate" });
 
 export const TransactionType = Schema.Literals([

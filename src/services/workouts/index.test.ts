@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Effect, Layer } from "effect";
+import { Clock, DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db";
 import { migrate } from "@/db/migrations";
@@ -21,7 +21,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               Effect.orDie,
             ),
           );
-          const now = Date.now();
+          const now = yield* Clock.currentTimeMillis;
           for (let index = 0; index < 25; index++) {
             yield* service.create({
               activityType,
@@ -144,7 +144,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                   )
                 : Effect.void,
             );
-            const startDate = new Date().toISOString();
+            const startDate = DateTime.formatIso(yield* DateTime.now);
             const activityType = `test-${crypto.randomUUID()}`;
             const plan = yield* service.create({
               activityType,
@@ -188,10 +188,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               week: "2025-12-31",
             });
             expect(selectedWeek.days).toHaveLength(7);
-            expect(selectedWeek.days[0]?.date.getFullYear()).toBe(2025);
-            expect(selectedWeek.days[0]?.date.getMonth()).toBe(11);
-            expect(selectedWeek.days[0]?.date.getDate()).toBe(29);
-            expect(selectedWeek.days[6]?.date.getDate()).toBe(4);
+            expect(selectedWeek.days[0]?.date).toBe("2025-12-29");
+            expect(selectedWeek.days[6]?.date).toBe("2026-01-04");
             expect(selectedWeek.total).toBe(0);
             yield* migrate;
             expect(
