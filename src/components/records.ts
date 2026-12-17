@@ -388,32 +388,40 @@ const recordItem = <Msg>(
     dateStyle: "medium",
     timeZone: "UTC",
   });
-  const hasTaskBadges = taskProject !== undefined || taskDate !== null;
   const checked = !project && item.checked;
   const { detail, action, meter } = project ? item : {};
   const mainClass = cn(
     editClass,
     drag && "touch-none cursor-grab",
     project ? "flex-wrap gap-y-1 no-underline"
-      : hasTaskBadges ? "flex-wrap gap-y-0.5"
+      : taskProject ? "flex-wrap gap-y-0.5"
       : "justify-start gap-x-1",
     small ? compactEditFocusClass : roundedEditFocusClass,
   );
   const mainContent = h.span
     .class(
       project ? "min-w-0 flex-[1_1_5rem]"
-        : hasTaskBadges ? "w-max min-w-0 max-w-full flex-auto"
+        : taskProject ? "w-max min-w-0 max-w-full flex-auto"
         : "min-w-0 flex-1",
     )
     .children(
       h.span
-        .class(
-          "font-medium",
-          project ? "wrap-anywhere" : "block truncate",
-          checked && "text-muted-foreground",
-        )
-        .attr("title", name)
-        .children(name),
+        .class(taskDate && "flex min-w-0 items-center gap-x-2")
+        .children(
+          h.span
+            .class(
+              "font-medium",
+              project ? "wrap-anywhere" : "block min-w-0 truncate",
+              checked && "text-muted-foreground",
+            )
+            .attr("title", name)
+            .children(name),
+          taskDate && Badge(h, { variant: "outline", size: badgeSize })
+            .children(
+              h.span.class("contents").attr("aria-hidden", "true").children(RecordIcon(h, "calendar")),
+              h.el("time").attr("datetime", taskDate).children(taskDateLabel),
+            ),
+        ),
       notes && h.small.class(notesClass).attr("title", notes).children(notes),
     );
   return h.div
@@ -450,11 +458,6 @@ const recordItem = <Msg>(
                   h.span.class("contents").attr("aria-hidden", "true").children(FolderOpen(h, { strokeWidth: 1.7 })),
                   h.span.class("truncate").children(taskProject.name),
                 ),
-              taskDate && Badge(h, { variant: "outline", size: badgeSize, class: "max-w-full" })
-                .children(
-                  h.span.class("contents").attr("aria-hidden", "true").children(RecordIcon(h, "calendar")),
-                  h.el("time").attrs({ class: "truncate", datetime: taskDate }).children(taskDateLabel),
-                ),
             ),
       action !== undefined && h.span.class("relative z-2 shrink-0").children(action),
       meter !== undefined && h.div.class("min-w-0 basis-full").children(meter),
@@ -466,7 +469,7 @@ const tasks = <Msg>(
   items: Day["tasks"],
   options: Options<Msg>,
   size: RecordRowSize,
-  showDates = false,
+  inProject = false,
 ) =>
   h.ul
     .class(size !== "small" && "divide-y")
@@ -486,8 +489,8 @@ const tasks = <Msg>(
         return h.li.key(task.id).children(recordItem(h, options, {
           variant: "task",
           name: task.title,
-          project: options.data.projects.find((project) => project.id === task.projectId),
-          date: showDates ? task.date : null,
+          project: inProject ? undefined : options.data.projects.find((project) => project.id === task.projectId),
+          date: inProject ? task.date : null,
           checked: task.completed,
           editor,
           notes: size === "small" ? "" : task.notes,

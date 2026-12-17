@@ -1653,7 +1653,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
   it.effect("opens a project's task list and preselects the project for new tasks", () =>
     Effect.gen(function* () {
       const { state } = yield* Fixture;
-      const task = { id: "outline", title: "Write outline", date: monday, notes: "", completed: false };
+      const task = { id: "outline", title: "Write outline", date: monday, notes: "Start with the introduction", completed: false };
       yield* Ref.update(state, (data) => ({
         ...data,
         tasks: [
@@ -1670,6 +1670,8 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play
         .expect(Locator.inside(scheduled, Locator.attr("datetime", monday)))
         .toHaveText("Aug 17, 2026");
+      yield* play.expect(Locator.inside(scheduled, Locator.text("Start with the introduction"))).toExist();
+      yield* play.expect(Locator.inside(scheduled, Locator.text("Focus", { exact: true }))).toBeAbsent();
       yield* play.expect(button("Unrelated task")).toBeAbsent();
       yield* play.click(Locator.inside(tasks, button("Add task")));
       yield* play.expect(HtmlLocator.role("combobox", { name: "Project" })).toHaveText("Focus");
@@ -1682,10 +1684,11 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(Locator.inside(unscheduled, Locator.tag("time"))).toBeAbsent();
     }),
   );
-  it.effect("creates, checks off, and deletes a task using the editor", () =>
+  it.effect("keeps a task out of the inbox while it belongs to a project", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const { actions } = yield* Fixture;
+      const router = yield* Router.Router;
       yield* play.expect(Locator.text("Your inbox is empty")).toExist();
       yield* play.expect(button("Start timer")).toBeAbsent();
       yield* play.expect(HtmlLocator.role("searchbox")).toBeAbsent();
@@ -1717,12 +1720,14 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         },
       );
       yield* play.expect(dialog("Add task")).toBeAbsent();
-      yield* play.expect(button("Draft agenda")).toExist();
+      yield* play.expect(button("Draft agenda")).toBeAbsent();
+      yield* play.expect(Locator.text("Your inbox is empty")).toExist();
       expect((yield* Ref.get(actions)).at(-1)).toMatchObject({
         _tag: "Save",
         editor: { kind: "task", fields: { title: "Draft agenda", projectId: "focus" } },
       });
 
+      yield* router.navigate("/projects/focus");
       const checkbox = Locator.inside(
         taskList,
         HtmlLocator.role("checkbox", { name: "Complete Draft agenda" }),
@@ -1734,7 +1739,6 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       );
       yield* play.expect(checkbox).toHaveAttribute("aria-checked", "false");
       yield* play.expect(remove).toBeAbsent();
-      yield* play.expect(Locator.inside(edit, Locator.text("Focus"))).toExist();
       yield* play.click(edit);
       yield* play.expect(dialog("Edit task")).toExist();
       yield* play.expect(projectSelect).toHaveText(/Focus/);
@@ -1755,7 +1759,9 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         fields: { title: "Draft agenda", notes: "", date: "", projectId: "no-project" },
         entries: [["title", "Draft agenda"], ["notes", ""], ["date", ""], ["projectId", "no-project"]],
       });
-      yield* play.expect(Locator.inside(edit, Locator.text("Focus"))).toBeAbsent();
+      yield* play.expect(edit).toBeAbsent();
+      yield* router.navigate("/");
+      yield* play.expect(edit).toExist();
       yield* play.click(edit);
       const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
       yield* play.click(editorDelete);

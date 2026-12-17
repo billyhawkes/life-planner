@@ -14,7 +14,7 @@ export const DashboardView = <Msg>(
     .children(
       fallback.inbox ?? taskPanel(
         h,
-        options.data.tasks.filter((task) => task.date === null),
+        options.data.tasks.filter((task) => task.date === null && task.projectId === null),
         options,
       ),
       fallback.projects ?? projects(h, day, now, options),
