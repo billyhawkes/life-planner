@@ -178,6 +178,48 @@ it("recognizes Neo credit card payments as transfers", () => {
   }
 });
 
+it("classifies recognized Neo purchases without changing existing types or categories", () => {
+  const merchants = [
+    ["OVHcloud Montreal CAN", "Software"],
+    ["Steam Purchase 425-952-2985 DEU", "Entertainment"],
+    ["ABC*6759-ANYTIME FITNE TOTTENHAM CAN", "Health"],
+    ["GITHUB SAN FRANCISCO USA (USD -10.30)", "Software"],
+    ["GOOGLE *YouTubePremium HALIFAX CAN", "Software"],
+    ["DOMINO'S PIZZA #1051 TORONTO CAN", "Dining"],
+    ["UBER CANADA/UBEREATS TORONTO CAN", "Dining"],
+    ["STEAMGAMES.COM SEATTLE USA", "Entertainment"],
+    ["FRESHCO #123 TORONTO CAN", "Groceries"],
+    ["Amazon.ca TORONTO CAN", "Shopping"],
+    ["PRESTO FARE/ABCD1234 TORONTO CAN", "Transport"],
+    ["GOOGLE *SERVICES HALIFAX CAN", "Software"],
+  ];
+  for (const [description, category] of merchants) {
+    expect(suggestDefaults(row(description, { type: "unclassified" })))
+      .toMatchObject({ type: "expense", categories: [category] });
+    expect(suggestDefaults(row(description, { type: "unclassified", cents: 100 })))
+      .toMatchObject({ type: "unclassified", categories: [category] });
+  }
+  expect(suggestDefaults(row("OVHcloud Montreal CAN", { type: "unclassified", categories: ["Other"] })))
+    .toMatchObject({ type: "expense", categories: ["Other"] });
+  expect(suggestDefaults(row("OVHcloud Montreal CAN", { type: "transfer", categories: ["Other"] })))
+    .toMatchObject({ type: "transfer", categories: ["Other"] });
+  expect(suggestDefaults(row("Unknown merchant", { type: "unclassified", categories: ["Other"] })))
+    .toMatchObject({ type: "unclassified", categories: ["Other"] });
+});
+
+it("recognizes outbound account transfers without treating all withdrawals as transfers or expenses", () => {
+  const unclassified = { type: "unclassified" } as const;
+  expect(suggestDefaults(row("Transfer from 123456 to 654321", unclassified)))
+    .toMatchObject({ type: "transfer", categories: ["Transfers"] });
+  expect(suggestDefaults(row("Transfer from customer", { ...unclassified, cents: 100 })))
+    .toMatchObject({ type: "unclassified", categories: [] });
+  for (const description of ["Interac e-Transfer sent to a contact", "Auto-withdrawal by Neo Financial"]) {
+    expect(suggestDefaults(row(description, unclassified))).toMatchObject({ type: "unclassified", categories: [] });
+  }
+  expect(suggestDefaults(row("GOOGLE *SERVICES", unclassified)))
+    .toMatchObject({ type: "unclassified", categories: ["Software"] });
+});
+
 it("leaves ambiguous incoming payments for review and preserves known transfers", async () => {
   const [payment] = await Effect.runPromise(parseBudgetCsv(
     "date,description,amount\n2026-11-01,Payment received from customer,500",

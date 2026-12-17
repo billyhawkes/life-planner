@@ -1,43 +1,45 @@
 alias,match,category,type,direction
 SHOXS BILLIARD LOUNGE,exact,Dining
-LS BANTYS ROOST GOLF,exact,Entertainment
+LS BANTYS ROOST GOLF,exact,Entertainment,expense
 SUBWAY 52944,exact,Dining
-GOOGLE *YOUTUBEPREMIUM,contains,Software
+GOOGLE *YOUTUBEPREMIUM,contains,Software,expense
+GOOGLE *SERVICES HALIFAX CAN,contains,Software,expense
 GOOGLE *SERVICES,contains,Software
-PET VALU,contains,Shopping
-STEAM PURCHASE,contains,Entertainment
+PET VALU,contains,Shopping,expense
+STEAM PURCHASE,contains,Entertainment,expense
 PROTON AG,exact,Software
-THISTLE GOLF,contains,Shopping
+THISTLE GOLF,contains,Shopping,expense
 COCA COLA BRAMPTON ON,exact,Dining
 OPENAI,contains,Software
 CHATGPT,contains,Software
-OVHCLOUD,contains,Software
-GITHUB,contains,Software
-ANYTIME FITNE,contains,Health
-ANYTIME FITNESS,contains,Health
-ALIBABA'S,contains,Dining
-COFFEE AND ALL THAT JA,contains,Dining
-RAILS AND ALES,contains,Dining
-BELLWOODS - LAMBO,contains,Dining
-SWAN & FIRKIN,contains,Dining
-THE MERSEYSIDE,contains,Dining
-FOODLAND,contains,Groceries
-HOCKLEY GENERAL,contains,Groceries
-OK CONVENIENCE,contains,Groceries
+OVHCLOUD,contains,Software,expense
+GITHUB,contains,Software,expense
+ANYTIME FITNE,contains,Health,expense
+ANYTIME FITNESS,contains,Health,expense
+ALIBABA'S,contains,Dining,expense
+COFFEE AND ALL THAT JA,contains,Dining,expense
+RAILS AND ALES,contains,Dining,expense
+BELLWOODS - LAMBO,contains,Dining,expense
+SWAN & FIRKIN,contains,Dining,expense
+THE MERSEYSIDE,contains,Dining,expense
+FOODLAND,contains,Groceries,expense
+HOCKLEY GENERAL,contains,Groceries,expense
+OK CONVENIENCE,contains,Groceries,expense
 DUKES SPORTS,contains,Shopping
 FOTOHAUS FRITZ LAUENER,contains,Shopping
-WINNERS,contains,Shopping
-TRACER GOLF,contains,Entertainment
-SPORTING LIFE 10K,contains,Entertainment
+WINNERS,contains,Shopping,expense
+TRACER GOLF,contains,Entertainment,expense
+SPORTING LIFE 10K,contains,Entertainment,expense
 MUSORA,contains,Subscription
-PLUG CANNA6IS,contains,Other
+PLUG CANNA6IS,contains,Other,expense
 BARBURRITO,contains,Dining
 QUESADA BURRITOS,contains,Dining
-LCBO,contains,Groceries
+LCBO,contains,Groceries,expense
 CLOUDFLARE,contains,Software,expense
 AUTO WITHDRAWAL BY WS INVESTMENTS,exact,Investments,investment-contribution,debit
 DIRECT DEPOSIT FROM KRAK CONSULTANT,exact,Income,income,credit
 PAYMENT RECEIVED THANK YOU,exact,Transfers,transfer,credit
+TRANSFER FROM,starts_with,Transfers,transfer,debit
 INTEREST RECEIVED,contains,Interest,income
 INTEREST EARNED,contains,Interest,income
 INTEREST PAID TO YOU,contains,Interest,income
@@ -54,26 +56,28 @@ SUPERMARKET,contains,Groceries
 LOBLAWS,contains,Groceries
 NOFRILLS,contains,Groceries
 NO FRILLS,contains,Groceries
-FRESHCO,contains,Groceries
+FRESHCO,contains,Groceries,expense
 SOBEYS,contains,Groceries
 FOOD BASICS,contains,Groceries
 RESTAURANT,contains,Dining
 CAFE,contains,Dining
 COFFEE SHOP,contains,Dining
-STARBUCKS,contains,Dining
-TIM HORTONS,contains,Dining
-UBER EATS,contains,Dining
-UBEREATS,contains,Dining
+STARBUCKS,contains,Dining,expense
+TIM HORTONS,contains,Dining,expense
+UBER EATS,contains,Dining,expense
+UBEREATS,contains,Dining,expense
 DOORDASH,contains,Dining
 SKIP THE DISHES,contains,Dining
+DOMINO'S PIZZA,contains,Dining,expense
 PIZZA,contains,Dining
+PRESTO FARE,contains,Transport,expense
 PRESTO,contains,Transport
 TTC,contains,Transport
 GO TRANSIT,contains,Transport
 LYFT,contains,Transport
 UBER TRIP,contains,Transport
 UBERTRIP,contains,Transport
-PETRO CANADA,contains,Transport
+PETRO CANADA,contains,Transport,expense
 ESSO,contains,Transport
 PARKING,contains,Transport
 RENT PAYMENT,contains,Housing
@@ -83,28 +87,28 @@ HYDRO,contains,Utilities
 ENBRIDGE,contains,Utilities
 UTILITY BILL,contains,Utilities
 INTERNET BILL,contains,Utilities
-SHOPPERS DRUG MART,contains,Shopping
+SHOPPERS DRUG MART,contains,Shopping,expense
 PHARMACY,contains,Health
 DENTAL CLINIC,contains,Health
-DENTISTRY,contains,Health
+DENTISTRY,contains,Health,expense
 PHYSIOTHERAPY,contains,Health
 NETFLIX,contains,Entertainment
 SPOTIFY,contains,Entertainment
 DISNEY PLUS,contains,Entertainment
 APPLE MUSIC,contains,Entertainment
-STEAMGAMES,contains,Entertainment
-STEAM GAMES,contains,Entertainment
-CINEPLEX,contains,Entertainment
+STEAMGAMES,contains,Entertainment,expense
+STEAM GAMES,contains,Entertainment,expense
+CINEPLEX,contains,Entertainment,expense
 TICKETMASTER,contains,Entertainment
 CINEMA,contains,Entertainment
-BANTYS ROOST GOLF,contains,Entertainment
+BANTYS ROOST GOLF,contains,Entertainment,expense
 AIR CANADA,contains,Travel
 WESTJET,contains,Travel
 AIRBNB,contains,Travel
 HOTEL,contains,Travel
 AIRLINES,contains,Travel
-AMAZON,contains,Shopping
-AMZN,contains,Shopping
+AMAZON,contains,Shopping,expense
+AMZN,contains,Shopping,expense
 IKEA,contains,Shopping
 CANADIAN TIRE,contains,Shopping
-DOLLARAMA,contains,Shopping
+DOLLARAMA,contains,Shopping,expense
