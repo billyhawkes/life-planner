@@ -49,6 +49,9 @@ const daysOfMonth = (month: string) => {
 
 export const cashFlowCategories = ["Money in", "Spending", "Investing"] as const;
 
+export const netCashFlow = (allocation: Record<(typeof cashFlowCategories)[number], number>) =>
+  allocation["Money in"] - allocation.Spending - allocation.Investing;
+
 export const budgetInsights = (rows: readonly BudgetInsightRow[], period: string) => {
   const yearly = budgetPeriodIsYear(period);
   const buckets = yearly ? monthsOfYear(period) : daysOfMonth(period);
@@ -98,6 +101,7 @@ export const budgetInsights = (rows: readonly BudgetInsightRow[], period: string
     buckets, details, spending: spendingSegments("categories"), spendingByAccount: spendingSegments("accounts"),
     cashFlow, totalSpending,
     cashFlowTotals,
+    totalNetCashFlow: [...details.values()].reduce((sum, { allocation }) => sum + netCashFlow(allocation), 0),
     unclassified: [...details.values()].reduce((sum, bucket) => sum + bucket.unclassified, 0),
     average: recordedBuckets > 0 ? totalSpending / recordedBuckets : null,
   };

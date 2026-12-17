@@ -10,7 +10,7 @@ import type { Html } from "effect/ui/html";
 import { Tabs } from "effect/ui/kit";
 import { TabsPanel, TabsRoot } from "@/components/effectcn/tabs";
 import { panelClass } from "@/components/panel";
-import { budgetInsights, budgetPeriodIsYear, cashFlowCategories, type BudgetInsightRow } from "./summary";
+import { budgetInsights, budgetPeriodIsYear, cashFlowCategories, netCashFlow, type BudgetInsightRow } from "./summary";
 import { dollars } from "./table";
 
 const shortMonth = new Intl.DateTimeFormat("en", { month: "short", timeZone: "UTC" });
@@ -62,6 +62,8 @@ const cashFlowColors = new Map([
   ["Spending", "oklch(58% 0.18 30)"],
   ["Investing", "oklch(56% 0.17 300)"],
 ]);
+
+const cashFlowLabel = (category: string) => category === "Money in" ? "Savings" : category;
 
 export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period: string, kind: BudgetChartKind) => {
   const isSpending = kind !== "cash-flow";
@@ -141,11 +143,11 @@ export const makeBudgetChart = (data: ReturnType<typeof budgetInsights>, period:
           ] : [
             {
               label: "Net cash flow",
-              value: dollars(summary.allocation["Money in"] - summary.allocation.Spending - summary.allocation.Investing),
+              value: dollars(netCashFlow(summary.allocation)),
             },
-            ...cashFlowCategories.map((label) => {
-              const color = cashFlowColors.get(label);
-              return { label, value: dollars(summary.allocation[label]), ...(color === undefined ? {} : { color }) };
+            ...cashFlowCategories.map((category) => {
+              const color = cashFlowColors.get(category);
+              return { label: cashFlowLabel(category), value: dollars(summary.allocation[category]), ...(color === undefined ? {} : { color }) };
             }),
           ],
         };
@@ -200,7 +202,7 @@ export const budgetInsightsView = <Msg>(
                     "aria-hidden": "true",
                     style: `background-color:${chart.colors[index]}`,
                   }),
-                  spending ? category : `${category}: ${dollars(data.cashFlowTotals.get(category) ?? 0)}`,
+                   spending ? category : `${cashFlowLabel(category)}: ${dollars(data.cashFlowTotals.get(category) ?? 0)}`,
                 ),
               ),
             ),
@@ -213,7 +215,7 @@ export const budgetInsightsView = <Msg>(
             h.p.class("text-xs text-muted-foreground").children(
               spending
                 ? `Amounts in CAD, after refunds. Only ${unit}s with recorded expenses or refunds count toward the average. Hover or use the arrow keys to explore totals.`
-                : "Money in includes income, refunds, and investment withdrawals. Spending and investment contributions are shown below zero. Amounts are in CAD.",
+                 : "The Savings series shows total money in: income, refunds, and investment withdrawals. Spending and investment contributions are shown below zero. Amounts are in CAD.",
             ),
           ],
       ),
@@ -221,7 +223,12 @@ export const budgetInsightsView = <Msg>(
   };
   const metrics = [
     { value: "spending", title: "Expenses", cents: data.totalSpending, description: "After refunds" },
-    { value: "cash-flow", title: "Cash flow", cents: data.cashFlowTotals.get("Money in") ?? 0, description: "Total money in" },
+    {
+      value: "cash-flow",
+      title: "Cash Flow",
+      cents: data.cashFlowTotals.get("Money in") ?? 0,
+      description: `Total money in · Savings: ${dollars(data.totalNetCashFlow)}`,
+    },
   ] as const;
   return Tabs(h, {
     key: "budget-metrics",

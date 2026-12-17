@@ -179,11 +179,23 @@ export const classificationChanged = (
   proposed: Pick<typeof BudgetMatch.Type, "type" | "categories">,
 ) => saved.type !== proposed.type || categoriesChanged(saved.categories, proposed.categories);
 
-const duplicateReviewLabel = (count: number, updates: boolean) =>
-  `${updates ? "Updates" : "Matching"} ${count === 1 ? "duplicate" : "duplicates"}`;
 const statementRowLabel = (description: string, index: number) => `${description} (row ${index + 1})`;
 export const separateTransaction = "new";
 export const overrideDuplicates = "override";
+export const fillMissingClassification = "fill-missing";
+
+export const duplicateUpdateMatches = (
+  matches: readonly (typeof BudgetMatch.Type)[],
+  row: Pick<typeof BudgetMatch.Type, "type" | "categories">,
+  target: string | null | undefined,
+) => {
+  if (target === overrideDuplicates) return matches;
+  if (target !== fillMissingClassification) return [];
+  return matches.filter((match) =>
+    (match.type === row.type || match.type === "unclassified") &&
+    (match.categories.length === 0 || !categoriesChanged(match.categories, row.categories)) &&
+    classificationChanged(match, row));
+};
 
 // Split saved matches among repeated statement rows so each saved transaction
 // is updated at most once, even when several rows have the same match group.
@@ -308,12 +320,6 @@ export const statementTable = <Msg>(
   const { rows } = preview;
   const overrides = duplicateOverrides(preview);
   const excluded = new Set(options.excluded);
-  const reviewFlags = (row: BudgetPreview["rows"][number], index: number, hasMatches: boolean) => [
-    ...(hasMatches && !excluded.has(index) && options.targets[index] === separateTransaction
-       ? [{ value: "separate", label: "Add separate transaction" }] : []),
-     ...(row.type === "unclassified" ? [{ value: "missing-type", label: "Missing type" }] : []),
-     ...(row.categories.length === 0 ? [{ value: "missing-categories", label: "Missing categories" }] : []),
-  ];
   return DataTable(h, {
     props: {
       label: "Statement preview",
@@ -327,18 +333,25 @@ export const statementTable = <Msg>(
         typeColumn,
         categoryColumn(rows),
         {
-          id: "review", headerName: "Review", type: "list", actionsLabel: "Review flags",
-           directItemAction: true, itemActions: [{ id: "review", name: "Review transaction", disabled: options.busy }],
+          id: "outcome", headerName: "Result", type: "list", actionsLabel: "Result",
+          directItemAction: true, itemActions: [{ id: "details", name: "View transaction details", disabled: options.busy }],
         },
       ],
       rowData: rows.map((row, index) => {
         const target = options.targets[index];
         const matches = budgetMatches(preview, row);
-        const updates = target === overrideDuplicates &&
-          (overrides.get(index) ?? []).some((match) => classificationChanged(match, row));
-        const review = [
-          ...(matches.length ? [{ value: "duplicates", label: duplicateReviewLabel(matches.length, updates) }] : []),
-           ...reviewFlags(row, index, matches.length > 0),
+        const updates = duplicateUpdateMatches(overrides.get(index) ?? [], row, target).length;
+        const outcome = [
+          {
+            value: matches.length ? "duplicates" : "transaction",
+            label: excluded.has(index) ? (matches.length && target === undefined ? "Skip duplicate" : "Skip")
+              : !matches.length ? "Add transaction"
+              : target === separateTransaction ? "Add separate transaction"
+              : updates > 0 ? `Update ${updates === 1 ? "duplicate" : `${updates} duplicates`}`
+              : "Skip duplicate",
+          },
+          ...(row.type === "unclassified" ? [{ value: "missing-type", label: "Missing type" }] : []),
+          ...(row.categories.length === 0 ? [{ value: "missing-categories", label: "Missing categories" }] : []),
         ];
         return {
           id: String(index),
@@ -351,7 +364,7 @@ export const statementTable = <Msg>(
             amount: row.cents / 100,
             type: transactionLabels[row.type],
             categories: categoryCells(row.categories),
-            review,
+            outcome,
           },
         };
       }),
@@ -359,10 +372,9 @@ export const statementTable = <Msg>(
     onEmit: (event) => {
       if (event._tag === "SelectionChanged") return options.selection(event.selectedRowIds);
       if (event._tag === "RowActionRequested" && event.actionId === "edit") return options.edit(Number(event.rowId));
-       if (event._tag === "ItemActionRequested" && event.columnId === "review" && event.actionId === "review") {
-         if (event.itemId === "duplicates") return options.compare(Number(event.rowId));
-         if (event.itemId === "missing-type" || event.itemId === "missing-categories") return options.edit(Number(event.rowId));
-       }
+      if (event._tag === "ItemActionRequested" && event.columnId === "outcome" && event.actionId === "details") {
+        return event.itemId === "duplicates" ? options.compare(Number(event.rowId)) : options.edit(Number(event.rowId));
+      }
     },
   }) as View.Child<Msg>;
 };

@@ -72,6 +72,31 @@ it.effect("applies an edit without removing the closing editor's draft", () =>
   }),
 );
 
+it.effect("fills missing types without replacing saved categories or changing an existing type", () =>
+  Effect.gen(function* () {
+    const story = yield* budget;
+    const dining = { ...row, categories: ["Dining"] };
+    story.send({ _tag: "Previewed", preview: {
+      ...preview,
+      matchGroups: [
+        [{ ...dining, id: matchId, type: "unclassified" }],
+        [{ ...dining, id: "b3f55242-1e98-481f-9468-26eaa95a30de", type: "unclassified" }],
+        [{ ...row, id: "79f9d19b-82fb-461f-9a04-348ba071b411", type: "transfer" }],
+      ],
+      rows: [
+        { ...dining, type: "expense", matchGroup: 0 },
+        { ...row, type: "expense", matchGroup: 1 },
+        { ...dining, type: "expense", matchGroup: 2 },
+      ],
+    } })
+      .resolve(Router.Push, "navigated")
+      .send({ _tag: "CompareDuplicates", index: 0 });
+
+    expect(story.model.excluded).toEqual([1, 2]);
+    expect(story.model.comparison?.targets).toEqual([matchId]);
+  }),
+);
+
 it.effect("assigns each saved match once and keeps the comparison intact until exit", () =>
   Effect.gen(function* () {
     const story = yield* budget;
@@ -92,7 +117,7 @@ it.effect("assigns each saved match once and keeps the comparison intact until e
       .send({ _tag: "CompareDuplicates", index: 0 });
     const comparison = story.model.comparison;
     expect(comparison?.targets).toEqual([matchId]);
-    expect(story.model.targets).toEqual({ 0: "override", 1: "override" });
+    expect(story.model.targets).toEqual({ 0: "fill-missing", 1: "fill-missing" });
     expect(story.model.excluded).toEqual([]);
 
     story.send({ _tag: "CloseComparison" });

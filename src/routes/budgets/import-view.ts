@@ -23,7 +23,7 @@ import { BudgetAccounts, CreateBudgetAccount, ImportBudget, PreviewBudget, Retry
 import { BudgetAccount, budgetCategories, budgetMatches, BudgetAssetId, BudgetAssetRequest, BudgetImportError, BudgetImportResult, BudgetPreview, BudgetStatementMime, BudgetTransactionId, NewBudgetAccount, TransactionType, typesForAmount } from "@/services/budgets/schema";
 import { BudgetImportSearch } from "./route";
 import { AccountsTable } from "./accounts-table";
-import { categoryIcon, dollars, duplicateOverrides, duplicatesDialog, overrideDuplicates, separateTransaction, statementTable, transactionLabels, transactionTypeIcon } from "./table";
+import { categoryIcon, dollars, duplicateOverrides, duplicatesDialog, duplicateUpdateMatches, fillMissingClassification, overrideDuplicates, separateTransaction, statementTable, transactionLabels, transactionTypeIcon } from "./table";
 import { BudgetsView } from "./view";
 
 const EditorSelect = Schema.Literals(["account", "type", "match"]);
@@ -35,7 +35,7 @@ const AccountDraft = Schema.Struct({
 export const BudgetCreateKind = Schema.Literals(["statement", "account"]);
 export const BudgetCreateRequest = Schema.Struct({ kind: BudgetCreateKind, sequence: Schema.Number });
 const skipDuplicate = "skip";
-const DuplicateTarget = Schema.Literals([overrideDuplicates, separateTransaction]);
+const DuplicateTarget = Schema.Literals([fillMissingClassification, overrideDuplicates, separateTransaction]);
 const EditDraft = Schema.Struct({
   index: Schema.Int, type: TransactionType, categories: Schema.Array(Schema.String),
   target: Schema.NullOr(DuplicateTarget),
@@ -268,7 +268,11 @@ export const BudgetImportView = Html.component({
        if (restored && (!$.model.restoring || !$.props.review || $.model.accountId !== preview.accountId ||
          $.model.assetId !== preview.assetId)) return $.model;
        const targets: Record<string, typeof DuplicateTarget.Type> = Object.fromEntries(
-         [...duplicateOverrides(preview).keys()].map((index) => [index, overrideDuplicates]),
+         [...duplicateOverrides(preview)].flatMap(([index, matches]) => {
+           const row = preview.rows[index];
+           return row && duplicateUpdateMatches(matches, row, fillMissingClassification).length
+             ? [[index, fillMissingClassification] as const] : [];
+         }),
        );
        const excluded = preview.rows.flatMap((row, index) =>
          budgetMatches(preview, row).length && targets[index] === undefined ? [index] : []);
@@ -315,8 +319,8 @@ export const BudgetImportView = Html.component({
       return $.evolve({
         comparison: {
           index,
-          targets: !excluded.includes(index) && target === overrideDuplicates
-            ? (duplicateOverrides(preview).get(index) ?? []).map(({ id }) => id) : [],
+          targets: excluded.includes(index) ? []
+            : duplicateUpdateMatches(duplicateOverrides(preview).get(index) ?? [], row, target).map(({ id }) => id),
         },
         comparisonClosing: false,
       });
@@ -343,9 +347,13 @@ export const BudgetImportView = Html.component({
     ApplyEdit: ($) => {
       const { editing, preview } = $.model;
       if (!editing || $.model.editorClosing || !preview) return $.model;
-      const { index, type, categories, target } = editing;
+      const { index, type, categories } = editing;
       const row = preview.rows[index];
       if (!row || !typesForAmount(row.cents).includes(type)) return $.model;
+      const edited = { ...row, type, categories };
+      const target = editing.target === fillMissingClassification &&
+          !duplicateUpdateMatches(duplicateOverrides(preview).get(index) ?? [], edited, editing.target).length
+        ? null : editing.target;
       const { [index]: _previousTarget, ...otherTargets } = $.model.targets;
       return $.evolve({
         editorClosing: true, openSelect: null,
@@ -354,7 +362,7 @@ export const BudgetImportView = Html.component({
           : budgetMatches(preview, row).length ? [...new Set([...$.model.excluded, index])] : $.model.excluded,
         preview: {
           ...preview,
-          rows: preview.rows.map((row, i) => i === index ? { ...row, type, categories } : row),
+          rows: preview.rows.map((row, i) => i === index ? edited : row),
         },
       });
     },
@@ -367,7 +375,7 @@ export const BudgetImportView = Html.component({
         const { date, description, cents, type, categories } = row;
         const matches = budgetMatches(preview, row);
         const target = $.model.targets[index];
-        const [first, ...rest] = target === overrideDuplicates ? overrides.get(index) ?? [] : [];
+        const [first, ...rest] = duplicateUpdateMatches(overrides.get(index) ?? [], row, target);
         if (matches.length && !first && target !== separateTransaction) return [];
         const expected = ({ id, type, categories }: (typeof matches)[number]) => ({ id, type, categories });
         return [{
@@ -416,6 +424,12 @@ export const BudgetImportView = Html.component({
     const draft = model.editing;
     const editing = draft === null ? undefined : preview?.rows[draft.index];
     const editingMatches = preview && editing ? budgetMatches(preview, editing) : [];
+    const canFillMissing = preview && editing && editingMatches.length > 0 &&
+      duplicateUpdateMatches(
+        duplicateOverrides(preview).get(editing.index) ?? [],
+        editing,
+        fillMissingClassification,
+      ).length > 0;
     const categoryItems = [...new Set([...budgetCategories, ...(draft?.categories ?? []), ...(editing?.categories ?? [])])];
     type SelectChoice = { value: string; label: string; icon?: ReturnType<typeof transactionTypeIcon>; logoAssetId?: string | null };
     const choiceVisual = (choice: SelectChoice | undefined) => {
@@ -501,7 +515,7 @@ export const BudgetImportView = Html.component({
        !model.statementOpen && !model.statementClosing && model.error && h.p.attr("role", "alert").children(model.error),
       !model.statementOpen && model.busy && h.p.attr("role", "status").children(model.restoring ? "Reading statement…" : "Saving transactions…"),
           preview && h.div.class("grid min-w-0 gap-3").children(
-               h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${accounts.find(({ id }) => id === preview.accountId)?.name ?? preview.account}. Duplicates override saved transactions by default. To skip a duplicate or add it separately, use Actions → Edit → Save to.`),
+               h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${accounts.find(({ id }) => id === preview.accountId)?.name ?? preview.account}. By default, duplicates are skipped unless the import fills in a missing type or category without changing what's already set. To change how a duplicate is handled, use Actions → Edit → Save to.`),
              statementTable(h, preview, {
               excluded: model.excluded, busy: model.busy,
               targets: model.targets,
@@ -667,6 +681,8 @@ export const BudgetImportView = Html.component({
                   DialogDescription(h, dialog).class("wrap-anywhere").children(`${editing.description} · ${dollars(editing.cents)}`),
                    DialogBody(h, { class: "min-h-0 min-w-0 overflow-y-auto" }).children(
                       editingMatches.length > 0 && editSelect("match", "Save to", draft.target ?? skipDuplicate, [
+                        ...(draft.target === fillMissingClassification || canFillMissing
+                          ? [{ value: fillMissingClassification, label: "Fill missing type or categories" }] : []),
                         { value: overrideDuplicates, label: "Override duplicates" },
                         { value: separateTransaction, label: "Add as separate transaction" },
                         { value: skipDuplicate, label: "Skip duplicate" },
