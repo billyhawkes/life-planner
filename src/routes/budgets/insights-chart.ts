@@ -241,7 +241,7 @@ export const budgetInsightsView = <Msg>(
                     variant: "ghost", size: "sm",
                     class: "aria-pressed:bg-accent aria-pressed:underline",
                     onPress: onFilter(value, category),
-                  }).attr("aria-pressed", String(chart.selected === category)).children(
+                  }).attr("aria-pressed", chart.selected === category ? "true" : "false").children(
                     h.span.class("size-2.5 shrink-0 rounded-sm").attrs({
                       "aria-hidden": "true",
                       style: `background-color:${chart.colors[index]}`,

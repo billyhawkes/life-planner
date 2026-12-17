@@ -112,7 +112,7 @@ cutover from the old `nixconf` deployment.
 | `bun run dev`                                               | Start the app and API on port `3000` by default.                                                                  |
 | `bun run test`                                              | Run backend and UI tests. Use a separate `TEST_DATABASE_URL` for database tests.                                  |
 | `bun run test:ui`                                           | Run the Effect UI Play and Scene tests with Vitest. No browser or database required.                               |
-| `bun check` and `bun check --project tsconfig.browser.json` | Type-check the server and browser code.                                                                           |
+| `bun check` | Type-check the project. |
 | `bun run lint`                                              | Run Oxlint.                                                                                                       |
 | `bun run build` then `bun run preview`                      | Build and serve the production app.                                                                               |
 

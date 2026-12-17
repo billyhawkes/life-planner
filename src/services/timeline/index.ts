@@ -9,6 +9,7 @@ import {
   Project,
   ProjectWrite,
   RunningBlockStart,
+  StartTimerPayload,
   TimeBlock,
   TimeBlockListRequest,
   TimeId,
@@ -104,7 +105,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
     const listBlocks = (input: typeof TimeBlockListRequest.Type) =>
       protect(blockList(input));
     const saveProject = Effect.fn("Timeline.saveProject")(function* (input: {
-      id?: string;
+      id?: string | undefined;
       payload: typeof ProjectWrite.Type;
     }) {
       const payload = yield* Schema.decodeUnknownEffect(ProjectWrite)(
@@ -177,7 +178,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         ),
     );
     const start = Effect.fn("Timeline.start")(
-      (input: { labelId: string; confirmMaximum?: boolean }) =>
+      (input: typeof StartTimerPayload.Type) =>
         protect(
           sql.withTransaction(
             Effect.gen(function* () {

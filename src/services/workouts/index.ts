@@ -8,18 +8,13 @@ import {
   WorkoutDataError,
   WorkoutIdParams,
   WorkoutActivityRow,
+  WorkoutListQuery,
   WorkoutPayload,
+  WorkoutSummaryQuery,
   UpdateWorkoutRequest,
   type WorkoutSearchInput,
 } from "./schema";
 import { findWorkoutActivity } from "./activities";
-
-type ListInput = {
-  readonly limit?: number;
-  readonly activityType?: string;
-  readonly after?: string;
-  readonly before?: string;
-};
 
 const databaseError = (message: string) => (cause: unknown) =>
   new WorkoutDataError({ message, cause });
@@ -205,7 +200,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
         after,
       }: {
         readonly activityType: string;
-        readonly after?: string;
+        readonly after?: string | undefined;
       }) {
         const now = new Date();
         const { start, end } = weekRange(now);
@@ -250,7 +245,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
       `,
     });
 
-    const list = Effect.fn("Workouts.list")((input: ListInput) => {
+    const list = Effect.fn("Workouts.list")((input: typeof WorkoutListQuery.Type) => {
       const filters = [sql`TRUE`];
       if (input.activityType)
         filters.push(sql`activity_type ILIKE ${input.activityType}`);
@@ -267,7 +262,7 @@ export class Workouts extends Context.Service<Workouts>()("Workouts", {
     });
 
     const summary = Effect.fn("Workouts.summary")(
-      function* (input: { readonly days?: number }) {
+      function* (input: typeof WorkoutSummaryQuery.Type) {
         const days = Math.min(Math.max(input.days ?? 28, 1), 3650);
         const rows = yield* sql<{
           workout: unknown;

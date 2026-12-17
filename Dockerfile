@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.4.0 AS base
+FROM oven/bun:1.4.3 AS base
 WORKDIR /app
 
 FROM base AS manifests
@@ -10,9 +10,9 @@ RUN bun install --frozen-lockfile --production
 
 FROM manifests AS build
 RUN bun install --frozen-lockfile
-COPY tsconfig.json index.html ./
+COPY tsconfig.json vite.config.ts alchemy.run.ts index.html ./
 COPY src ./src
-COPY scripts/build-browser.ts ./scripts/build-browser.ts
+COPY scripts/*.ts ./scripts/
 COPY public ./public
 RUN bun run build
 

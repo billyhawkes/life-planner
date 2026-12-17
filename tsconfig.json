@@ -5,9 +5,11 @@
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["bun", "effect/ui/html/HtmlServerViteDocument"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["bun", "vite/client", "effect/ui/html/HtmlServerViteDocument"],
     "paths": {
       "@/*": ["./src/*"]
     }
@@ -18,11 +20,5 @@
     "scripts/**/*.ts",
     "vite.config.ts",
     "alchemy.run.ts"
-  ],
-  "exclude": [
-    "src/app/",
-    "src/routes/**/view.ts",
-    "src/components/",
-    "src/services/*/client/"
   ]
 }

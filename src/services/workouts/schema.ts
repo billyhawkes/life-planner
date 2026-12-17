@@ -172,8 +172,8 @@ export type WorkoutUpdate = typeof WorkoutUpdate.Type;
 export type WorkoutSummary = typeof WorkoutSummary.Type;
 
 export type WorkoutSearchInput = {
-  readonly search?: string;
-  readonly sort?: string;
+  readonly search?: string | undefined;
+  readonly sort?: string | undefined;
   readonly page?: number;
   /** Null selects all matching rows for schedules. */
   readonly pageSize?: number | null;
