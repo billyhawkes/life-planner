@@ -16,11 +16,18 @@ import { budgetPeriodOptions } from "./summary";
 import { budgetTable } from "./table";
 
 const Metric = Schema.Literals(["spending", "cash-flow"]);
+const ChartKind = Schema.Literals(["spending", "spending-by-account", "cash-flow"]);
+const LegendFilters = Schema.Struct({
+  spending: Schema.optionalKey(Schema.String),
+  "spending-by-account": Schema.optionalKey(Schema.String),
+  "cash-flow": Schema.optionalKey(Schema.String),
+});
 const Message = UiSchema.TaggedEnum({
   Tab: { tab: BudgetTab },
   Metric: { metric: Metric },
   Period: { period: BudgetPeriod },
   PeriodMenu: { open: Schema.Boolean },
+  Legend: { period: BudgetPeriod, chart: ChartKind, category: Schema.String },
   Retry: {},
 });
 
@@ -29,17 +36,27 @@ export const BudgetsView = Html.component({
   restore: false,
   props: Schema.Struct({ search: BudgetSearch, currentMonth: Schema.String }),
   slots: ["accounts"],
-  model: Schema.Struct({ metric: Metric, periodMenuOpen: Schema.Boolean }),
+  model: Schema.Struct({
+    metric: Metric, periodMenuOpen: Schema.Boolean,
+    legend: Schema.NullOr(Schema.Struct({ period: BudgetPeriod, filters: LegendFilters })),
+  }),
   message: Message,
   queries: { budget: { query: BudgetQuery, restore: false, args: ({ props }) => props.search.tab === "accounts" ? undefined : {} } },
 }).make({
-  init: () => ({ metric: "spending", periodMenuOpen: false }),
+  init: () => ({ metric: "spending", periodMenuOpen: false, legend: null }),
   update: {
     Tab: ($, { tab }) => $.run(Router.patchSearch(
       PlannerRoute, PlannerRoute.budgets({ search: $.props.search }), { tab }, { history: "push" },
     ).pipe(Command.asNoop)),
     Metric: ($, { metric }) => $.set({ ...$.model, metric }),
     PeriodMenu: ($, { open }) => $.set({ ...$.model, periodMenuOpen: open }),
+    Legend: ($, { period, chart, category }) => {
+      const legend = $.model.legend;
+      const filters = legend?.period === period ? { ...legend.filters } : {};
+      if (filters[chart] === category) delete filters[chart];
+      else filters[chart] = category;
+      return $.set({ ...$.model, legend: { period, filters } });
+    },
     Period: ($, { period }) => $.set({ ...$.model, periodMenuOpen: false }).run(Router.patchSearch(
       PlannerRoute, PlannerRoute.budgets({ search: $.props.search }), { period, month: undefined }, { history: "push" },
     ).pipe(Command.asNoop)),
@@ -77,7 +94,9 @@ export const BudgetsView = Html.component({
         }),
       ),
       budgetInsightsView(h, rows, period, model.metric,
-        (metric) => Schema.is(Metric)(metric) ? Message.Metric({ metric }) : undefined),
+        (metric) => Schema.is(Metric)(metric) ? Message.Metric({ metric }) : undefined,
+        model.legend?.period === period ? model.legend.filters : {},
+        (chart, category) => Message.Legend({ period, chart, category })),
     );
     return h.div.class("grid min-w-0 gap-4").children(
       SidebarPageHeader(h, {

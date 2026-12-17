@@ -39,25 +39,16 @@ export const budgetPeriodOptions = (rows: readonly (typeof BudgetRow.Type)[], cu
   return years.flatMap((year) => [year, ...monthsOfYear(year).reverse()]);
 };
 
-const daysOfMonth = (month: string) => {
-  const end = new Date(`${month}-01T00:00:00Z`);
-  end.setUTCMonth(end.getUTCMonth() + 1, 0);
-  return Array.from({ length: end.getUTCDate() }, (_, index) =>
-    `${month}-${String(index + 1).padStart(2, "0")}`,
-  );
-};
-
 export const cashFlowCategories = ["Money in", "Spending", "Investing"] as const;
 
 export const netCashFlow = (allocation: Record<(typeof cashFlowCategories)[number], number>) =>
   allocation["Money in"] - allocation.Spending - allocation.Investing;
 
 export const budgetInsights = (rows: readonly BudgetInsightRow[], period: string) => {
-  const yearly = budgetPeriodIsYear(period);
-  const buckets = yearly ? monthsOfYear(period) : daysOfMonth(period);
+  const buckets = budgetPeriodIsYear(period) ? monthsOfYear(period) : [period];
   const groups = new Map(buckets.map((bucket) => [bucket, new Array<BudgetInsightRow>()]));
   for (const row of rows) {
-    groups.get(yearly ? row.date.slice(0, 7) : row.date)?.push(row);
+    groups.get(row.date.slice(0, 7))?.push(row);
   }
   const details = new Map([...groups].map(([bucket, entries]) => {
     const categories = new Map<string, number>();
