@@ -424,9 +424,9 @@ export const BudgetImportView = Html.component({
     const draft = model.editing;
     const editing = draft === null ? undefined : preview?.rows[draft.index];
     const editingMatches = preview && editing ? budgetMatches(preview, editing) : [];
-    const canFillMissing = preview && editing && editingMatches.length > 0 &&
+    const canFillMissing = preview && draft && editing && editingMatches.length > 0 &&
       duplicateUpdateMatches(
-        duplicateOverrides(preview).get(editing.index) ?? [],
+        duplicateOverrides(preview).get(draft.index) ?? [],
         editing,
         fillMissingClassification,
       ).length > 0;
