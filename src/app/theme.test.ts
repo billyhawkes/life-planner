@@ -1,13 +1,14 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect } from "@effect/vitest";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { test } from "vitest";
 
 const head = readFileSync(new URL("../../index.html", import.meta.url), "utf8")
   .split('<script type="module"')[0];
 const bootstrap = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 
 describe("theme before the app loads", () => {
-  it.each([
+  test.each([
     { saved: "dark", systemDark: false, expected: true },
     { saved: "light", systemDark: true, expected: false },
     { saved: "system", systemDark: true, expected: true },

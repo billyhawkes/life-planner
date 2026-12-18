@@ -1,7 +1,7 @@
 import { expect, it } from "@effect/vitest";
 import type { SceneNode } from "@tanstack/charts";
 import { createChartRuntime } from "@tanstack/charts/runtime";
-import { vi } from "vitest";
+import { test, vi } from "vitest";
 import { makeBudgetChart } from "./insights-chart";
 import { budgetInsights, type BudgetInsightRow } from "./summary";
 
@@ -15,7 +15,7 @@ const findNode = (nodes: readonly SceneNode[], key: string): SceneNode | undefin
   }
 };
 
-it.each([320, 640])("renders the year with a single month of expenses at %ipx", (width) => {
+test.each([320, 640])("renders the year with a single month of expenses at %ipx", (width) => {
   const chart = makeBudgetChart(budgetInsights([{
     date: "2026-11-08", description: "Coffee", cents: -450,
     type: "expense", categories: ["Dining"], account: "Credit card",
@@ -46,7 +46,7 @@ it.each([320, 640])("renders the year with a single month of expenses at %ipx", 
   expect(chart.averageLabel).toBe("Average monthly expenses: $4.50");
 });
 
-it.each([
+test.each([
   { cents: -63_335, text: "$633", glyphWidth: 27 },
   { cents: -1_234_500, text: "$12,345", glyphWidth: 45 },
 ])("keeps $text entirely inside the average badge on a narrow chart", ({ cents, text, glyphWidth }) => {

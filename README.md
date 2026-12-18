@@ -4,7 +4,7 @@ A local, single-user planner for tasks, habits, projects, time tracking, and App
 
 ## Quick start
 
-Install [Bun](https://bun.sh/) 1.4 or later and have a PostgreSQL database ready.
+Install [Bun](https://bun.sh/) 1.5 or later and have a PostgreSQL database ready.
 
 ```sh
 bun install --frozen-lockfile
@@ -111,9 +111,9 @@ cutover from the old `nixconf` deployment.
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `bun run dev`                                               | Start the app and API on port `3000` by default.                                                                  |
 | `bun run test`                                              | Run backend and UI tests. Use a separate `TEST_DATABASE_URL` for database tests.                                  |
-| `bun run test:ui`                                           | Run the Effect UI Play and Scene tests with Vitest. No browser or database required.                               |
+| `bun run test:ui`                                           | Run the Effect UI tests with Bun. No browser or database required.                                                 |
 | `bun check` | Type-check the project. |
-| `bun run lint`                                              | Run Oxlint.                                                                                                       |
+| `bun run lint`                                              | Run Bun's built-in linter.                                                                                        |
 | `bun run build` then `bun run preview`                      | Build and serve the production app.                                                                               |
 
 See [`.env.example`](.env.example) for configuration and [`/api/docs`](http://localhost:3000/api/docs) for the API reference.

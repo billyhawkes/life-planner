@@ -16,10 +16,10 @@
     "db:migrate": "bun scripts/migrate.ts",
     "deploy:plan": "alchemy plan alchemy.run.ts --stage production",
     "deploy": "sh scripts/deploy.sh",
-    "lint": "oxlint",
+    "lint": "bun lint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
-    "test:ui": "vitest run"
+    "test:ui": "bun test ./src/app/ ./src/components/ ./src/routes/ ./src/router.test.ts"
   },
   "dependencies": {
     "@distilled.cloud/s3": "1.0.0-rc.24",
@@ -41,12 +41,11 @@
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "^1.4.2",
     "alchemy": "2.0.0-beta.88",
-    "oxlint": "^1.83.0",
     "tailwindcss": "4.3.5",
     "vite": "8.4.0",
     "vitest": "5.1.1"
   },
   "engines": {
-    "bun": ">=1.4.0"
+    "bun": ">=1.5.0"
   }
 }
