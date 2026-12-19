@@ -9,9 +9,10 @@ import tasks from "@/db/migrations/009_tasks";
 import goals from "@/db/migrations/010_goals";
 import archivedLabels from "@/db/migrations/011_archive_time_goals";
 import projects from "@/db/migrations/012_projects";
+import taskAndProjectUpdates from "@/db/migrations/033_task_and_project_updates";
 
 it.skipIf(!process.env.TEST_DATABASE_URL)(
-  "migrates legacy goals, timers, and tasks to the final projects schema in one step",
+  "preserves legacy goals, timers, and tasks when consolidating projects and migrating statuses",
   () =>
     Effect.runPromise(
       Effect.gen(function* () {
@@ -89,9 +90,36 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
               SELECT project_id FROM tasks WHERE id = 'task'
             `).toEqual([{ project_id: "shared" }]);
             yield* sql`DELETE FROM projects WHERE id = 'shared'`;
-            expect(yield* sql`
-              SELECT project_id FROM tasks WHERE id = 'task'
-            `).toEqual([{ project_id: null }]);
+             expect(yield* sql`
+               SELECT project_id FROM tasks WHERE id = 'task'
+             `).toEqual([{ project_id: null }]);
+            yield* sql`UPDATE projects SET status = 'achieved' WHERE id = 'personal-only'`;
+            // A local draft allowed a time block to have both references.
+            yield* sql`ALTER TABLE time_blocks ADD COLUMN task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL`;
+            yield* sql`UPDATE time_blocks SET task_id = 'task' WHERE id = 'history'`;
+            yield* taskAndProjectUpdates;
+            // An installation that already ran the last draft can still upgrade.
+            yield* taskAndProjectUpdates;
+            yield* sql`INSERT INTO projects (id, title) VALUES ('new', 'New project')`;
+            expect(yield* sql`SELECT title, status, icon FROM projects ORDER BY title`).toEqual([
+              { title: "Exercise", status: "todo", icon: "folder-open" },
+              { title: "New project", status: "todo", icon: "folder-open" },
+              { title: "Read a book", status: "in-progress", icon: "folder-open" },
+              { title: "Write a book", status: "done", icon: "folder-open" },
+            ]);
+            expect(yield* sql`SELECT status, type FROM tasks WHERE id = 'task'`)
+              .toEqual([{ status: "done", type: null }]);
+            expect(yield* sql`SELECT id, label_id, task_id FROM time_blocks ORDER BY id`).toEqual([
+              { id: "history", label_id: null, task_id: "task" },
+              { id: "running", label_id: "active", task_id: null },
+            ]);
+            const doubleReference = yield* sql.withTransaction(
+              sql`UPDATE time_blocks SET task_id = 'task' WHERE id = 'running'`,
+            ).pipe(Effect.flip);
+            expect(doubleReference.reason._tag).toBe("ConstraintError");
+            yield* sql`DELETE FROM tasks WHERE id = 'task'`;
+            expect(yield* sql`SELECT label_id, task_id, notes FROM time_blocks WHERE id = 'history'`)
+              .toEqual([{ label_id: null, task_id: null, notes: "Writing" }]);
             yield* sql`DROP SCHEMA ${sql(schema)} CASCADE`;
           }),
         );

@@ -1,10 +1,11 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 import { NoteUpdate } from "@/services/notes/schema";
-import { TaskUpdate } from "@/services/tasks/schema";
+import { noTaskType, TaskUpdate } from "@/services/tasks/schema";
+import { ProjectUpdate } from "@/services/timeline/schema";
 
 export const AutosaveDraft = Schema.Struct({
-  kind: Schema.Literals(["task", "note"]),
+  kind: Schema.Literals(["task", "note", "project"]),
   id: Schema.String,
   fields: Schema.Record(Schema.String, Schema.String),
   revision: Schema.Number,
@@ -37,14 +38,22 @@ export const decodeNoteChanges = (fields: AutosaveDraft["fields"]) =>
     description: fields.description,
   });
 
-export const decodeTaskChanges = (fields: AutosaveDraft["fields"]) =>
+export const isProjectDetail = (field: string) => field === "name" || field === "notes" || field === "status";
+
+export const decodeProjectChanges = ({ name, notes, status }: AutosaveDraft["fields"]) =>
+  Schema.decodeUnknownOption(ProjectUpdate)({
+    ...(name === undefined ? {} : { name: name.trim() }),
+    ...(notes === undefined ? {} : { notes }),
+    ...(status === undefined ? {} : { status }),
+  });
+
+export const decodeTaskChanges = ({ title, notes, date, projectId, status, type }: AutosaveDraft["fields"]) =>
   Schema.decodeUnknownOption(TaskUpdate)({
-    title: fields.title?.trim(),
-    notes: fields.notes,
-    date: fields.date === undefined ? undefined : fields.date || null,
-    projectId: fields.projectId === undefined ? undefined
-      : !fields.projectId || fields.projectId === "no-project" ? null
-      : fields.projectId,
-    completed: fields.completed === "true" ? true : fields.completed === "false" ? false : fields.completed,
+    ...(title === undefined ? {} : { title: title.trim() }),
+    ...(notes === undefined ? {} : { notes }),
+    ...(date === undefined ? {} : { date: date || null }),
+    ...(projectId === undefined ? {} : { projectId: !projectId || projectId === "no-project" ? null : projectId }),
+    ...(status === undefined ? {} : { status }),
+    ...(type === undefined ? {} : { type: type === noTaskType ? null : type }),
   });
 

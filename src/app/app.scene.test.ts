@@ -60,7 +60,7 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
       now: Date.parse("2026-08-17T12:00:00Z"),
       timeZone: "America/New_York",
     });
-    const task = HtmlLocator.role("checkbox", { name: "Complete Send notes" });
+    const task = HtmlLocator.role("combobox", { name: "Status for Send notes" });
     const alert = HtmlLocator.role("alert");
     const inboxLoading = Locator.text("Loading tasks…", { exact: true });
     const projectsLoading = Locator.text("Loading projects…", { exact: true });
@@ -77,7 +77,8 @@ it.effect("keeps the inbox usable while dashboard projects fail and retry", () =
       .toExist()
       .expect(projectsLoading)
       .toExist()
-      .loaded("tasks", [{ id: "notes", title: "Send notes", completed: false, date: null, notes: "", projectId: null }])
+      .loaded("tasks", [{ id: "notes", title: "Send notes", status: "todo", type: null, date: null, notes: "", projectId: null }])
+      .loaded("notes", [])
       .expect(inboxLoading)
       .toBeAbsent()
       .expect(projectsLoading)

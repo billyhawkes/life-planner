@@ -66,7 +66,7 @@ export const maximumWarning = (
 ) => {
   if (label.goalType !== "maximum") return undefined;
   const day = localDay(now);
-  const matching = blocks.filter((block) => block.labelId === label.id);
+  const matching = blocks.filter((block) => block.referenceType === "project" && block.referenceId === label.id);
   const periods = [];
   if (
     label.goalMinutes > 0 &&

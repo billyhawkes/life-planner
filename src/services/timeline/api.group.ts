@@ -10,6 +10,7 @@ import {
   BlockPayload,
   LabelPayload,
   ProjectPayload,
+  ProjectUpdate,
   StartTimerPayload,
   TimeBlock,
   TimeLabel,
@@ -42,7 +43,7 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
   .add(
     HttpApiEndpoint.patch("updateProject", "/api/projects/:id", {
       params: TimeId,
-      payload: ProjectPayload,
+      payload: ProjectUpdate,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
     }).annotate(OpenApi.Exclude, true),
@@ -99,7 +100,7 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       error: mutationErrors,
     }).annotate(
       OpenApi.Summary,
-      "Start tracking time under a label, stopping any currently running timer",
+      "Start tracking time for a project or task, stopping any currently running timer",
     ),
   )
   .add(
@@ -128,7 +129,7 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       error: HttpApiError.InternalServerError,
     }).annotate(
       OpenApi.Summary,
-      "List recorded time blocks with their label IDs and UTC timestamps",
+      "List recorded time blocks with their project or task reference and UTC timestamps",
     ),
   )
   .add(
@@ -139,11 +140,11 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
     })
       .annotate(
         OpenApi.Summary,
-        "Create a time block under an existing label; overlapping blocks are rejected",
+        "Create a time block for a project or task; overlapping blocks are rejected",
       )
       .annotate(
         OpenApi.Description,
-        "Use timestamps with an explicit timezone offset. Read existing labels and blocks first to choose the label and avoid duplicates or overlaps.",
+        "Use timestamps with an explicit timezone offset. Set referenceType to project or task and referenceId to its ID.",
       ),
   )
   .add(

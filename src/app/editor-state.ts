@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { PlannerDay } from "@/lib/planner-date";
-import { BlockPayload } from "@/services/timeline/schema";
+import { BlockPayload, TimerTarget } from "@/services/timeline/schema";
+import { Status } from "@/lib/status";
 import { UpdateWorkoutRequest } from "@/services/workouts/schema";
-import { UpdateTaskRequest, type Task } from "@/services/tasks/schema";
+import { noTaskType, UpdateTaskRequest, type Task } from "@/services/tasks/schema";
 
 const Kind = Schema.Literals([
   "task",
@@ -42,7 +43,8 @@ export const taskEditor = (task: Task) => ({
     date: task.date ?? "",
     notes: task.notes,
     projectId: task.projectId ?? "",
-    completed: String(task.completed),
+    status: task.status,
+    type: task.type ?? noTaskType,
   },
 });
 
@@ -51,13 +53,14 @@ export const Action = UiSchema.TaggedEnum({
   AdjustBlock: { id: Schema.String, payload: BlockPayload },
   Delete: DeleteTarget.fields,
   UpdateTask: UpdateTaskRequest.fields,
+  UpdateProjectStatus: { id: Schema.String, status: Status },
   CompleteHabit: {
     id: Schema.String,
     date: Schema.String,
     completed: Schema.Boolean,
   },
   UpdateWorkout: { ...UpdateWorkoutRequest.fields, moveTo: Schema.optional(PlannerDay) },
-  Start: { labelId: Schema.String, confirmMaximum: Schema.Boolean },
+  Start: { ...TimerTarget.fields, confirmMaximum: Schema.Boolean },
   Stop: { id: Schema.String },
   CancelTimer: { id: Schema.String },
 });
@@ -66,6 +69,7 @@ export type Action = typeof Action.Type;
 export const backgroundRecordKey = (action: Action) => {
   switch (action._tag) {
     case "UpdateTask": return recordKey("task", action.id);
+    case "UpdateProjectStatus": return recordKey("project", action.id);
     case "UpdateWorkout": return recordKey("workout", action.id);
     case "CompleteHabit": return recordKey("habit", action.id);
     default: return undefined;

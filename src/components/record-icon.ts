@@ -3,11 +3,13 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Bug,
   Calendar,
   CircleCheck,
   Clock,
   Droplet,
   Dumbbell,
+  FolderOpen,
   Footprints,
   Inbox,
   Music,
@@ -18,12 +20,20 @@ import {
   Play,
   Plus,
   Salad,
+  Sparkles,
   Sprout,
   Square,
   Sun,
+  Wrench,
   X,
 } from "@krak-stack/registry/lucide-effect";
 import type { Html } from "effect/ui/html";
+
+export const taskTypeIcons = {
+  feature: Sparkles,
+  bug: Bug,
+  chore: Wrench,
+};
 
 const icons = {
   activity: Activity,
@@ -36,6 +46,7 @@ const icons = {
   dumbbell: Dumbbell,
   edit: PencilLine,
   footprints: Footprints,
+  "folder-open": FolderOpen,
   inbox: Inbox,
   music: Music,
   next: ArrowRight,
@@ -57,7 +68,7 @@ export const RecordIcon = <Msg>(h: Html.H<Msg>, icon: keyof typeof icons) =>
 const isLocalIcon = (icon: string): icon is keyof typeof icons =>
   Object.hasOwn(icons, icon);
 
-export const HabitIconView = <Msg>(h: Html.H<Msg>, icon: string) =>
+export const LucideIconView = <Msg>(h: Html.H<Msg>, icon: string) =>
   isLocalIcon(icon)
     ? RecordIcon(h, icon)
     : h.img.class("size-4.5 shrink-0 dark:invert").attrs({

@@ -31,16 +31,6 @@ export const tasksHandler = HttpApiBuilder.group(LifePlannerApi, "tasks", (handl
         return task;
       }),
     )
-    .handle("completeTask", ({ params, payload }) =>
-      Effect.gen(function* () {
-        const tasks = yield* Tasks;
-        const task = yield* tasks
-          .update({ id: params.id, payload })
-          .pipe(Effect.mapError(internalServerError));
-        if (!task) return yield* new HttpApiError.NotFound({});
-        return task;
-      }),
-    )
     .handle("deleteTask", ({ params }) =>
       Effect.gen(function* () {
         const tasks = yield* Tasks;

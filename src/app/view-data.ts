@@ -16,7 +16,7 @@ export type PlannerData = typeof TimelineData.Type & {
 };
 
 export const timelineScope = (route: PlannerRoute): typeof TimelineQueryArgs.Type.scope =>
-  route._tag === "workouts" || route._tag === "budgets" || route._tag === "budgetImport" || route._tag === "project" || route._tag === "calendar" || route._tag === "assets" || route._tag === "notes" || route._tag === "note" || route._tag === "task"
+  route._tag === "workouts" || route._tag === "budgets" || route._tag === "budgetImport" || route._tag === "project" || route._tag === "projects" || route._tag === "calendar" || route._tag === "assets" || route._tag === "notes" || route._tag === "note" || route._tag === "task" || route._tag === "tasks"
     ? "running"
     : "all";
 

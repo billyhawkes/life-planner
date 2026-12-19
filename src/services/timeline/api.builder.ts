@@ -33,7 +33,7 @@ export const timelineHandler = HttpApiBuilder.group(
       )
       .handle("updateProject", ({ params, payload }) =>
         Effect.flatMap(Timeline, (service) =>
-          service.saveProject({ ...params, payload }).pipe(Effect.mapError(timelineApiError)),
+          service.patchProject({ ...params, payload }).pipe(Effect.mapError(timelineApiError)),
         ),
       )
       .handle("deleteProject", ({ params }) =>

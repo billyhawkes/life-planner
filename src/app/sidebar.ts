@@ -5,6 +5,7 @@ import {
   Dumbbell,
   FolderOpen,
   LayoutGrid,
+  ListTodo,
   StickyNote,
   Sun,
   Wallet,
@@ -15,6 +16,8 @@ import { PlannerRoute } from "@/router";
 
 export const labels = {
   dashboard: "Dashboard",
+  tasks: "Tasks",
+  projects: "Projects",
   day: "Day",
   week: "Week",
   calendar: "Calendar",
@@ -23,21 +26,29 @@ export const labels = {
   budgets: "Budgets",
 };
 
-const items = [
+const groups = [
+  ["Planner", [
     [labels.dashboard, PlannerRoute.dashboard.href(), LayoutGrid],
     [labels.day, PlannerRoute.day.href(), Sun],
     [labels.week, PlannerRoute.week.href(), CalendarRange],
     [labels.calendar, PlannerRoute.calendar.href(), CalendarDays],
-    [labels.notes, PlannerRoute.notes.href(), StickyNote],
-    [labels.workouts, PlannerRoute.workouts.href(), Dumbbell],
-    [labels.budgets, PlannerRoute.budgets.href(), Wallet],
+  ]],
+  ["Workspace", [
     ["Assets", assetsPath, FolderOpen],
- ] as const;
+    [labels.tasks, PlannerRoute.tasks.href(), ListTodo],
+    [labels.projects, PlannerRoute.projects.href(), FolderOpen],
+    [labels.notes, PlannerRoute.notes.href(), StickyNote],
+  ]],
+  ["Tools", [
+    [labels.budgets, PlannerRoute.budgets.href(), Wallet],
+    [labels.workouts, PlannerRoute.workouts.href(), Dumbbell],
+  ]],
+] as const;
 
-export const sidebarGroups = [{
-  label: "Navigation",
+export const sidebarGroups = groups.map(([label, items]) => ({
+  label,
   items: items.map(([label, href, icon]) => ({ label, href, icon, exact: label !== labels.notes })),
-}];
+}));
 
 export const sidebarBrand = <Msg>(h: Html.H<Msg>) =>
   h.a.attrs({

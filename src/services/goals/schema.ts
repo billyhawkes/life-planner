@@ -1,19 +1,10 @@
 import { Schema } from "effect";
-
-export const goalStatuses = {
-  planned: "Not started",
-  active: "In progress",
-  achieved: "Achieved",
-} as const;
-
-const GoalStatus = Schema.Literals(["planned", "active", "achieved"]).annotate({
-  identifier: "GoalStatus",
-});
+import { Status } from "@/lib/status";
 
 export const GoalPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
   notes: Schema.String.check(Schema.isMaxLength(2000)),
-  status: GoalStatus,
+  status: Status,
 }).annotate({ identifier: "GoalPayload" });
 
 export const Goal = Schema.Struct({
@@ -29,7 +20,7 @@ export const decodeGoalForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(GoalPayload)({
     title: values.title?.trim(),
     notes: values.notes?.trim() ?? "",
-    status: values.status ?? "planned",
+    status: values.status ?? "todo",
   });
 
 export class GoalDataError extends Schema.TaggedError<GoalDataError>()(

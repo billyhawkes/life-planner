@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 import { localTimestampMillis, PlannerDay } from "@/lib/planner-date";
+import { LucideIconName } from "@/lib/lucide-icon";
+import { Status } from "@/lib/status";
 
 export const GoalType = Schema.Literals(["minimum", "maximum"]).annotate({
   identifier: "TimeGoalType",
@@ -24,36 +26,45 @@ export const TimeLabel = Schema.Struct({
   goalType: GoalType,
   archived: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeLabel" });
-export const projectStatuses = {
-  planned: "Not started",
-  active: "In progress",
-  achieved: "Achieved",
-} as const;
-const ProjectStatus = Schema.Literals(["planned", "active", "achieved"])
-  .annotate({ identifier: "ProjectStatus" });
 export const defaultProjectColor = "#327b68";
-export const ProjectPayload = Schema.Struct({
-  name: TimeLabel.fields.name,
-  status: ProjectStatus,
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+export const defaultProjectIcon = "folder-open";
+const ProjectSettings = Schema.Struct({
   goalType: GoalType,
   goalMinutes: LabelPayload.fields.goalMinutes,
   weeklyGoalMinutes: LabelPayload.fields.weeklyGoalMinutes,
   color: LabelPayload.fields.color,
+  icon: Schema.optionalKey(LucideIconName),
+}).annotate({ identifier: "ProjectSettings" });
+export const ProjectPayload = Schema.Struct({
+  name: TimeLabel.fields.name,
+  status: Status,
+  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  ...ProjectSettings.fields,
 }).annotate({ identifier: "ProjectPayload" });
 export const Project = Schema.Struct({
   id: Schema.String,
   ...ProjectPayload.fields,
+  icon: LucideIconName,
   archived: Schema.Boolean,
 }).annotate({ identifier: "Project" });
 export type Project = typeof Project.Type;
 export type ProjectPayload = typeof ProjectPayload.Type;
+export const ProjectUpdate = Schema.Struct({
+  name: Schema.optionalKey(ProjectPayload.fields.name),
+  status: Schema.optionalKey(Status),
+  notes: Schema.optionalKey(ProjectPayload.fields.notes),
+  goalType: Schema.optionalKey(GoalType),
+  goalMinutes: Schema.optionalKey(ProjectPayload.fields.goalMinutes),
+  weeklyGoalMinutes: Schema.optionalKey(ProjectPayload.fields.weeklyGoalMinutes),
+  color: Schema.optionalKey(LabelPayload.fields.color),
+  icon: ProjectPayload.fields.icon,
+}).annotate({ identifier: "ProjectUpdate" });
 // Legacy time-label writes can change tracking fields without overwriting
 // the project's status or notes.
 export const ProjectWrite = Schema.Struct({
   ...ProjectPayload.fields,
-  notes: Schema.optional(ProjectPayload.fields.notes),
-  status: Schema.optional(ProjectStatus),
+  notes: Schema.optionalKey(ProjectPayload.fields.notes),
+  status: Schema.optionalKey(Status),
 }).annotate({ identifier: "ProjectWrite" });
 export const TimelineTimestamp = Schema.String.check(
   Schema.makeFilter(
@@ -65,13 +76,24 @@ export const TimelineTimestamp = Schema.String.check(
       Number.isFinite(localTimestampMillis(value)),
   ),
 ).annotate({ identifier: "TimeTimestamp" });
+export const TimerTarget = Schema.Struct({
+  referenceType: Schema.Literals(["task", "project"]),
+  referenceId: Schema.NonEmptyString,
+}).annotate({ identifier: "TimerTarget" });
+const BlockReference = Schema.Struct({
+  referenceType: Schema.NullOr(TimerTarget.fields.referenceType),
+  referenceId: Schema.NullOr(TimerTarget.fields.referenceId),
+});
+const hasConsistentReference = ({ referenceType, referenceId }: typeof BlockReference.Type) =>
+  (referenceType === null) === (referenceId === null);
 export const BlockPayload = Schema.Struct({
-  labelId: Schema.String.check(Schema.isMinLength(1)),
+  ...BlockReference.fields,
   startTime: TimelineTimestamp,
   endTime: Schema.NullOr(TimelineTimestamp),
   notes: Schema.String.check(Schema.isMaxLength(2000)),
 })
   .check(
+    Schema.makeFilter(hasConsistentReference, { message: "Choose a project or a task." }),
     Schema.makeFilter(
       (value) =>
         value.endTime === null ||
@@ -82,7 +104,7 @@ export const BlockPayload = Schema.Struct({
 export const TimeBlock = Schema.Struct({
   id: Schema.String,
   ...BlockPayload.fields,
-}).annotate({ identifier: "TimeBlock" });
+}).check(Schema.makeFilter(hasConsistentReference)).annotate({ identifier: "TimeBlock" });
 export const TimeId = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "TimeId",
 });
@@ -103,7 +125,7 @@ export const TimeBlockListRequest = Schema.Struct({
 }).annotate({ identifier: "TimeBlockListRequest" });
 export const TimelineProjectUpdate = Schema.Struct({
   id: Schema.String,
-  payload: ProjectWrite,
+  payload: ProjectUpdate,
 }).annotate({ identifier: "TimelineProjectUpdate" });
 export const TimelineBlockWrite = Schema.Struct({
   id: Schema.String,
@@ -113,8 +135,8 @@ export const RunningBlockStart = Schema.Struct({
   startTime: TimelineTimestamp,
 }).annotate({ identifier: "RunningBlockStart" });
 export const StartTimerPayload = Schema.Struct({
-  labelId: Schema.String.check(Schema.isMinLength(1)),
-  confirmMaximum: Schema.optional(Schema.Boolean),
+  ...TimerTarget.fields,
+  confirmMaximum: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "StartTimerPayload" });
 export class TimelineError extends Schema.TaggedError<TimelineError>()(
   "TimelineError",
@@ -124,23 +146,35 @@ export class TimelineError extends Schema.TaggedError<TimelineError>()(
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+const projectSettingsFields = (values: Readonly<Record<string, string>>) => ({
+  goalType: values.goalType ?? "minimum",
+  goalMinutes: Number(values.goalMinutes ?? "0"),
+  weeklyGoalMinutes: Number(values.weeklyGoalMinutes ?? "0"),
+  color: values.color || defaultProjectColor,
+  ...(values.icon === undefined ? {} : { icon: values.icon }),
+});
 export const decodeProjectForm = (values: Readonly<Record<string, string>>) =>
   Schema.decodeUnknownEffect(ProjectPayload)({
+    ...projectSettingsFields(values),
     name: values.name?.trim(),
-    status: values.status ?? "planned",
-    notes: values.notes?.trim() ?? "",
-    goalType: values.goalType ?? "minimum",
-    goalMinutes: Number(values.goalMinutes ?? "0"),
-    weeklyGoalMinutes: Number(values.weeklyGoalMinutes ?? "0"),
-    color: values.color || defaultProjectColor,
+    status: values.status ?? "todo",
+    notes: values.notes ?? "",
   });
-export const decodeBlockForm = (values: Record<string, string>) =>
-  Schema.decodeUnknownEffect(BlockPayload)({
-    labelId: values.labelId,
+export const decodeProjectSettings = (values: Readonly<Record<string, string>>) =>
+  Schema.decodeUnknownOption(ProjectSettings)(projectSettingsFields(values));
+export const blockReferenceValue = (type: string | null, id: string | null) =>
+  type && id ? `${type}:${id}` : "";
+export const decodeBlockForm = (values: Record<string, string>) => {
+  const reference = values.reference ?? "";
+  const separator = reference.indexOf(":");
+  return Schema.decodeUnknownEffect(BlockPayload)({
+    referenceType: reference === "" ? null : reference.slice(0, separator),
+    referenceId: reference === "" ? null : reference.slice(separator + 1),
     startTime: values.startTime,
     endTime: values.endTime || null,
     notes: values.notes?.trim() ?? "",
   });
+};
 export type TimeLabel = typeof TimeLabel.Type;
 export type TimeBlock = typeof TimeBlock.Type;
 export type LabelPayload = typeof LabelPayload.Type;

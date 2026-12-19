@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 import { PlannerDay } from "@/lib/planner-date";
+import { Status } from "@/lib/status";
 
 export const TaskDate = PlannerDay.annotate({ identifier: "TaskDate" });
 const TaskProjectId = Schema.NullOr(Schema.NonEmptyString).annotate({
@@ -8,31 +9,37 @@ const TaskProjectId = Schema.NullOr(Schema.NonEmptyString).annotate({
 export const ListTasksRequest = Schema.Struct({
   projectId: Schema.optionalKey(Schema.NonEmptyString),
 }).annotate({ identifier: "ListTasksRequest" });
-export const TaskCompletion = Schema.Struct({
-  completed: Schema.Boolean,
-}).annotate({ identifier: "TaskCompletion" });
+export const TaskType = Schema.Literals(["feature", "bug", "chore"])
+  .annotate({ identifier: "TaskType" });
+const OptionalTaskType = Schema.NullOr(TaskType);
+export const noTaskType = "no-type";
+export const taskTypes = { feature: "Feature", bug: "Bug", chore: "Chore" };
+
 export const TaskPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
   date: Schema.NullOr(TaskDate),
   notes: Schema.String.check(Schema.isMaxLength(2000)),
-  projectId: Schema.optional(TaskProjectId),
-  completed: Schema.optionalKey(TaskCompletion.fields.completed),
+  projectId: Schema.optionalKey(TaskProjectId),
+  status: Schema.optionalKey(Status),
+  type: Schema.optionalKey(OptionalTaskType),
 }).annotate({ identifier: "TaskPayload" });
 export const Task = Schema.Struct({
   id: Schema.String,
   ...TaskPayload.fields,
   projectId: TaskProjectId,
-  completed: Schema.Boolean,
+  status: Status,
+  type: OptionalTaskType,
 }).annotate({ identifier: "Task" });
 export const TaskIdParams = Schema.Struct({ id: Schema.String }).annotate({
   identifier: "TaskIdParams",
 });
 export const TaskUpdate = Schema.Struct({
-  title: Schema.optional(TaskPayload.fields.title),
-  date: Schema.optional(TaskPayload.fields.date),
-  notes: Schema.optional(TaskPayload.fields.notes),
-  projectId: Schema.optional(TaskProjectId),
-  completed: Schema.optional(TaskCompletion.fields.completed),
+  title: Schema.optionalKey(TaskPayload.fields.title),
+  date: Schema.optionalKey(TaskPayload.fields.date),
+  notes: Schema.optionalKey(TaskPayload.fields.notes),
+  projectId: Schema.optionalKey(TaskProjectId),
+  status: Schema.optionalKey(Status),
+  type: Schema.optionalKey(OptionalTaskType),
 }).annotate({ identifier: "TaskUpdate" });
 export const UpdateTaskRequest = Schema.Struct({
   ...TaskIdParams.fields,
@@ -44,21 +51,10 @@ export const decodeTaskForm = (values: Record<string, string>) =>
     date: values.date || null,
     notes: values.notes ?? "",
     projectId: values.projectId || null,
-    ...(values.completed === undefined ? {} : {
-      completed: values.completed === "true" ? true
-        : values.completed === "false" ? false
-        : values.completed,
-    }),
+    ...(values.status === undefined ? {} : { status: values.status }),
+    ...(values.type === undefined ? {} : { type: values.type === noTaskType ? null : values.type }),
   });
-export const decodeTaskCompletion = (values: Record<string, string>) =>
-  Schema.decodeUnknownEffect(TaskCompletion)({
-    completed:
-      values.completed === "true"
-        ? true
-        : values.completed === "false"
-          ? false
-          : undefined,
-  });
+
 export class TaskDataError extends Schema.TaggedError<TaskDataError>()(
   "TaskDataError",
   { message: Schema.String, cause: Schema.optional(Schema.Defect()) },

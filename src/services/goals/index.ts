@@ -18,7 +18,7 @@ export class Goals extends Context.Service<Goals>()("Goals", {
       Result: Goal,
       execute: () => sql`
         SELECT id, title, notes, status FROM projects WHERE NOT archived
-        ORDER BY (status = 'achieved'), created_at, id`,
+        ORDER BY (status = 'done'), created_at, id`,
     });
     const getQuery = SqlSchema.findOneOption({
       Request: GoalId,

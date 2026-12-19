@@ -18,6 +18,7 @@ import {
   TimelineError,
   TimelineProjectUpdate,
   TimelineListRequest,
+  defaultProjectIcon,
 } from "./schema";
 
 export class Timeline extends Context.Service<Timeline>()("Timeline", {
@@ -38,23 +39,36 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               }),
         ),
       );
+    const projectColumns = sql`id, title AS name, status, notes, goal_type AS "goalType",
+      goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, icon, archived`;
     const projectList = SqlSchema.findAll({
       Request: TimelineListRequest,
       Result: Project,
       execute: () =>
-        sql`SELECT id, title AS name, status, notes, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM projects ORDER BY created_at, id`,
+        sql`SELECT ${projectColumns} FROM projects ORDER BY created_at, id`,
     });
+    const blockTimes = sql`
+      to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime",
+      to_char(end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "endTime"`;
     const blockList = SqlSchema.findAll({
       Request: TimeBlockListRequest,
       Result: TimeBlock,
       execute: ({ runningOnly }) =>
-        sql`SELECT id, label_id AS "labelId", to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime", to_char(end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "endTime", notes FROM time_blocks WHERE NOT ${runningOnly ?? false} OR end_time IS NULL ORDER BY start_time`,
+        sql`SELECT id, coalesce(task_id, label_id) AS "referenceId",
+          CASE WHEN task_id IS NOT NULL THEN 'task' WHEN label_id IS NOT NULL THEN 'project' END AS "referenceType",
+          ${blockTimes}, notes FROM time_blocks
+          WHERE NOT ${runningOnly ?? false} OR end_time IS NULL ORDER BY start_time`,
+    });
+    const taskById = SqlSchema.findOneOption({
+      Request: TimeId,
+      Result: TimeId,
+      execute: ({ id }) => sql`SELECT id FROM tasks WHERE id = ${id} FOR KEY SHARE`,
     });
     const labelById = SqlSchema.findOneOption({
       Request: TimeId,
       Result: Project,
       execute: ({ id }) =>
-        sql`SELECT id, title AS name, status, notes, goal_type AS "goalType", goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, archived FROM projects WHERE id = ${id}`,
+        sql`SELECT ${projectColumns} FROM projects WHERE id = ${id}`,
     });
     const archiveLabel = SqlSchema.findOneOption({
       Request: TimeId,
@@ -66,22 +80,33 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       Request: TimelineProjectUpdate,
       Result: TimeId,
       execute: ({ id, payload }) =>
-        sql`UPDATE projects SET title = ${payload.name}, notes = coalesce(${payload.notes ?? null}, notes),
-          status = coalesce(${payload.status ?? null}, status), goal_type = ${payload.goalType},
-          goal_minutes = ${payload.goalMinutes}, weekly_goal_minutes = ${payload.weeklyGoalMinutes}, color = ${payload.color}
+        sql`UPDATE projects SET title = coalesce(${payload.name ?? null}, title), notes = coalesce(${payload.notes ?? null}, notes),
+           status = coalesce(${payload.status ?? null}, status), goal_type = coalesce(${payload.goalType ?? null}, goal_type),
+           goal_minutes = coalesce(${payload.goalMinutes ?? null}, goal_minutes),
+           weekly_goal_minutes = coalesce(${payload.weeklyGoalMinutes ?? null}, weekly_goal_minutes),
+           color = coalesce(${payload.color ?? null}, color), icon = coalesce(${payload.icon ?? null}, icon)
           WHERE id = ${id} RETURNING id`,
     });
     const overlappingBlock = SqlSchema.findOneOption({
       Request: TimelineBlockWrite,
       Result: TimeId,
       execute: ({ id, payload }) =>
-        sql`SELECT id FROM time_blocks WHERE id <> ${id} AND start_time < coalesce(${payload.endTime}::timestamptz, 'infinity'::timestamptz) AND coalesce(end_time, 'infinity'::timestamptz) > ${payload.startTime}::timestamptz LIMIT 1`,
+        sql`SELECT id FROM time_blocks WHERE id <> ${id}
+          AND start_time < coalesce(${payload.endTime}::timestamptz, 'infinity'::timestamptz)
+          AND coalesce(end_time, 'infinity'::timestamptz) > ${payload.startTime}::timestamptz
+          AND NOT EXISTS (
+            SELECT 1 FROM time_blocks WHERE id = ${id} AND start_time = ${payload.startTime}::timestamptz
+              AND end_time IS NOT DISTINCT FROM ${payload.endTime}::timestamptz
+          ) LIMIT 1`,
     });
     const updateBlock = SqlSchema.findOneOption({
       Request: TimelineBlockWrite,
       Result: TimeId,
       execute: ({ id, payload }) =>
-        sql`UPDATE time_blocks SET label_id = ${payload.labelId}, start_time = ${payload.startTime}::timestamptz, end_time = ${payload.endTime}::timestamptz, notes = ${payload.notes} WHERE id = ${id} RETURNING id`,
+        sql`UPDATE time_blocks SET label_id = ${payload.referenceType === "project" ? payload.referenceId : null},
+          task_id = ${payload.referenceType === "task" ? payload.referenceId : null},
+          start_time = ${payload.startTime}::timestamptz, end_time = ${payload.endTime}::timestamptz,
+          notes = ${payload.notes} WHERE id = ${id} RETURNING id`,
     });
     const runningBlockStart = SqlSchema.findOneOption({
       Request: TimelineListRequest,
@@ -100,11 +125,15 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
     const listLabels = (input: typeof TimelineListRequest.Type) =>
       listProjects(input).pipe(
         Effect.map((projects) =>
-          projects.map(({ status: _status, notes: _notes, ...tracking }) => tracking),
+          projects.map(({ status: _status, notes: _notes, icon: _icon, ...tracking }) => tracking),
         ),
       );
     const listBlocks = (input: typeof TimeBlockListRequest.Type) =>
       protect(blockList(input));
+    const patchProject = Effect.fn("Timeline.patchProject")(function* (input: typeof TimelineProjectUpdate.Type) {
+      const updated = yield* updateProject(input);
+      if (Option.isNone(updated)) return yield* fail("Project not found.");
+    }, protect);
     const saveProject = Effect.fn("Timeline.saveProject")(function* (input: {
       id?: string | undefined;
       payload: typeof ProjectWrite.Type;
@@ -113,12 +142,12 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         input.payload,
       );
       if (input.id) {
-        const updated = yield* updateProject({ id: input.id, payload });
-        if (Option.isNone(updated)) return yield* fail("Project not found.");
+        yield* patchProject({ id: input.id, payload });
       } else
-        yield* sql`INSERT INTO projects (id, title, notes, status, goal_type, goal_minutes, weekly_goal_minutes, color)
-          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? ""}, ${payload.status ?? "planned"},
-            ${payload.goalType}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color})`;
+        yield* sql`INSERT INTO projects (id, title, notes, status, goal_type, goal_minutes, weekly_goal_minutes, color, icon)
+          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? ""}, ${payload.status ?? "todo"},
+            ${payload.goalType}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color},
+            ${payload.icon ?? defaultProjectIcon})`;
     }, protect);
     const saveLabel = ({ id, payload }: { id?: string; payload: LabelPayload }) =>
       saveProject({ id, payload: { ...payload, goalType: payload.goalType ?? "minimum" } });
@@ -155,11 +184,18 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                     : instantIso(localTimestampMillis(decoded.endTime)),
               };
               yield* lock;
-              const label = yield* labelById({ id: payload.labelId });
-              if (Option.isNone(label))
-                return yield* fail("Choose an existing project.");
-              if (label.value.archived && !input.id)
-                return yield* fail("Choose an active project.");
+              const { referenceId, referenceType } = payload;
+              if (!input.id && referenceId === null)
+                return yield* fail("Choose a project or a task.");
+              if (referenceId !== null && referenceType === "project") {
+                const label = yield* labelById({ id: referenceId });
+                if (Option.isNone(label))
+                  return yield* fail("Choose an existing project.");
+                if (label.value.archived && !input.id)
+                  return yield* fail("Choose an active project.");
+              }
+              if (referenceId !== null && referenceType === "task" && Option.isNone(yield* taskById({ id: referenceId })))
+                return yield* fail("Choose an existing task.");
               const overlapping = yield* overlappingBlock({
                 id: input.id ?? "",
                 payload,
@@ -172,8 +208,13 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                 const updated = yield* updateBlock({ id: input.id, payload });
                 if (Option.isNone(updated))
                   return yield* fail("Time block not found.");
-              } else
-                yield* sql`INSERT INTO time_blocks (id, label_id, start_time, end_time, notes) VALUES (${yield* random.uuidV7()}, ${payload.labelId}, ${payload.startTime}::timestamptz, ${payload.endTime}::timestamptz, ${payload.notes})`;
+              } else {
+                yield* sql`INSERT INTO time_blocks (id, label_id, task_id, start_time, end_time, notes)
+                  VALUES (${yield* random.uuidV7()},
+                    ${referenceType === "project" ? referenceId : null},
+                    ${referenceType === "task" ? referenceId : null},
+                    ${payload.startTime}::timestamptz, ${payload.endTime}::timestamptz, ${payload.notes})`;
+              }
             }),
           ),
         ),
@@ -184,21 +225,18 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
           sql.withTransaction(
             Effect.gen(function* () {
               yield* lock;
-              const label = yield* labelById({ id: input.labelId });
-              if (Option.isNone(label) || label.value.archived)
-                return yield* fail("Choose an active project.");
+              const { referenceId, referenceType } = input;
               const clockTime = yield* Clock.currentTimeMillis;
-              if (!input.confirmMaximum) {
-                const warning = maximumWarning(
-                  label.value,
-                  yield* listBlocks({}),
-                  clockTime,
-                );
-                if (warning)
-                  return yield* new TimelineError({
-                    message: warning,
-                    maximumReached: true,
-                  });
+              if (referenceType === "project") {
+                const project = yield* labelById({ id: referenceId });
+                if (Option.isNone(project) || project.value.archived)
+                  return yield* fail("Choose an active project.");
+                if (!input.confirmMaximum) {
+                  const warning = maximumWarning(project.value, yield* listBlocks({}), clockTime);
+                  if (warning) return yield* new TimelineError({ message: warning, maximumReached: true });
+                }
+              } else if (Option.isNone(yield* taskById({ id: referenceId }))) {
+                return yield* fail("Choose an existing task.");
               }
               const running = yield* runningBlockStart({});
               const now = instantIso(
@@ -207,7 +245,9 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                   : clockTime,
               );
               yield* sql`UPDATE time_blocks SET end_time = ${now}::timestamptz WHERE end_time IS NULL`;
-              yield* sql`INSERT INTO time_blocks (id, label_id, start_time) VALUES (${yield* random.uuidV7()}, ${input.labelId}, ${now}::timestamptz)`;
+              yield* sql`INSERT INTO time_blocks (id, label_id, task_id, start_time)
+                VALUES (${yield* random.uuidV7()}, ${referenceType === "project" ? referenceId : null},
+                  ${referenceType === "task" ? referenceId : null}, ${now}::timestamptz)`;
             }),
           ),
         ),
@@ -249,6 +289,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
     return {
       listProjects,
       saveProject,
+      patchProject,
       listLabels,
       listBlocks,
       saveLabel,

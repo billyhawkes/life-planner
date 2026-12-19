@@ -10,7 +10,7 @@ import {
   duration,
   weekDays,
 } from "@/services/timeline/helpers";
-import type { TimeBlock } from "@/services/timeline/schema";
+import { blockReferenceValue, type TimeBlock } from "@/services/timeline/schema";
 import {
   adjustedTimes,
   timelineStep,
@@ -48,7 +48,7 @@ const editBlock = (block: TimeBlock, timeZone: string) => ({
   kind: "block" as const,
   id: block.id,
   fields: {
-    labelId: block.labelId,
+    reference: blockReferenceValue(block.referenceType, block.referenceId),
     ...editorTimes(block.startTime, block.endTime, timeZone),
     notes: block.notes,
   },
@@ -88,7 +88,8 @@ const saveRange = <Msg>(
     Action.AdjustBlock({
       id: block.id,
       payload: {
-        labelId: block.labelId,
+        referenceType: block.referenceType,
+        referenceId: block.referenceId,
         notes: block.notes,
         startTime: instantIso(nextStart),
         endTime: instantIso(nextEnd),
@@ -205,7 +206,7 @@ const dayGrid = <Msg>(
                 )
                 .attr("aria-hidden", "true")
                 .children(label),
-            selected &&
+            (selected || options.allTasks.length > 0) &&
               Button(h, {
                 props: { disabled: options.busy },
                 onPress: options.edit({
@@ -234,8 +235,9 @@ const dayGrid = <Msg>(
         if (from >= end || until <= start) return [];
         const top = position(Math.max(from, start));
         const bottom = position(Math.min(until, end));
-        const label = labels.find(({ id }) => id === block.labelId);
-        const name = label?.name ?? "Time block";
+        const label = block.referenceType === "project" ? labels.find(({ id }) => id === block.referenceId) : undefined;
+        const task = block.referenceType === "task" ? options.allTasks.find(({ id }) => id === block.referenceId) : undefined;
+        const name = task?.title ?? label?.name ?? "Time block";
         const color =
           label && /^#[0-9a-f]{6}$/i.test(label.color)
             ? label.color
@@ -244,6 +246,7 @@ const dayGrid = <Msg>(
         const running = block.endTime === null;
         const length = duration(blockMinutes(block, day, now, timeZone));
         const detail = `${range}, ${length}${running ? ", running" : ""}`;
+        const title = task && block.notes ? `${task.title}: ${block.notes}` : block.notes || name;
         const edit = Button(h, {
           props: { disabled: options.busy },
           onPress: options.edit(editBlock(block, timeZone)),
@@ -253,11 +256,11 @@ const dayGrid = <Msg>(
             "size-full cursor-pointer overflow-hidden rounded-[inherit] ps-3 pe-[0.4rem] py-[0.15rem] text-start data-[time-drag]:touch-none data-[time-drag]:cursor-grab",
             running ? "block" : "flex flex-col items-stretch",
           )
-          .attr("aria-label", `Edit ${block.notes || name}: ${detail}`)
+          .attr("aria-label", `Edit ${title}: ${detail}`)
           .children(
             h.strong
               .class("block shrink-0 truncate text-xs leading-3")
-              .children(block.notes || name),
+              .children(task?.title ?? (block.notes || name)),
             !running &&
               h.small
                 .class(
@@ -266,7 +269,8 @@ const dayGrid = <Msg>(
                 .children(
                   h.span.class("whitespace-nowrap").children(range),
                   h.span.class("whitespace-nowrap").children(length),
-                  block.notes && h.span.class("min-w-0").children(name),
+                  task && block.notes && h.span.class("min-w-0").children(block.notes),
+                  label && block.notes && h.span.class("min-w-0").children(label.name),
                 ),
           );
         const completed = block.endTime !== null && !options.busy;
@@ -337,13 +341,14 @@ const dayGrid = <Msg>(
 
 const addTime = <Msg>(h: Html.H<Msg>, date: string, options: Options<Msg>) => {
   const label = options.data.projects.find((label) => !label.archived);
+  const unavailable = !label && options.allTasks.length === 0;
   return addRecord(
     h,
     options,
     createEditor("block", date, label?.id),
     "Add time",
-    { unavailable: !label },
-  ).attr("title", label ? undefined : "Add a project before logging time.");
+    { unavailable },
+  ).attr("title", unavailable ? "Add a project or task before logging time." : undefined);
 };
 
 export const dayTimeline = <Msg>(

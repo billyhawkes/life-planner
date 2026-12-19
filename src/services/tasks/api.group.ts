@@ -6,7 +6,7 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-import { Task, TaskCompletion, TaskIdParams, TaskPayload, TaskUpdate } from "./schema";
+import { Task, TaskIdParams, TaskPayload, TaskUpdate } from "./schema";
 
 export const TasksApiGroup = HttpApiGroup.make("tasks")
   .add(
@@ -29,14 +29,6 @@ export const TasksApiGroup = HttpApiGroup.make("tasks")
       success: Task,
       error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
     }).annotate(OpenApi.Summary, "Edit, schedule, complete or reopen a task"),
-  )
-  .add(
-    HttpApiEndpoint.put("completeTask", "/api/tasks/:id/completion", {
-      params: TaskIdParams,
-      payload: TaskCompletion,
-      success: Task,
-      error: [HttpApiError.NotFound, HttpApiError.InternalServerError],
-    }).annotate(OpenApi.Summary, "Complete or reopen a task"),
   )
   .add(
     HttpApiEndpoint.delete("deleteTask", "/api/tasks/:id", {

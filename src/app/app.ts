@@ -1,9 +1,9 @@
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
-import { AlertDialog } from "effect/ui/kit";
+import { AlertDialog, Tooltip } from "effect/ui/kit";
 import { Clock, Effect, Option, Schema, Stream } from "effect";
 import { Loading } from "@krak-stack/registry/loading/html";
-import { CircleAlert, CloudCheck, Download, FolderOpen, Inbox, LoaderCircle, RefreshCw } from "@krak-stack/registry/lucide-effect";
+import { CircleAlert, CloudCheck, Download, FolderOpen, Inbox, ListTodo, LoaderCircle, RefreshCw, StickyNote } from "@krak-stack/registry/lucide-effect";
 import { SidebarLayout } from "@krak-stack/registry/sidebar-layout/html";
 import { ThemeSwitcher } from "@krak-stack/registry/theme-switcher/html";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
@@ -22,17 +22,19 @@ import {
   Button,
   buttonVariants,
 } from "@/components/effectcn/button";
-import { editorForm, editorPageActions, markdownEditorFields, modal, names, taskProperties } from "@/components/editor";
-import { RecordIcon } from "@/components/record-icon";
+import { TooltipPopup, TooltipPositioner } from "@/components/effectcn/tooltip";
+import { editorForm, editorPageActions, editorTrash, markdownEditorFields, modal, names, taskProperties } from "@/components/editor";
+import { LucideIconView, RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
-import { CreateMenu, headerCreateMenuKey, projectEditor, recordListSkeleton } from "@/components/records";
+import { CreateMenu, addRecord, createEditor, headerCreateMenuKey, projectEditor, recordListSkeleton } from "@/components/records";
+import { projectTable, taskTable } from "@/components/planner-tables";
 import { formatCalendarDay, instantMillis, plannerDate } from "@/lib/planner-date";
 import { blockFormInstants, CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, RetryTimeline, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
-import { decodeBlockForm, decodeProjectForm, TimelineError } from "@/services/timeline/schema";
+import { blockReferenceValue, decodeBlockForm, decodeProjectForm, decodeProjectSettings, TimelineError, TimerTarget } from "@/services/timeline/schema";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { CreateTask, DeleteTask, RetryTasks, TaskQuery, UpdateTask } from "@/services/tasks/client";
 import { decodeTaskForm } from "@/services/tasks/schema";
-import { CreateNote, DeleteNote, NoteQuery, UpdateNote } from "@/services/notes/client";
+import { CreateNote, DeleteNote, NoteQuery, RetryNotes, UpdateNote } from "@/services/notes/client";
 import { decodeNoteForm } from "@/services/notes/schema";
 import { CompleteHabit, CreateHabit, DeleteHabit, HabitQuery, RetryHabits, UpdateHabit } from "@/services/habits/client";
 import { decodeHabitForm } from "@/services/habits/schema";
@@ -62,7 +64,7 @@ import { habitScheduleFor, timelineScope, workoutScheduleFor, workoutStatsFor, t
 import { Action, DeleteTarget, Editor, backgroundRecordKey, deleteTargetFor, recordKey, taskEditor } from "./editor-state";
 import { ApplyTheme, PlannerTheme } from "./theme";
 import { labels, sidebarBrand, sidebarGroups } from "./sidebar";
-import { AutosaveDraft, decodeNoteChanges, decodeTaskChanges, WarnBeforeLeaving } from "./autosave";
+import { AutosaveDraft, decodeNoteChanges, decodeProjectChanges, decodeTaskChanges, isProjectDetail, WarnBeforeLeaving } from "./autosave";
 
 const autosaveResult = {
   key: Schema.String,
@@ -73,7 +75,7 @@ const autosaveResult = {
 const timedAutosaveResult = { ...autosaveResult, startedAt: Schema.Number };
 
 const Message = UiSchema.TaggedEnum({
-  RequestedRetry: { source: Schema.Literals(["timeline", "habits", "workouts"]) },
+  RequestedRetry: { source: Schema.Literals(["timeline", "habits", "workouts", "notes"]) },
   RequestedTaskRetry: {},
   Routed: { route: PlannerRoute },
   ChangedStatsFilter: {
@@ -81,6 +83,7 @@ const Message = UiSchema.TaggedEnum({
   },
   Edit: { editor: Editor },
   OpenNote: { id: Schema.String },
+  OpenRecordPage: { kind: Schema.Literals(["task", "project"]), id: Schema.String },
   NoteCreated: { id: Schema.String },
   NoteDeleted: { id: Schema.String },
   CreateBudget: { kind: BudgetCreateKind },
@@ -89,14 +92,17 @@ const Message = UiSchema.TaggedEnum({
   WorkoutImportBusy: { busy: Schema.Boolean },
   ChangedEditorField: { name: Schema.String, value: Schema.String },
   ChangedTaskPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
+  ChangedProjectPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
   ChangedNote: { id: Schema.String, fields: Schema.Record(Schema.String, Schema.String) },
   AutosaveDue: { key: Schema.String, revision: Schema.Number, startedAt: Schema.Number },
   AutosaveResponded: timedAutosaveResult,
   AutosaveSettled: autosaveResult,
   RetryAutosave: { key: Schema.String },
   ToggledProjectSettings: { open: Schema.Boolean },
+  SaveProjectSettings: { id: Schema.String, fields: Editor.fields.fields },
+  ProjectSettingsSaved: { id: Schema.String },
   CloseEditor: {},
-  ExpandTaskEditor: { id: Schema.String },
+  ExpandEditor: { kind: Schema.Literals(["task", "project"]), id: Schema.String },
   EditorExited: {},
   CloseConfirmation: {},
   ConfirmationExited: {},
@@ -105,8 +111,9 @@ const Message = UiSchema.TaggedEnum({
   Confirmed: {},
   DeleteRequested: { target: DeleteTarget },
   TimerCancelRequested: { id: Schema.String },
-  TimerLimitReached: { labelId: Schema.String, message: Schema.String },
-  Saved: { notice: Schema.String, deletedTaskId: Schema.optionalKey(Schema.String) },
+  TimerLimitReached: { target: TimerTarget, message: Schema.String },
+  TimerSaved: {},
+  Saved: { notice: Schema.String, deletedRecord: Schema.optionalKey(DeleteTarget) },
   BudgetImported: { notice: Schema.String },
   BudgetBusyChanged: { busy: Schema.Boolean },
   SaveFailed: { message: Schema.String },
@@ -176,7 +183,7 @@ const withoutAutosave = (drafts: Readonly<Record<string, AutosaveDraft>>, key: s
 
 const TimerPrompt = UiSchema.TaggedEnum({
   Discard: { id: Schema.String },
-  Limit: { labelId: Schema.String, message: Schema.String },
+  Limit: { target: TimerTarget, message: Schema.String },
 });
 
 const dayTitle = (day: string) =>
@@ -252,11 +259,12 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
   const failed = (message: string) => key
     ? Message.RecordSettled({ key, error: message })
     : Message.SaveFailed({ message });
+  const isTimer = action._tag === "Start" || action._tag === "Stop" || action._tag === "CancelTimer";
   const result = Command.match({
-    onSuccess: () => succeeded(""),
+    onSuccess: () => isTimer ? Message.TimerSaved() : succeeded(""),
     onFailure: (error: unknown) => error instanceof TimelineError
       ? action._tag === "Start" && !action.confirmMaximum && error.maximumReached
-        ? Message.TimerLimitReached({ labelId: action.labelId, message: error.message })
+        ? Message.TimerLimitReached({ target: action, message: error.message })
         : failed(error.message)
       : failed("The change could not be saved. Please try again."),
   });
@@ -295,7 +303,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
       const args = { params: { id: action.id } };
       switch (action.kind) {
         case "task": return DeleteTask.make(args).pipe(Command.match({
-          onSuccess: () => Message.Saved({ notice: "", deletedTaskId: action.id }),
+           onSuccess: () => Message.Saved({ notice: "", deletedRecord: { kind: "task", id: action.id } }),
           onFailure: () => failed("The task could not be deleted. Please try again."),
         }));
         case "note": return DeleteNote.make(args).pipe(Command.match({
@@ -304,11 +312,16 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
         }));
         case "habit": return DeleteHabit.make(args).pipe(result);
         case "workout": return DeleteWorkout.make(args).pipe(result);
-        case "project": return DeleteProject.make(args).pipe(result);
+        case "project": return DeleteProject.make(args).pipe(Command.match({
+          onSuccess: () => Message.Saved({ notice: "", deletedRecord: { kind: "project", id: action.id } }),
+          onFailure: (error) => failed(error instanceof TimelineError ? error.message : "The project could not be deleted. Please try again."),
+        }));
         case "block": return DeleteBlock.make(args).pipe(result);
       }
     }
     case "UpdateTask": return UpdateTask.make({ params: { id: action.id }, payload: action.payload }).pipe(result);
+    case "UpdateProjectStatus":
+      return UpdateProject.make({ params: { id: action.id }, payload: { status: action.status } }).pipe(result);
     case "CompleteHabit": return CompleteHabit.make({
       id: action.id, date: action.date, completed: action.completed, schedule: habitScheduleFor(route, today),
     }).pipe(result);
@@ -318,7 +331,10 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
     case "AdjustBlock": return UpdateBlock.make({
       id: action.id, payload: action.payload, scope: timelineScope(route),
     }).pipe(result);
-    case "Start": return StartTimer.make({ payload: { labelId: action.labelId, confirmMaximum: action.confirmMaximum } }).pipe(result);
+    case "Start": {
+      const { _tag, ...payload } = action;
+      return StartTimer.make({ payload }).pipe(result);
+    }
     case "Stop": return StopTimer.make({ params: { id: action.id } }).pipe(result);
     case "CancelTimer": return CancelTimer.make({ params: { id: action.id } }).pipe(result);
   }
@@ -356,6 +372,7 @@ export const App = Html.component({
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
     projectSettingsOpen: Schema.Boolean,
+    projectPageSettings: Editor.fields.fields,
     theme: PlannerTheme,
   }).annotate({ identifier: "LifePlannerModel" }),
   message: Message,
@@ -363,12 +380,17 @@ export const App = Html.component({
     notes: {
       query: NoteQuery,
       restore: false,
-      args: ({ model }) => model.route._tag === "note" && model.route.params.id !== newNoteId ? {} : undefined,
+      args: ({ model }) => model.route._tag === "dashboard" ||
+        (model.route._tag === "note" && model.route.params.id !== newNoteId) ? {} : undefined,
     },
     tasks: {
       query: TaskQuery,
       restore: false,
-      args: ({ model }) => ["workouts", "budgets", "budgetImport", "assets", "notes", "note"].includes(model.route._tag) ? undefined : {},
+      args: ({ model }) =>
+        model.editor?.kind !== "block" &&
+        ["workouts", "budgets", "budgetImport", "assets", "notes", "note", "projects"].includes(model.route._tag)
+          ? undefined
+          : {},
     },
     timeline: {
       query: TimelineQuery,
@@ -419,6 +441,7 @@ export const App = Html.component({
     timeZone: props.timeZone,
     openMenu: null,
     projectSettingsOpen: false,
+    projectPageSettings: {},
     theme: props.theme ?? "system",
   }),
   subscriptions: ({ model }) => [
@@ -444,18 +467,27 @@ export const App = Html.component({
     RequestedRetry: ($, { source }) => {
       if (source === "timeline") return $.run(RetryTimeline.make({ scope: timelineScope($.model.route) }));
       if (source === "workouts") return $.run(RefreshWorkouts.make({}));
+      if (source === "notes") return $.run(RetryNotes.make({}));
       const args = habitScheduleFor($.model.route, plannerDate($.model.now, $.model.timeZone));
       return args ? $.run(RetryHabits.make(args)) : $.model;
     },
-    Routed: ($, { route }) =>
-      $.evolve({
+    Routed: ($, { route }) => {
+      const { editor, editorClosing, projectSettingsOpen } = $.model;
+      const projectEditor = route._tag === "project" && editor?.kind === "project" &&
+        editor.id === route.params.id && !editorClosing ? editor : null;
+      return $.evolve({
         route,
-        editorClosing: $.model.editor !== null,
+        projectSettingsOpen: projectEditor !== null && projectSettingsOpen,
+        projectPageSettings: projectEditor === null ? {} : Object.fromEntries(
+          Object.entries(projectEditor.fields).filter(([name]) => !isProjectDetail(name)),
+        ),
+        editorClosing: editor !== null,
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         recordError: "",
         openMenu: null,
-      }),
+      });
+    },
     ChangedStatsFilter: ($, { search }) =>
       $.model.route._tag === "workouts"
         ? $.run(
@@ -487,6 +519,13 @@ export const App = Html.component({
     },
     OpenNote: ($, { id }) =>
       $.run(Router.push(PlannerRoute, PlannerRoute.note({ params: { id } })).pipe(Command.asNoop)),
+    OpenRecordPage: ($, { kind, id }) => {
+      const params = { id };
+      return kind === "project"
+        ? $.run(Router.push(PlannerRoute, PlannerRoute.project({ params })).pipe(Command.asNoop))
+        : $.evolve({ taskPageOrigin: { id, route: $.model.route } })
+          .run(Router.push(PlannerRoute, PlannerRoute.task({ params })).pipe(Command.asNoop));
+    },
     NoteCreated: ($, { id }) => {
       const { route } = $.model;
       const next = $.evolve({
@@ -531,12 +570,37 @@ export const App = Html.component({
       $.model.workoutImportBusy ? $.model : $.evolve({ workoutImport: open }),
     WorkoutImportBusy: ($, { busy }) => $.evolve({ workoutImportBusy: busy }),
     ToggledProjectSettings: ($, { open }) => $.evolve({ projectSettingsOpen: open }),
+    SaveProjectSettings: ($, { id, fields }) => {
+      const { editor, busy, editorClosing, projectSettingsOpen, route } = $.model;
+      const inDialog = editor?.kind === "project" && editor.id === id && !editorClosing;
+      const onPage = route._tag === "project" && route.params.id === id && (!editor || editorClosing);
+      if (busy || !projectSettingsOpen || (!inDialog && !onPage)) return $.model;
+      const payload = decodeProjectSettings(fields);
+      if (payload._tag === "None") return $.evolve({ error: "Check the additional settings and try again." });
+      return $.evolve({ busy: true, error: "" }).run(
+        UpdateProject.make({ params: { id }, payload: payload.value }).pipe(Command.match({
+          onSuccess: () => Message.ProjectSettingsSaved({ id }),
+          onFailure: (error) => Message.SaveFailed({
+            message: error instanceof TimelineError ? error.message : "Could not save project settings. Try again.",
+          }),
+        })),
+      );
+    },
+    ProjectSettingsSaved: ($, { id }) => {
+      const { route, editor } = $.model;
+      return $.evolve({
+        busy: false,
+        error: "",
+        ...(route._tag === "project" && route.params.id === id && !editor ? { projectPageSettings: {} } : {}),
+      });
+    },
     ChangedEditorField: ($, { name, value }) => {
       const { editor, editorClosing, busy } = $.model;
       if (!editor || editorClosing || busy || editor.fields[name] === value) return $.model;
       const updated = { ...editor, fields: { ...editor.fields, [name]: value } };
-      if (editor.kind !== "task" || editor.id === null) return $.evolve({ editor: updated });
-      const autosave = queueAutosave($.model, "task", editor.id, { [name]: value });
+      if (editor.id === null || (editor.kind !== "task" && (editor.kind !== "project" || !isProjectDetail(name))))
+        return $.evolve({ editor: updated });
+      const autosave = queueAutosave($.model, editor.kind, editor.id, { [name]: value });
       return $.evolve({ editor: updated, ...autosave.changes }).run(autosave.command);
     },
     ChangedNote: ($, { id, fields }) => {
@@ -549,6 +613,13 @@ export const App = Html.component({
       const autosave = queueAutosave($.model, "task", id, { [name]: value });
       return $.evolve(autosave.changes).run(autosave.command);
     },
+    ChangedProjectPageField: ($, { id, name, value }) => {
+      if ($.model.busy || $.model.route._tag !== "project" || $.model.route.params.id !== id) return $.model;
+      if (!isProjectDetail(name))
+        return $.evolve({ projectPageSettings: { ...$.model.projectPageSettings, [name]: value } });
+      const autosave = queueAutosave($.model, "project", id, { [name]: value });
+      return $.evolve(autosave.changes).run(autosave.command);
+    },
     AutosaveDue: ($, { key, revision, startedAt }) => {
       const draft = $.model.autosaves[key];
       if (!draft || draft.revision !== revision || draft.status !== "waiting" ||
@@ -559,9 +630,11 @@ export const App = Html.component({
         onFailure: () => Message.AutosaveResponded({ ...attempt, failed: true }),
       });
       const params = { id: draft.id };
-      const command = draft.kind === "task"
-        ? Option.map(decodeTaskChanges(draft.fields), (payload) => UpdateTask.make({ params, payload }).pipe(result))
-        : Option.map(decodeNoteChanges(draft.fields), (payload) => UpdateNote.make({ params, payload }).pipe(result));
+       const command = draft.kind === "task"
+         ? Option.map(decodeTaskChanges(draft.fields), (payload) => UpdateTask.make({ params, payload }).pipe(result))
+         : draft.kind === "project"
+           ? Option.map(decodeProjectChanges(draft.fields), (payload) => UpdateProject.make({ params, payload }).pipe(result))
+           : Option.map(decodeNoteChanges(draft.fields), (payload) => UpdateNote.make({ params, payload }).pipe(result));
       if (command._tag === "None") {
         return $.evolve({ autosaves: { ...$.model.autosaves, [key]: { ...draft, status: "invalid" } } });
       }
@@ -600,9 +673,12 @@ export const App = Html.component({
       $.model.busy || $.model.workoutImportBusy || !$.model.editor || $.model.editorClosing
         ? $.model
         : $.evolve({ editorClosing: true, openMenu: null, error: "" }),
-    ExpandTaskEditor: ($, { id }) => {
+    ExpandEditor: ($, { kind, id }) => {
       const { route, editor, editorClosing, busy } = $.model;
-      if (busy || editorClosing || editor?.kind !== "task" || editor.id !== id) return $.model;
+      if (busy || editorClosing || editor?.kind !== kind || editor.id !== id) return $.model;
+      if (kind === "project") {
+        return $.run(Router.push(PlannerRoute, PlannerRoute.project({ params: { id } })).pipe(Command.asNoop));
+      }
       return $.evolve({ taskPageOrigin: { id, route }, openMenu: null }).run(
         Router.push(PlannerRoute, PlannerRoute.task({ params: { id } })).pipe(Command.asNoop),
       );
@@ -687,11 +763,11 @@ export const App = Html.component({
             openMenu: null,
             error: "",
           }),
-    TimerLimitReached: ($, { labelId, message }) =>
+    TimerLimitReached: ($, { target, message }) =>
       $.evolve({
         busy: false,
         deleteTarget: null,
-        timerPrompt: TimerPrompt.Limit({ labelId, message }),
+        timerPrompt: TimerPrompt.Limit({ target, message }),
         confirmationClosing: false,
       }),
     Confirmed: ($) => {
@@ -701,7 +777,7 @@ export const App = Html.component({
           ? Action.CancelTimer({ id: timerPrompt.id })
           : timerPrompt?._tag === "Limit"
             ? Action.Start({
-                labelId: timerPrompt.labelId,
+                 ...timerPrompt.target,
                 confirmMaximum: true,
               })
             : deleteTarget && Action.Delete(deleteTarget);
@@ -711,7 +787,12 @@ export const App = Html.component({
       const command = mutate(target, $.model.route, plannerDate($.model.now, $.model.timeZone));
       return command ? $.evolve({ busy: true, error: "" }).run(command) : $.model;
     },
-    Saved: ($, { notice, deletedTaskId }) => {
+    TimerSaved: ($) => $.evolve({
+      busy: false,
+      confirmationClosing: $.model.timerPrompt !== null,
+      error: "",
+    }),
+    Saved: ($, { notice, deletedRecord }) => {
       const next = $.evolve({
         busy: false,
         workoutImportBusy: false,
@@ -719,12 +800,14 @@ export const App = Html.component({
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         notice,
-        autosaves: deletedTaskId === undefined ? $.model.autosaves
-          : withoutAutosave($.model.autosaves, recordKey("task", deletedTaskId)),
+        autosaves: deletedRecord === undefined ? $.model.autosaves
+          : withoutAutosave($.model.autosaves, recordKey(deletedRecord.kind, deletedRecord.id)),
       });
       const { route, taskPageOrigin } = $.model;
-      return route._tag === "task" && route.params.id === deletedTaskId
-        ? next.run(Router.replace(PlannerRoute, taskPageOrigin?.id === deletedTaskId
+      if (deletedRecord?.kind === "project" && route._tag === "project" && route.params.id === deletedRecord.id)
+        return next.run(Router.replace(PlannerRoute, PlannerRoute.projects()).pipe(Command.asNoop));
+      return deletedRecord?.kind === "task" && route._tag === "task" && route.params.id === deletedRecord.id
+        ? next.run(Router.replace(PlannerRoute, taskPageOrigin?.id === deletedRecord.id
             ? taskPageOrigin.route : PlannerRoute.dashboard()).pipe(Command.asNoop))
         : next;
     },
@@ -741,10 +824,39 @@ export const App = Html.component({
   },
   view: (h, model) => {
     const { editor } = model;
-    const markdownEditor = editor?.kind === "task" || editor?.kind === "note";
+    const markdownEditor = editor?.kind === "task" || editor?.kind === "note" || editor?.kind === "project";
+    const editorSaveError = (key: string, label: string, detail: string, retry?: typeof Message.Type) =>
+      Tooltip(h, {
+        key,
+        props: { open: model.openMenu === key, describesTrigger: true, side: "bottom" },
+        onEmit: (event) => {
+          if (event._tag === "RequestedOpen") return Message.RequestedOpenPlannerMenu({ key });
+          if (event._tag === "RequestedClose") return Message.RequestedClosePlannerMenu({ key });
+        },
+        view: (tooltip) => h.span.class("inline-flex shrink-0").children(
+          Button(h, {
+            element: tooltip.trigger(h.button),
+            variant: "ghost",
+            size: "icon-sm",
+            class: "text-destructive",
+            props: { type: "button" },
+            onPress: retry ?? Message.RequestedOpenPlannerMenu({ key }),
+          }).attr("aria-label", label).children(retry ? RefreshCw(h) : CircleAlert(h)),
+          h.span.class("sr-only").attr("role", "status").children(detail),
+          TooltipPositioner(h, tooltip).children(TooltipPopup(h, tooltip).children(detail)),
+        ),
+      });
     const autosaveIndicator = (kind: AutosaveDraft["kind"], id: string) => {
       const key = recordKey(kind, id);
       const status = displayedAutosaveStatus(model.autosaves[key]);
+      if (kind !== "note" && status === "invalid") {
+        return editorSaveError(`sync:${key}`, "Unsaved changes",
+          kind === "task" ? "Check the task title and notes." : "Check the project name and notes.");
+      }
+      if (kind !== "note" && status === "failed") {
+        return editorSaveError(`sync:${key}`, "Retry saving changes", "Could not save. Retry saving changes.",
+          Message.RetryAutosave({ key }));
+      }
       if (status === "failed") {
         return Button(h, {
           variant: "ghost",
@@ -763,11 +875,11 @@ export const App = Html.component({
           h.span.class("sr-only").children(label),
         );
     };
-    const autosaveFeedback = (kind: AutosaveDraft["kind"], id: string) => {
-      switch (displayedAutosaveStatus(model.autosaves[recordKey(kind, id)])) {
+    const noteAutosaveFeedback = (id: string) => {
+      switch (displayedAutosaveStatus(model.autosaves[recordKey("note", id)])) {
         case "invalid":
           return h.p.class("text-sm text-destructive").attr("role", "alert")
-            .children(kind === "note" ? "Enter a name to save this note." : "Check the title and notes to save this task.");
+            .children("Enter a name to save this note.");
         case "failed":
           return h.p.class("text-sm text-destructive").attr("role", "alert").children("Changes could not be saved.");
         default:
@@ -783,9 +895,8 @@ export const App = Html.component({
     const { timeline, tasks: taskResult, habits, workouts, stats } = h.queries;
     const search = (model.route._tag === "dashboard" ? model.route.search.search ?? "" : schedule?.search ?? "")
       .trim().toLowerCase();
-    const tasks = taskResult._tag === "Success"
-      ? taskResult.value.filter((task) => `${task.title} ${task.notes}`.toLowerCase().includes(search))
-      : [];
+    const allTasks = taskResult._tag === "Success" ? taskResult.value : [];
+    const tasks = allTasks.filter((task) => `${task.title} ${task.notes}`.toLowerCase().includes(search));
     const occurrences = habits._tag === "Success"
       ? habits.value.filter(({ habit, completed }) =>
           `${habit.name} ${habit.notes} ${completed ? "completed" : "planned"}`.toLowerCase().includes(search),
@@ -831,18 +942,20 @@ export const App = Html.component({
         : Loading(h, { key, props: { variant: "inline", label } });
     const projectId = model.route._tag === "project" ? model.route.params.id : undefined;
     const project = data.projects.find(({ id }) => id === projectId);
+    const projectDraft = projectId === undefined ? undefined : model.autosaves[recordKey("project", projectId)]?.fields;
     const noteId = model.route._tag === "note" && model.route.params.id !== newNoteId ? model.route.params.id : null;
     const noteResult = h.queries.notes;
     const note = noteResult._tag === "Success" ? noteResult.value.find(({ id }) => id === noteId) : undefined;
     const noteDraft = noteId === null ? undefined : model.autosaves[recordKey("note", noteId)]?.fields;
     const taskId = model.route._tag === "task" ? model.route.params.id : undefined;
-    const pageTask = taskId === undefined ? undefined : tasks.find(({ id }) => id === taskId);
+    const pageTask = taskId === undefined ? undefined : allTasks.find(({ id }) => id === taskId);
     const taskDraft = taskId ? model.autosaves[recordKey("task", taskId)]?.fields : undefined;
     const taskCloseHref = PlannerRoute.print(
       model.taskPageOrigin && model.taskPageOrigin.id === taskId
         ? model.taskPageOrigin.route : PlannerRoute.dashboard(),
     );
     const opts = {
+      allTasks,
       data,
       timeZone: model.timeZone,
       busy: model.busy,
@@ -852,7 +965,7 @@ export const App = Html.component({
       pendingRecords: [
         ...model.pendingRecords,
         ...Object.entries(model.autosaves).flatMap(([key, draft]) =>
-          draft.kind === "task" && (draft.status === "waiting" || draft.status === "saving") ? [key] : [],
+           draft.kind !== "note" && (draft.status === "waiting" || draft.status === "saving") ? [key] : [],
         ),
       ],
       openMenu: model.openMenu,
@@ -862,9 +975,26 @@ export const App = Html.component({
     const patch = (search: typeof StatsSearch.Type) =>
       Message.ChangedStatsFilter({ search });
     const session = data.blocks.find((block) => block.endTime === null);
-    const trackingLabel =
-      data.projects.find((project) => project.id === session?.labelId)?.name ??
-      "Time tracking";
+    const editorTimer = (kind: "task" | "project", id: string, name: string) => {
+      const running = session && session.referenceType === kind && session.referenceId === id;
+      const label = `${running ? "Stop" : "Start"} timer for ${name}`;
+      return Button(h, {
+        variant: running ? "secondary" : "ghost",
+        size: "icon-sm",
+        class: "text-muted-foreground",
+        props: { type: "button", disabled: model.busy || timeline._tag !== "Success" },
+        onPress: opts.act(running ? Action.Stop({ id: session.id }) : Action.Start({
+          referenceType: kind, referenceId: id,
+          confirmMaximum: false,
+        })),
+      }).attrs({ "aria-label": label, title: label }).children(RecordIcon(h, running ? "stop" : "play"));
+    };
+    const modalTimer = editor && editor.id !== null && (editor.kind === "project" || editor.kind === "task")
+      ? editorTimer(editor.kind, editor.id, editor.fields[editor.kind === "task" ? "title" : "name"] || editor.kind)
+      : undefined;
+    const trackingLabel = (session?.referenceType === "task"
+      ? allTasks.find((task) => task.id === session.referenceId)?.title
+      : data.projects.find((project) => project.id === session?.referenceId)?.name) ?? "Time tracking";
     const elapsed = session
       ? Math.max(
           0,
@@ -925,10 +1055,15 @@ export const App = Html.component({
     const route = model.route;
     const pageHeader: { title: string; parent?: { label: string; href: string } } = PlannerRoute.match(route, {
       dashboard: () => ({ title: labels.dashboard }),
+      tasks: () => ({ title: labels.tasks }),
+      projects: () => ({ title: labels.projects }),
       day: () => ({ title: period?.title ?? labels.day, parent: { label: labels.day, href: PlannerRoute.day.href() } }),
       week: () => ({ title: period?.title ?? labels.week, parent: { label: labels.week, href: PlannerRoute.week.href() } }),
       calendar: () => ({ title: period?.title ?? labels.calendar, parent: { label: labels.calendar, href: PlannerRoute.calendar.href() } }),
-      project: () => ({ title: project?.name ?? "Project", parent: { label: labels.dashboard, href: PlannerRoute.dashboard.href() } }),
+      project: () => ({
+        title: (projectDraft?.name ?? project?.name)?.trim() || "Project",
+         parent: { label: labels.projects, href: PlannerRoute.projects.href() },
+      }),
       notes: () => ({ title: labels.notes }),
       note: () => ({
         title: noteId === null ? "New note" : (noteDraft?.name ?? note?.name)?.trim() || "Note",
@@ -968,6 +1103,29 @@ export const App = Html.component({
         .attr("role", "alert")
         .children(AlertTitle(h).children(model.error)),
     );
+    const notesPanel = () => panel(
+      h, "Notes",
+      noteResult._tag === "Success"
+        ? noteResult.value.length > 0
+          ? h.ul.class("grid gap-1").children(noteResult.value.slice(0, 5).map(({ id, name }) =>
+              h.li.key(id).class("min-w-0").children(
+                Button(h, {
+                  variant: "ghost",
+                  class: "w-full min-w-0 justify-start px-2",
+                  onPress: Message.OpenNote({ id }),
+                }).children(h.span.class("truncate").children(name)),
+              ),
+            ))
+          : h.p.class("text-sm text-muted-foreground").children("No notes yet.")
+        : loading("dashboard-notes", "Loading notes…", noteResult._tag === "Failure"
+          ? { message: "Could not load notes.", retry: Message.RequestedRetry({ source: "notes" }) }
+          : undefined),
+      {
+        icon: StickyNote,
+        action: h.a.class(buttonVariants({ variant: "ghost", size: "sm" }))
+          .attr("href", PlannerRoute.notes.href()).children("All notes"),
+      },
+    );
     const page = () =>
       PlannerRoute.match(model.route, {
         dashboard: () => DashboardView(h, day, model.now, opts, {
@@ -983,8 +1141,59 @@ export const App = Html.component({
               : recordListSkeleton(h, { label: "Loading projects…", variant: "project" }),
             { icon: FolderOpen },
           ),
+          notes: notesPanel(),
         }),
-        project: () => ProjectView(h, project, opts),
+        tasks: () => h.section.class("grid min-w-0 gap-3").children(
+          h.div.class("justify-self-end").children(addRecord(h, opts, createEditor("task", ""), "Add task")),
+          taskError || timelineError
+            ? loading("tasks-table", "Loading tasks…", taskError ?? timelineError)
+            : taskTable(h, allTasks, data.projects, taskResult._tag !== "Success" || timeline._tag !== "Success",
+              (id) => Message.OpenRecordPage({ kind: "task", id })),
+        ),
+        projects: () => h.section.class("grid min-w-0 gap-3").children(
+          h.div.class("justify-self-end").children(addRecord(h, opts, createEditor("project", ""), "Add project")),
+          timelineError
+            ? loading("projects-table", "Loading projects…", timelineError)
+            : projectTable(h, data.projects, timeline._tag !== "Success",
+              (id) => Message.OpenRecordPage({ kind: "project", id })),
+        ),
+        project: ({ params: { id } }) => {
+          if (!project) return timeline._tag === "Success"
+            ? h.p.class("text-muted-foreground").children("Project not found.")
+            : loading("project-details", "Loading project…", timelineError);
+          const populated = projectEditor(project);
+          return ProjectView(h, project, opts, editorForm(h, {
+            ...opts,
+             scope: "project-page",
+             projectPage: true,
+            nameActions: project.archived ? undefined
+              : h.div.class("flex shrink-0 items-center gap-1").attrs({ role: "group", "aria-label": "Project actions" }).children(
+                  autosaveIndicator("project", project.id),
+                  editorTimer("project", project.id, project.name),
+                  editorTrash(h, "Delete project", opts.remove({ kind: "project", id: project.id }),
+                    model.busy || opts.pendingRecords.includes(recordKey("project", project.id))),
+                ),
+            editor: {
+              ...populated,
+              kind: "project",
+              fields: { ...populated.fields, ...projectDraft, ...model.projectPageSettings },
+            },
+            projects: data.projects,
+            tasks: allTasks,
+            busy: model.busy || project.archived,
+            error: "",
+            projectSettingsOpen: model.projectSettingsOpen,
+            toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
+            changeField: (name, value) => Message.ChangedProjectPageField({ id, name, value }),
+            submit: (fields) => Message.SaveProjectSettings({ id, fields }),
+            requestDelete: undefined,
+          }), taskResult._tag === "Success" ? undefined : panel(
+            h, "Tasks", taskError
+              ? loading("project-tasks", "Loading tasks…", taskError)
+              : recordListSkeleton(h, { label: "Loading tasks…", variant: "task" }),
+            { icon: ListTodo },
+          ));
+        },
         week: () => WeekView(h, weekDay, model.now, opts),
         day: () => DayView(h, day, model.now, opts),
         calendar: () => CalendarView(h, month, today, opts),
@@ -1006,7 +1215,7 @@ export const App = Html.component({
                 Changed: ({ fields }) => noteId === null ? undefined : Message.ChangedNote({ id: noteId, fields }),
               },
             }),
-            noteId !== null && autosaveFeedback("note", noteId),
+            noteId !== null && noteAutosaveFeedback(noteId),
             h.div.class("absolute end-0 top-1").children(
               editorPageActions(h, {
                 item: "note",
@@ -1019,12 +1228,12 @@ export const App = Html.component({
           );
         },
         task: ({ params: { id } }) => {
-          const actions = editorPageActions(h, {
-            item: "task",
-            href: taskCloseHref,
+           const actions = editorPageActions(h, {
+             item: "task",
             busy: model.busy,
             remove: pageTask ? opts.remove({ kind: "task", id: pageTask.id }) : undefined,
-            autosave: pageTask ? autosaveIndicator("task", id) : undefined,
+             autosave: pageTask ? autosaveIndicator("task", id) : undefined,
+             timer: pageTask ? editorTimer("task", id, pageTask.title) : undefined,
           });
           if (!pageTask) {
             return h.div.class("flex items-start justify-between gap-4").children(
@@ -1046,7 +1255,6 @@ export const App = Html.component({
             .children(
               h.div.class("grid min-w-0 gap-3 [--planner-markdown-height:50dvh]").children(
                 markdownEditorFields(h, { kind: "task", fields, busy: model.busy, changeField, nameActions: actions }),
-                autosaveFeedback("task", id),
               ),
               h.aside
                 .class("grid min-w-0 gap-3 border-t pt-4 lg:border-s lg:border-t-0 lg:ps-5 lg:pt-0")
@@ -1100,18 +1308,13 @@ export const App = Html.component({
                    BreadcrumbLink(h, { href: pageHeader.parent.href }).children(pageHeader.parent.label),
                  ),
                  BreadcrumbSeparator(h),
-                 BreadcrumbItem(h, { class: "min-w-0" }).children(
+                 BreadcrumbItem(h, { class: "min-w-0 gap-2" }).children(
+                   project && h.span.class("shrink-0 text-muted-foreground").attr("aria-hidden", "true")
+                     .children(LucideIconView(h, project.icon)),
                    heading,
                  ),
                ),
               ) : heading,
-              project && !project.archived && Button(h, {
-                variant: "outline",
-                size: "sm",
-                class: "shrink-0",
-                props: { disabled: opts.busy },
-                onPress: opts.edit(projectEditor(project)),
-              }).children(RecordIcon(h, "edit"), "Edit project"),
               period?.badge && h.span.class("hidden shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground lg:inline")
                .children(period.badge),
              period?.navigation,
@@ -1126,7 +1329,7 @@ export const App = Html.component({
                onPress: Message.CreateBudget({ kind: "statement" }),
              }).attrs({ "aria-haspopup": "dialog", "aria-label": statementAction, title: statementAction })
                .children(FolderOpen(h)),
-            session &&
+             session &&
               h.div
                 .class(
                   "flex h-8.5 min-w-0 items-center gap-1 rounded-md bg-brand-wash pe-1 ps-2 sm:gap-2 sm:ps-3",
@@ -1198,7 +1401,7 @@ export const App = Html.component({
                  BusyChanged: ({ busy }) => Message.BudgetBusyChanged({ busy }),
                },
            }),
-              view === "dashboard" || view === "assets" || view === "task" || notesPage || budgetPage ? page()
+               view === "dashboard" || view === "tasks" || view === "projects" || view === "assets" || view === "task" || view === "project" || notesPage || budgetPage ? page()
              : !ready ? loading("planner", "Loading…", loadError)
               : edgeToEdge ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page())
              : page(),
@@ -1212,12 +1415,14 @@ export const App = Html.component({
              busy: model.busy || model.workoutImportBusy,
              size: markdownEditor ? "lg" : undefined,
              hideTitle: markdownEditor,
-               expand: editor?.kind === "task" && deletableEditor
-                ? Message.ExpandTaskEditor({ id: deletableEditor.id }) : undefined,
-                remove: editor?.kind === "task" && deletableEditor
-                 ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
-                autosave: editor?.kind === "task" && editor.id !== null
-                  ? autosaveIndicator("task", editor.id) : undefined,
+                expand: editor?.id && (editor.kind === "task" || (editor.kind === "project" && projectId !== editor.id))
+                  ? Message.ExpandEditor({ kind: editor.kind, id: editor.id }) : undefined,
+                 remove: (editor?.kind === "task" || editor?.kind === "project") && deletableEditor
+                  ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
+                 removeLabel: editor?.kind === "project" ? "Delete project" : undefined,
+                 timer: modalTimer,
+                 autosave: (editor?.kind === "task" || editor?.kind === "project") && editor.id !== null
+                   ? autosaveIndicator(editor.kind, editor.id) : undefined,
                 body: () => !editor ? null : editor.kind === "note"
                 ? newNoteForm(h, {
                     fields: editor.fields,
@@ -1244,15 +1449,16 @@ export const App = Html.component({
                     editorForm(h, {
                       editor: { ...editor, kind: editor.kind },
                       timeZone: model.timeZone,
+                      tasks: allTasks,
                       projects: data.projects.filter(
                         (project) =>
                           !project.archived ||
                           (editor.id !== null &&
-                            ((editor.kind === "block" && project.id === editor.fields.labelId) ||
+                             ((editor.kind === "block" && blockReferenceValue("project", project.id) === editor.fields.reference) ||
                               (editor.kind === "task" && project.id === editor.fields.projectId))),
                       ),
                       busy: model.busy,
-                      error: confirming ? "" : model.error,
+                      error: confirming || editor.kind === "task" ? "" : model.error,
                       projectSettingsOpen: model.projectSettingsOpen,
                       toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
                       openMenu: model.openMenu,
@@ -1260,8 +1466,10 @@ export const App = Html.component({
                       menuClosed: opts.menuClosed,
                       changeField: (name, value) =>
                         Message.ChangedEditorField({ name, value }),
-                      submit: (fields) =>
-                        opts.act(
+                       submit: (fields) =>
+                         editor.kind === "project" && editor.id !== null
+                            ? Message.SaveProjectSettings({ id: editor.id, fields })
+                           : opts.act(
                           Action.Save({
                             editor: {
                               ...editor,
@@ -1277,8 +1485,9 @@ export const App = Html.component({
                        requestDelete: deletableEditor && !markdownEditor
                          ? Message.DeleteRequested({ target: deletableEditor })
                          : undefined,
-                        autosaveFeedback: editor.kind === "task" && editor.id !== null
-                          ? autosaveFeedback("task", editor.id) : null,
+                       saveFeedback: editor.kind === "task" && !confirming && model.error
+                         ? editorSaveError("sync:task-dialog", editor.id === null ? "Task not saved" : "Timer not changed", model.error)
+                        : undefined,
                     }),
                   ),
           }),

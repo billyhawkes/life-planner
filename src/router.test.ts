@@ -23,10 +23,12 @@ describe("planner navigation", () => {
       PlannerRoute.calendar.href(),
       PlannerRoute.notes.href(),
       "/notes/:id",
+      PlannerRoute.tasks.href(),
       "/tasks/:id/edit",
       PlannerRoute.workouts.href(),
       PlannerRoute.budgets.href(),
       PlannerRoute.budgetImport.href(),
+      PlannerRoute.projects.href(),
       "/projects/:id",
     ]);
   });

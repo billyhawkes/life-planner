@@ -1,12 +1,10 @@
 import { Schema } from "effect";
 import { instantMillis, PlannerDay } from "@/lib/planner-date";
+import { LucideIconName } from "@/lib/lucide-icon";
 
 export const DEFAULT_HABIT_ICON = "circle-check";
 
-export const HabitIcon = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
-  Schema.isMaxLength(100),
-).annotate({ identifier: "HabitIcon" });
+export const HabitIcon = LucideIconName.annotate({ identifier: "HabitIcon" });
 
 export const HabitPayload = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(100)),

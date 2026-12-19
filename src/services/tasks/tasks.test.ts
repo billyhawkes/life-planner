@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db";
 import { localTimestampMillis } from "@/lib/planner-date";
 import { Tasks } from "./index";
-import { decodeTaskCompletion, decodeTaskForm } from "./schema";
+import { decodeTaskForm } from "./schema";
 
 describe("Task validation", () => {
   it("validates task forms and optional dates", async () => {
@@ -27,10 +27,10 @@ describe("Task validation", () => {
     expect(await Effect.runPromise(decodeTaskForm({
       title: "Agenda",
       notes: "    Example code\n\n**Next steps**",
-      completed: "true",
+      status: "done",
     }))).toMatchObject({
       notes: "    Example code\n\n**Next steps**",
-      completed: true,
+      status: "done",
     });
     const invalidValues: ReadonlyArray<Record<string, string>> = [
       { title: " " },
@@ -39,7 +39,7 @@ describe("Task validation", () => {
       { title: "Task", date: "2026-04-31" },
       { title: "Task", date: "invalid" },
       { title: "Task", notes: "x".repeat(2001) },
-      { title: "Task", completed: "yes" },
+      { title: "Task", status: "yes" },
     ];
     for (const values of invalidValues) {
       expect(
@@ -47,13 +47,6 @@ describe("Task validation", () => {
           ._tag,
       ).toBe("Failure");
     }
-    expect(
-      (
-        await Effect.runPromise(
-          decodeTaskCompletion({ completed: "yes" }).pipe(Effect.result),
-        )
-      )._tag,
-    ).toBe("Failure");
   });
 });
 
@@ -79,9 +72,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               payload: { title: "Inbox", date: null, notes: "" },
             });
             ids.push(task.id);
-            expect(task.completed).toBe(false);
+             expect(task.status).toBe("todo");
             expect(task.date).toBeNull();
-            expect(task.projectId).toBeNull();
+             expect(task.projectId).toBeNull();
+             expect(task.type).toBeNull();
             expect(yield* tasks.get({ id: task.id })).toEqual(task);
             expect(
               (yield* tasks.list({})).find((row) => row.id === task.id),
@@ -89,13 +83,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             yield* Effect.gen(function* () {
               yield* TestClock.setTime(localTimestampMillis("2026-01-08T12:00"));
               const done = yield* tasks.create({
-                payload: { title: "Already done", date: null, notes: "", completed: true },
+                 payload: { title: "Already done", date: null, notes: "", status: "done" },
               });
               ids.push(done.id);
-              expect(done).toMatchObject({ completed: true, date: "2026-01-08" });
-              for (const completed of [true, true, false]) {
-                expect(yield* tasks.update({ id: task.id, payload: { completed } }))
-                  .toMatchObject({ completed, date: "2026-01-08" });
+               expect(done).toMatchObject({ status: "done", date: "2026-01-08" });
+               for (const status of ["done", "done", "todo"] as const) {
+                 expect(yield* tasks.update({ id: task.id, payload: { status } }))
+                   .toMatchObject({ status, date: "2026-01-08" });
                 yield* TestClock.adjust("1 day");
               }
             }).pipe(Effect.provide(TestClock.layer()));
@@ -104,36 +98,38 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               date: "2026-11-21",
               notes: "Do this",
             };
-            expect((yield* tasks.update({ id: task.id, payload }))?.date).toBe(
-              "2026-11-21",
-            );
+             expect((yield* tasks.update({ id: task.id, payload }))?.date).toBe(
+               "2026-11-21",
+             );
+             expect((yield* tasks.update({ id: task.id, payload: { type: "bug" } }))?.type).toBe("bug");
+             expect((yield* tasks.update({ id: task.id, payload: { type: null } }))?.type).toBeNull();
             for (let i = 0; i < 2; i++) {
               expect(
                  yield* tasks.update({
                   id: task.id,
-                  payload: { completed: true },
+                   payload: { status: "done" },
                 }),
-              ).toMatchObject({ completed: true, date: payload.date });
+               ).toMatchObject({ status: "done", date: payload.date });
             }
             expect(
               yield* tasks.update({
                 id: task.id,
                 payload: { ...payload, date: null },
               }),
-            ).toMatchObject({ completed: true, date: payload.date });
+             ).toMatchObject({ status: "done", date: payload.date });
             expect(
                (yield* tasks.update({
                 id: task.id,
-                payload: { completed: false },
-              }))?.completed,
-            ).toBe(false);
+                 payload: { status: "todo" },
+               }))?.status,
+             ).toBe("todo");
             expect(
               yield* tasks.update({ id: "missing-task", payload }),
             ).toBeUndefined();
             expect(
                yield* tasks.update({
                 id: "missing-task",
-                payload: { completed: true },
+                 payload: { status: "done" },
               }),
             ).toBeUndefined();
             expect(yield* tasks.remove({ id: task.id })).toBe(true);

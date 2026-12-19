@@ -28,7 +28,8 @@ describe("Time validation", () => {
     const blocks = [
       {
         id: "today",
-        labelId: "work",
+        referenceId: "work",
+        referenceType: "project" as const,
         startTime: new Date("2026-01-08T11:00:00").toISOString(),
         endTime: null,
         notes: "",
@@ -63,7 +64,7 @@ describe("Time validation", () => {
       ),
     ).toBeUndefined();
     expect(
-      maximumWarning(label, [{ ...previous, labelId: "hobby" }], now),
+      maximumWarning(label, [{ ...previous, referenceId: "hobby" }], now),
     ).toBeUndefined();
   });
 
@@ -102,7 +103,7 @@ describe("Time validation", () => {
     ).toEqual({
       name: "Guitar",
       notes: "",
-      status: "planned",
+      status: "todo",
       goalType: "minimum",
       goalMinutes: 30,
       weeklyGoalMinutes: 0,
@@ -128,7 +129,7 @@ describe("Time validation", () => {
       expect(
         (
           await Effect.runPromise(
-            decodeBlockForm({ labelId: "work", startTime, endTime }).pipe(
+            decodeBlockForm({ reference: "project:work", startTime, endTime }).pipe(
               Effect.result,
             ),
           )
@@ -139,7 +140,8 @@ describe("Time validation", () => {
   it("clips overnight blocks and running timers to the selected day", () => {
     const block = {
       id: "one",
-      labelId: "work",
+      referenceId: "work",
+      referenceType: "project" as const,
       startTime: new Date("2026-01-01T23:00").toISOString(),
       endTime: new Date("2026-01-02T01:00").toISOString(),
       notes: "",
@@ -164,7 +166,8 @@ describe("Time validation", () => {
     const endTime = "2026-09-01T01:00:00.000Z";
     const block = {
       id: "block",
-      labelId: "work",
+      referenceId: "work",
+      referenceType: "project" as const,
       startTime,
       endTime,
       notes: "",
@@ -218,7 +221,8 @@ describe("Time validation", () => {
     ]);
     const crossing = {
       id: "crossing",
-      labelId: "work",
+      referenceId: "work",
+      referenceType: "project" as const,
       startTime: new Date("2026-01-04T23:00").toISOString(),
       endTime: new Date("2026-01-05T01:00").toISOString(),
       notes: "",
@@ -265,7 +269,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               (row) => row.name === name,
             )!;
             const localPayload = {
-              labelId: label.id,
+              referenceId: label.id,
+              referenceType: "project" as const,
               startTime: "2019-01-02T09:00:00",
               endTime: "2019-01-02T10:00:00",
               notes: "Local time round trip",
@@ -277,7 +282,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               }),
             );
             const localBlock = (yield* timeline.listBlocks({})).find(
-              (row) => row.labelId === label.id,
+              (row) => row.referenceId === label.id,
             )!;
             expect(localBlock.startTime).toBe(
               new Date(localPayload.startTime).toISOString(),
@@ -330,14 +335,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toBe("Failure");
             yield* timeline.removeBlock({ id: localBlock.id });
             const payload = {
-              labelId: label.id,
+              referenceId: label.id,
+              referenceType: "project" as const,
               startTime: "2020-01-01T09:00:00Z",
               endTime: "2020-01-01T10:00:00Z",
               notes: "Practice",
             };
             yield* timeline.saveBlock({ payload });
             const block = (yield* timeline.listBlocks({})).find(
-              (row) => row.labelId === label.id,
+              (row) => row.referenceId === label.id,
             )!;
             expect(block.notes).toBe("Practice");
             expect(
@@ -367,9 +373,9 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               )?.weeklyGoalMinutes,
             ).toBe(2400);
             yield* TestClock.setTime(instantMillis("2026-01-08T12:00:00Z"));
-            yield* timeline.start({ labelId: label.id });
+            yield* timeline.start({ referenceType: "project", referenceId: label.id });
             // Starting again at the same clock time preserves a positive duration.
-            yield* timeline.start({ labelId: label.id });
+            yield* timeline.start({ referenceType: "project", referenceId: label.id });
             const blocks = yield* timeline.listBlocks({});
             expect(blocks.filter((row) => row.endTime === null)).toHaveLength(
               1,
@@ -411,14 +417,15 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             const weekStart = dayRange(weekDays(localDay(now))[0]!).start;
             yield* timeline.saveBlock({
               payload: {
-                labelId: label.id,
+                referenceId: label.id,
+                referenceType: "project",
                 startTime: instantIso(weekStart),
                 endTime: instantIso(weekStart + 60000),
                 notes: "Maximum reached",
               },
             });
             const rejected = yield* timeline
-              .start({ labelId: label.id })
+              .start({ referenceType: "project", referenceId: label.id })
               .pipe(Effect.result);
             expect(rejected._tag).toBe("Failure");
             if (rejected._tag === "Failure")
@@ -428,11 +435,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                 (row) => row.endTime === null,
               ),
             ).toHaveLength(0);
-            yield* timeline.start({ labelId: label.id, confirmMaximum: true });
+            yield* timeline.start({ referenceType: "project", referenceId: label.id, confirmMaximum: true });
             const [override] = yield* timeline.listBlocks({
               runningOnly: true,
             });
-            expect(override?.labelId).toBe(label.id);
+            expect(override).toMatchObject({ referenceType: "project", referenceId: label.id });
             yield* timeline.cancel({ id: override!.id });
             expect(
               (yield* timeline.listBlocks({})).some(
@@ -448,11 +455,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             expect(
               (yield* timeline.listBlocks({})).some(
                 (row) =>
-                  row.labelId === label.id && row.notes === "Maximum reached",
+                  row.referenceId === label.id && row.notes === "Maximum reached",
               ),
             ).toBe(true);
             const archivedStart = yield* timeline
-              .start({ labelId: label.id, confirmMaximum: true })
+              .start({ referenceType: "project", referenceId: label.id, confirmMaximum: true })
               .pipe(Effect.result);
             expect(archivedStart._tag).toBe("Failure");
             yield* timeline.removeBlock({ id: block.id });

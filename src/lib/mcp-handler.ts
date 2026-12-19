@@ -12,7 +12,6 @@ const exposedOperations = new Set([
   "habits.deleteHabit",
   "habits.listHabits",
   "habits.updateHabit",
-  "tasks.completeTask",
   "tasks.createTask",
   "tasks.deleteTask",
   "tasks.listTasks",
