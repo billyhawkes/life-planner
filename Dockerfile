@@ -4,6 +4,7 @@ WORKDIR /app
 
 FROM base AS manifests
 COPY package.json bun.lock bunfig.toml ./
+COPY vendor/homelab-platform ./vendor/homelab-platform/
 
 FROM manifests AS production-deps
 RUN bun install --frozen-lockfile --production

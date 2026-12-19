@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Kubernetes from "@alchemy.run/kubernetes";
+import { HomeLabCluster, HomeLabLocalStage } from "@billyhawkes/homelab-platform";
 import * as Cnpg from "@krak-stack/registry/providers/cnpg";
 import * as Alchemy from "alchemy";
+import * as Command from "alchemy/Command";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
 
 const namespace = "life-planner";
-const postgresNamespace = "postgres-system";
-const postgresCluster = "postgres-prod";
-const databaseName = "life_planner";
 const name = "life-planner-app";
+const databaseName = "life_planner";
+const localPostgres = { name: "postgres-local", namespace: "postgres-system" };
+const localPassword = Redacted.make("life-planner-local");
 const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
@@ -24,12 +26,13 @@ const deploymentConfig = Config.all({
     Schema.Union([Schema.Literal(releaseImage), pinnedImage]),
     "LIFE_PLANNER_IMAGE",
   ),
-  databasePassword: Config.Redacted("LIFE_PLANNER_DB_PASSWORD"),
-  context: Config.String("LIFE_PLANNER_KUBE_CONTEXT").pipe(
-    Config.withDefault("desktop-02"),
-  ),
   active: Config.Boolean("LIFE_PLANNER_ACTIVE").pipe(Config.withDefault(false)),
 });
+
+const databaseUrl = (host: string, port: number, password: Redacted.Redacted<string>) =>
+  Redacted.make(
+    `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${host}:${port}/${databaseName}`,
+  );
 
 const probe = (path: string, settings: Record<string, number>) => ({
   httpGet: { path: `/api/health/${path}`, port },
@@ -39,15 +42,126 @@ const probe = (path: string, settings: Record<string, number>) => ({
 export default Alchemy.Stack(
   "LifePlannerApp",
   {
-    providers: Layer.mergeAll(Cloudflare.providers(), Kubernetes.providers()),
-    state: Cloudflare.state(),
+    providers: Layer.mergeAll(
+      Kubernetes.providers(),
+      Command.providers(),
+      Layer.unwrap(
+        HomeLabLocalStage.pipe(
+          Effect.map((local) => local ? Layer.empty : Cloudflare.providers()),
+        ),
+      ),
+    ),
+    state: Layer.unwrap(
+      HomeLabLocalStage.pipe(
+        Effect.map((local) => local ? Alchemy.localState() : Cloudflare.state()),
+      ),
+    ),
   },
   Effect.gen(function* () {
-    const { image, context, active, databasePassword } = yield* deploymentConfig;
+    const target = yield* HomeLabCluster({
+      kubeconfigName: "planner-local.kubeconfig",
+      productionContext: Config.NonEmptyString("LIFE_PLANNER_KUBE_CONTEXT"),
+    });
+    const cluster = target.cluster;
+    const local = target.mode === "local";
+    const postgres = local ? localPostgres : target.sharedPostgres;
+    const password = local ? localPassword : yield* Config.Redacted("LIFE_PLANNER_DB_PASSWORD");
+
+    const postgresConnection = yield* Effect.gen(function* () {
+      if (target.mode === "production") return target.cluster;
+      const postgresNamespace = yield* Kubernetes.Manifest("PostgresNamespace", {
+        cluster: target.cluster,
+        manifest: {
+          apiVersion: "v1",
+          kind: "Namespace",
+          metadata: { name: postgres.namespace },
+        },
+      });
+      const instance = yield* Cnpg.Cluster("Postgres", {
+        cluster: target.postgresConnection,
+        metadata: { name: postgres.name, namespace: postgresNamespace.name },
+        spec: { instances: 1, storage: { size: "1Gi" } },
+      });
+      return instance.connection;
+    });
+
+    const metadata = { name, namespace: postgres.namespace };
+    const roleSecret = yield* Kubernetes.Manifest("DatabaseRoleSecret", {
+      cluster: postgresConnection,
+      manifest: {
+        apiVersion: "v1",
+        kind: "Secret",
+        metadata: { name: "planner-db-role", namespace: postgres.namespace },
+        type: "kubernetes.io/basic-auth",
+        stringData: { username: databaseName, password },
+      },
+    });
+    const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
+      cluster: postgresConnection,
+      metadata,
+      spec: {
+        cluster: { name: postgres.name },
+        name: databaseName,
+        login: true,
+        passwordSecret: { name: roleSecret.name },
+        databaseRoleReclaimPolicy: "retain",
+      },
+    });
+    const database = yield* Cnpg.Database("Database", {
+      cluster: postgresConnection,
+      metadata,
+      spec: {
+        cluster: { name: postgres.name },
+        name: databaseName,
+        owner: Output.map(role.name, () => databaseName),
+        databaseReclaimPolicy: "retain",
+      },
+    });
+
+    if (target.mode === "local") {
+      const appPort = yield* Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port));
+      const databasePort = yield* Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432));
+      const kubectl = `kubectl --kubeconfig "$PLANNER_KUBECONFIG" --context "$PLANNER_CONTEXT" -n ${postgres.namespace}`;
+      const kubeEnv = {
+        PLANNER_KUBECONFIG: target.kubeconfig,
+        PLANNER_CONTEXT: target.context,
+      };
+      const ready = yield* Command.Exec("DatabaseReady", {
+        command: [
+          `${kubectl} wait --for=condition=Ready --timeout=300s cluster/${postgres.name}`,
+          `${kubectl} wait --for=jsonpath='{.status.applied}'=true --timeout=120s "databaserole/$POSTGRES_ROLE" "database/$POSTGRES_DATABASE"`,
+        ].join(" && "),
+        shell: true,
+        timeout: "8 minutes",
+        memo: false,
+        env: { ...kubeEnv, POSTGRES_ROLE: role.name, POSTGRES_DATABASE: database.name },
+      });
+      const forward = yield* Command.Dev("PostgresPortForward", {
+        command: `${kubectl} port-forward --address 127.0.0.1 --pod-running-timeout=30s service/${postgres.name}-rw ${databasePort}:5432`,
+        shell: true,
+        port: databasePort,
+        env: {
+          ...kubeEnv,
+          PLANNER_CONTEXT: Output.map(
+            Output.all(target.context, ready.hash),
+            ([context]) => context,
+          ),
+        },
+      });
+      const app = yield* Command.Dev("Planner", {
+        command: "bun run dev --host 127.0.0.1 --bypass-lock",
+        port: appPort,
+        env: {
+          DATABASE_URL: Output.map(forward.url, () => databaseUrl("127.0.0.1", databasePort, password)),
+          SITE_URL: `http://localhost:${appPort}`,
+          ASSETS_ENABLED: "false",
+        },
+      });
+      return { url: app.url, context: target.context, kubeconfig: target.kubeconfig };
+    }
+
+    const { image, active } = yield* deploymentConfig;
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
-    const cluster = Kubernetes.KubeConfig({ context });
-    const postgres = { name: postgresCluster };
-    const databaseMetadata = { name, namespace: postgresNamespace };
 
     const appNamespace = yield* Kubernetes.Manifest("Namespace", {
       cluster,
@@ -57,41 +171,6 @@ export default Alchemy.Stack(
         metadata: { name: namespace },
       },
     }).pipe(Alchemy.RemovalPolicy.retain(true));
-    const roleSecret = yield* Kubernetes.Manifest("DatabaseRoleSecret", {
-      cluster,
-      manifest: {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: "planner-db-role", namespace: postgresNamespace },
-        type: "kubernetes.io/basic-auth",
-        stringData: {
-          username: databaseName,
-          password: databasePassword,
-        },
-      },
-    });
-    const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
-      cluster,
-      metadata: databaseMetadata,
-      spec: {
-        cluster: postgres,
-        name: databaseName,
-        login: true,
-        passwordSecret: { name: roleSecret.name },
-        databaseRoleReclaimPolicy: "retain",
-      },
-    });
-    const database = yield* Cnpg.Database("Database", {
-      cluster,
-      metadata: databaseMetadata,
-      spec: {
-        cluster: postgres,
-        name: databaseName,
-        // PostgreSQL role name differs from the Kubernetes object's name.
-        owner: Output.map(role.name, () => databaseName),
-        databaseReclaimPolicy: "retain",
-      },
-    });
     const dbSecret = yield* Kubernetes.Manifest("DatabaseConnection", {
       cluster: database.connection,
       manifest: {
@@ -99,8 +178,10 @@ export default Alchemy.Stack(
         kind: "Secret",
         metadata: { name: "planner-db", namespace: appNamespace.name },
         stringData: {
-          uri: Redacted.make(
-            `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(databasePassword))}@${postgresCluster}-rw.${postgresNamespace}.svc.cluster.local:5432/${databaseName}`,
+          uri: databaseUrl(
+            `${postgres.name}-rw.${postgres.namespace}.svc.cluster.local`,
+            5432,
+            password,
           ),
         },
       },
@@ -188,7 +269,7 @@ export default Alchemy.Stack(
         },
       },
     });
-    yield* Kubernetes.Deployment("Planner", {
+    const planner = yield* Kubernetes.Deployment("Planner", {
       cluster: network.connection,
       name,
       namespace,
@@ -256,6 +337,17 @@ export default Alchemy.Stack(
           ],
         },
       },
+    });
+
+    const keel = image === releaseImage
+      ? "keel.sh/policy=force keel.sh/trigger=poll keel.sh/match-tag=true keel.sh/pollSchedule='@every 2m'"
+      : "keel.sh/policy=none keel.sh/trigger- keel.sh/match-tag- keel.sh/pollSchedule-";
+    yield* Command.Exec("KeelAnnotations", {
+      command: `kubectl --context "$PLANNER_CONTEXT" -n ${namespace} annotate "deployment/$PLANNER_DEPLOYMENT" --overwrite ${keel}`,
+      shell: true,
+      timeout: "30 seconds",
+      memo: false,
+      env: { PLANNER_CONTEXT: target.context, PLANNER_DEPLOYMENT: planner.deploymentName },
     });
 
     return {

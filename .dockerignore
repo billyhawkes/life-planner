@@ -12,3 +12,6 @@
 !public/**
 !scripts/
 !scripts/*.ts
+!vendor/
+!vendor/homelab-platform/
+!vendor/homelab-platform/**

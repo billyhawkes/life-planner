@@ -27,12 +27,12 @@ Use the production environment or copy the deployment inputs from
 | --- | --- |
 | `LIFE_PLANNER_IMAGE` | `ghcr.io/billyhawkes/life-planner:main` for Keel releases, or an image pinned by digest for manual deploys |
 | `LIFE_PLANNER_DB_PASSWORD` | Existing `life_planner` role password, supplied securely |
-| `LIFE_PLANNER_KUBE_CONTEXT` | Defaults to `desktop-02` |
+| `LIFE_PLANNER_KUBE_CONTEXT` | Optional override for the platform's production kubeconfig context |
 | `LIFE_PLANNER_ACTIVE` | Set to `true` for production (two replicas); defaults to `false` |
 
 ```sh
-bun run deploy:plan
-bun run deploy
+bunx --no-install alchemy plan --stage production
+bunx --no-install alchemy deploy --stage production
 ```
 
 On a fresh install, deploy inactive until the CNPG role and database have
@@ -57,19 +57,11 @@ from `nixconf` and verify the app's GHCR package allows anonymous pulls. Deploy
 the app stack with `LIFE_PLANNER_IMAGE=ghcr.io/billyhawkes/life-planner:main`.
 This rolls the app to the current `main` image.
 
-`bun run deploy` applies the Keel polling annotations to the Deployment after
-Alchemy finishes. It enables polling for `:main` and disables updates for
+The Alchemy stack applies the Keel annotations after reconciling the
+Deployment. It enables polling for `:main` and disables updates for
 digest-pinned releases. This step requires `kubectl` and permission to patch
-the Deployment. Custom Alchemy flags other than `--yes` and `--no-input` bypass
-this step. If you deploy `:main` directly with Alchemy, apply the annotations
-to the Deployment itself, not its pod template:
-
-```sh
-kubectl --context desktop-02 -n life-planner annotate deployment/life-planner-app \
-  --overwrite \
-  keel.sh/policy=force keel.sh/trigger=poll keel.sh/match-tag=true \
-  keel.sh/pollSchedule='@every 2m'
-```
+the Deployment. Include `KeelAnnotations` if you're doing a filtered deploy
+that changes release mode.
 
 After the Container image workflow publishes a new `main` image, Keel triggers
 a rolling update without another Alchemy deploy. Check Keel's logs, the rollout
@@ -104,10 +96,10 @@ If automatic releases are enabled, turn them off before redeploying:
 
 ```sh
 kubectl --context desktop-02 -n life-planner annotate deployment/life-planner-app \
-  --overwrite keel.sh/policy=never
+  --overwrite keel.sh/policy=none
 ```
 
 Redeploy a previous image digest from the Container image workflow that
 supports the networked workflow runner and the current schema. Do not destroy
-the stack to roll back. To resume automatic releases once `main` is safe, run
-`bun run deploy` with the `:main` image again.
+the stack to roll back. To resume automatic releases once `main` is safe,
+deploy the `:main` image again.

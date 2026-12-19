@@ -15,7 +15,7 @@
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
     "deploy:plan": "alchemy plan alchemy.run.ts --stage production",
-    "deploy": "sh scripts/deploy.sh",
+    "deploy": "alchemy deploy --stage production",
     "lint": "bun lint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
@@ -35,6 +35,7 @@
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/kubernetes": "2.0.0-beta.88",
+    "@billyhawkes/homelab-platform": "file:vendor/homelab-platform",
     "@effect/platform-node": "4.2.1",
     "@effect/ui-devtools": "4.2.1",
     "@effect/vitest": "4.2.1",

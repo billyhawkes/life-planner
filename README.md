@@ -4,6 +4,41 @@ A local, single-user planner for tasks, habits, projects, time tracking, and App
 
 ## Quick start
 
+### With Alchemy and a local database
+
+Install [Bun](https://bun.sh/) 1.5 or later, [kind](https://kind.sigs.k8s.io/),
+[kubectl](https://kubernetes.io/docs/tasks/tools/), and [Helm](https://helm.sh/).
+Start Docker, then run from Life Planner:
+
+```sh
+bun install --frozen-lockfile
+bunx --no-install alchemy dev
+```
+
+Open [localhost:3000](http://localhost:3000). The first run can take a few
+minutes: Alchemy creates a dedicated kind cluster, installs CloudNativePG, and
+starts PostgreSQL. It forwards the database to `127.0.0.1:55432` and starts
+Vite with hot reload. The app runs migrations automatically. This command
+doesn't need a `.env` file or Cloudflare credentials. Document intake is off.
+Both local dev and production use `alchemy.run.ts`. The bundled
+[`@billyhawkes/homelab-platform`](vendor/homelab-platform) package supplies
+the Kubernetes target and installs the CNPG operator on kind. Life Planner
+declares its own Postgres instance, database, and role. Alchemy defaults to
+`dev_$USER` for development. Stages starting with `dev_` and the explicit
+`local` stage use kind and local Alchemy state.
+
+Press Ctrl+C to stop Vite and the port forward. The cluster and its data stay
+available for the next run. If either port is already in use, set
+`LIFE_PLANNER_LOCAL_PORT` or `LIFE_PLANNER_LOCAL_DB_PORT` before running the
+command. To remove the local cluster **and delete its database data**, replace
+`dev_yourname` with the stage printed when you started Alchemy:
+
+```sh
+bunx --no-install alchemy destroy --stage dev_yourname
+```
+
+### With an existing database
+
 Install [Bun](https://bun.sh/) 1.5 or later and have a PostgreSQL database ready.
 
 ```sh
@@ -109,7 +144,8 @@ cutover from the old `nixconf` deployment.
 
 | Command                                                     | Purpose                                                                                                           |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `bun run dev`                                               | Start the app and API on port `3000` by default.                                                                  |
+| `bunx --no-install alchemy dev`                              | Start local CloudNativePG and the app with Alchemy.                                                               |
+| `bun run dev`                                               | Start the app and API with your configured database.                                                              |
 | `bun run test`                                              | Run backend and UI tests. Use a separate `TEST_DATABASE_URL` for database tests.                                  |
 | `bun run test:ui`                                           | Run the Effect UI tests with Bun. No browser or database required.                                                 |
 | `bun check` | Type-check the project. |
