@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { readFile } from "node:fs/promises";
 import { buildBrowser } from "../scripts/build-browser";
@@ -39,8 +39,7 @@ const [icon180Bytes, icon192Bytes, icon512Bytes] = await Promise.all(
   [icon180, icon192, icon512].map(readAsset),
 );
 const page = HttpServerResponse.html(
-  // Bun's text loader returns the source, despite the default .html bundle type.
-  String(shell)
+  Schema.decodeUnknownSync(Schema.String)(shell)
     .replace(
       '<html lang="en">',
       `<html lang="en" data-planner-time-zone="${plannerTimeZone()}">`,

@@ -55,6 +55,8 @@ the Assets page. It uses the shared server at `http://127.0.0.1:4774`. Recording
 can include account details, transactions, and filenames, and are readable
 through the local DevTools MCP endpoint.
 
+`bun run lint` runs type-aware Oxlint with the Effect rules, locally and in CI.
+
 To import workouts, open **Create → Workout**, then select **Import Apple Health**.
 You can also choose a compatible file already saved in Assets when document
 intake is enabled.

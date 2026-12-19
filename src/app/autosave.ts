@@ -28,7 +28,7 @@ export const WarnBeforeLeaving = Mount.make(
       Effect.sync(() => window.addEventListener("beforeunload", warn)),
       () => Effect.sync(() => window.removeEventListener("beforeunload", warn)),
     );
-    yield* Effect.never;
+    return yield* Effect.never;
   })).pipe(Effect.as(Component.noop)),
 );
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { rejects } from "node:assert/strict";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, FileSystem, Stream } from "effect";
 import { Zip } from "effect/encoding";
@@ -50,9 +51,9 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects an archive without the required entry", async () => {
-    await expect(
-      read(await archive(workout, "other.xml")),
-    ).rejects.toMatchObject({ _tag: "WorkoutDataError" });
+    await rejects(read(await archive(workout, "other.xml")), {
+      _tag: "WorkoutDataError",
+    });
   });
 
   it("reads the XML after preceding entries and supports streamed ZIP headers", async () => {
@@ -70,23 +71,24 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects invalid and truncated ZIP data", async () => {
-    await expect(read(new Blob(["not a ZIP"]))).rejects.toMatchObject({
+    await rejects(read(new Blob(["not a ZIP"])), {
       _tag: "WorkoutDataError",
     });
     const valid = await archive(workout);
-    await expect(read(valid.slice(0, valid.size / 2))).rejects.toMatchObject({
+    await rejects(read(valid.slice(0, valid.size / 2)), {
       _tag: "WorkoutDataError",
     });
   });
 
   it("rejects incomplete workout XML without returning partial results", async () => {
-    await expect(
+    await rejects(
       read(
         await archive(
           `<HealthData>${workout}<Workout sourceName="unfinished">`,
         ),
       ),
-    ).rejects.toMatchObject({ _tag: "WorkoutDataError" });
+      { _tag: "WorkoutDataError" },
+    );
   });
 
   it("rejects an entry whose data does not match its checksum", async () => {
@@ -98,7 +100,7 @@ describe("streaming ZIP imports", () => {
     const dataOffset =
       30 + header.getUint16(26, true) + header.getUint16(28, true);
     bytes[dataOffset] = bytes[dataOffset]! ^ 1;
-    await expect(read(new Blob([bytes]))).rejects.toMatchObject({
+    await rejects(read(new Blob([bytes])), {
       _tag: "WorkoutDataError",
     });
   });

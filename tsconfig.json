@@ -10,6 +10,17 @@
     "skipLibCheck": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["bun", "vite/client", "effect/ui/html/HtmlServerViteDocument"],
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnostics": false,
+        "allowedDuplicatedPackages": [
+          "@distilled.cloud/aws4signer",
+          "@distilled.cloud/core",
+          "@distilled.cloud/s3"
+        ]
+      }
+    ],
     "paths": {
       "@/*": ["./src/*"]
     }
