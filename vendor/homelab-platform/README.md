@@ -3,15 +3,13 @@
 `@billyhawkes/homelab-platform` is a vendored TypeScript package for Alchemy.
 Life Planner installs it as a local dev dependency through `bun install`.
 
-Register `Kubernetes.providers()` and `Command.providers()` in the project
-stack, then call `yield* HomeLabCluster()`. The package picks kind for
-Alchemy's default `dev_$USER` stage and the explicit `local` stage. Use
-`HomeLabLocalStage` to pick the corresponding state store for both dev and
-teardown.
+Register `Kubernetes.providers()` and a command provider in your
+`Alchemy.Stack`, then use `yield* HomeLabCluster` inside it. The project owns
+its state store. If it uses separate local and production stores, it can use
+`HomeLabLocalStage` for that selection so teardown finds the original state.
 
-- **Production:** `target.cluster` connects to the existing kubeconfig
-  context. Pass a context string or an Effect `Config` as `productionContext`
-  to override it. `target.sharedPostgres` names the optional shared CNPG cluster.
+- **Production:** `target.cluster` connects to the `desktop-02` kubeconfig
+  context. `target.sharedPostgres` names the shared CNPG cluster.
 - **Local:** `target.cluster` connects to kind. Use `target.postgresConnection`
   for CNPG resources; it waits for the operator and CRDs. The kind cluster is
   tracked by the calling project's local Alchemy state.

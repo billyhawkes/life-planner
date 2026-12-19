@@ -5,6 +5,7 @@ import { HomeLabCluster, HomeLabLocalStage } from "@billyhawkes/homelab-platform
 import * as Cnpg from "@krak-stack/registry/providers/cnpg";
 import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
+import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
 
@@ -34,6 +35,41 @@ const databaseUrl = (host: string, port: number, password: Redacted.Redacted<str
     `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${host}:${port}/${databaseName}`,
   );
 
+type LocalTarget = Extract<Effect.Success<typeof HomeLabCluster>, { mode: "local" }>;
+
+const forwardLocalPostgres = ({
+  target,
+  roleName,
+  databaseName,
+  port,
+}: {
+  target: LocalTarget;
+  roleName: Input<string>;
+  databaseName: Input<string>;
+  port: number;
+}) => {
+  const kubectl = 'kubectl --kubeconfig "$LOCAL_KUBECONFIG" --context "$LOCAL_CONTEXT" -n "$POSTGRES_NAMESPACE"';
+  // Open the port only after CNPG has reconciled the database and its owner.
+  return Command.Dev("PostgresPortForward", {
+    command: [
+      `${kubectl} wait --for=condition=Ready --timeout=300s "cluster/$POSTGRES_CLUSTER"`,
+      `${kubectl} wait --for=jsonpath='{.status.applied}'=true --timeout=120s "databaserole/$POSTGRES_ROLE" "database/$POSTGRES_DATABASE"`,
+      `exec ${kubectl} port-forward --address 127.0.0.1 --pod-running-timeout=30s "service/$POSTGRES_CLUSTER-rw" "$POSTGRES_PORT:5432"`,
+    ].join(" && "),
+    shell: true,
+    port,
+    env: {
+      LOCAL_KUBECONFIG: target.kubeconfig,
+      LOCAL_CONTEXT: target.context,
+      POSTGRES_NAMESPACE: localPostgres.namespace,
+      POSTGRES_CLUSTER: localPostgres.name,
+      POSTGRES_ROLE: roleName,
+      POSTGRES_DATABASE: databaseName,
+      POSTGRES_PORT: String(port),
+    },
+  });
+};
+
 const probe = (path: string, settings: Record<string, number>) => ({
   httpGet: { path: `/api/health/${path}`, port },
   ...settings,
@@ -42,31 +78,23 @@ const probe = (path: string, settings: Record<string, number>) => ({
 export default Alchemy.Stack(
   "LifePlannerApp",
   {
-    providers: Layer.mergeAll(
-      Kubernetes.providers(),
-      Command.providers(),
-      Layer.unwrap(
-        HomeLabLocalStage.pipe(
-          Effect.map((local) => local ? Layer.empty : Cloudflare.providers()),
-        ),
-      ),
-    ),
-    state: Layer.unwrap(
-      HomeLabLocalStage.pipe(
-        Effect.map((local) => local ? Alchemy.localState() : Cloudflare.state()),
-      ),
-    ),
+    // Cloudflare credentials resolve on first use, so dev can register the same providers.
+    providers: Layer.mergeAll(Kubernetes.providers(), Cloudflare.providers()),
+    // Destroy selects the state store without running the stack body.
+    state: Layer.unwrap(Effect.map(
+      HomeLabLocalStage,
+      (local) => local ? Alchemy.localState() : Cloudflare.state(),
+    )),
   },
   Effect.gen(function* () {
-    const target = yield* HomeLabCluster({
-      kubeconfigName: "planner-local.kubeconfig",
-      productionContext: Config.NonEmptyString("LIFE_PLANNER_KUBE_CONTEXT"),
-    });
+    // HomeLabCluster supplies kind with the CNPG operator in dev, or the production kubeconfig.
+    const target = yield* HomeLabCluster;
     const cluster = target.cluster;
     const local = target.mode === "local";
     const postgres = local ? localPostgres : target.sharedPostgres;
     const password = local ? localPassword : yield* Config.Redacted("LIFE_PLANNER_DB_PASSWORD");
 
+    // The app provisions a Postgres instance locally and uses the shared instance in production.
     const postgresConnection = yield* Effect.gen(function* () {
       if (target.mode === "production") return target.cluster;
       const postgresNamespace = yield* Kubernetes.Manifest("PostgresNamespace", {
@@ -113,46 +141,29 @@ export default Alchemy.Stack(
       spec: {
         cluster: { name: postgres.name },
         name: databaseName,
+        // Wait for the role resource while using its SQL name as the owner.
         owner: Output.map(role.name, () => databaseName),
         databaseReclaimPolicy: "retain",
       },
     });
 
     if (target.mode === "local") {
-      const appPort = yield* Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port));
-      const databasePort = yield* Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432));
-      const kubectl = `kubectl --kubeconfig "$PLANNER_KUBECONFIG" --context "$PLANNER_CONTEXT" -n ${postgres.namespace}`;
-      const kubeEnv = {
-        PLANNER_KUBECONFIG: target.kubeconfig,
-        PLANNER_CONTEXT: target.context,
-      };
-      const ready = yield* Command.Exec("DatabaseReady", {
-        command: [
-          `${kubectl} wait --for=condition=Ready --timeout=300s cluster/${postgres.name}`,
-          `${kubectl} wait --for=jsonpath='{.status.applied}'=true --timeout=120s "databaserole/$POSTGRES_ROLE" "database/$POSTGRES_DATABASE"`,
-        ].join(" && "),
-        shell: true,
-        timeout: "8 minutes",
-        memo: false,
-        env: { ...kubeEnv, POSTGRES_ROLE: role.name, POSTGRES_DATABASE: database.name },
+      const { appPort, databasePort } = yield* Config.all({
+        appPort: Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port)),
+        databasePort: Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432)),
       });
-      const forward = yield* Command.Dev("PostgresPortForward", {
-        command: `${kubectl} port-forward --address 127.0.0.1 --pod-running-timeout=30s service/${postgres.name}-rw ${databasePort}:5432`,
-        shell: true,
+      const forward = yield* forwardLocalPostgres({
+        target,
+        roleName: role.name,
+        databaseName: database.name,
         port: databasePort,
-        env: {
-          ...kubeEnv,
-          PLANNER_CONTEXT: Output.map(
-            Output.all(target.context, ready.hash),
-            ([context]) => context,
-          ),
-        },
       });
       const app = yield* Command.Dev("Planner", {
-        command: "bun run dev --host 127.0.0.1 --bypass-lock",
+        command: "bun run dev:vite --host 127.0.0.1 --bypass-lock",
         port: appPort,
         env: {
-          DATABASE_URL: Output.map(forward.url, () => databaseUrl("127.0.0.1", databasePort, password)),
+          DATABASE_URL: Output.map(forward.url, () =>
+            databaseUrl("127.0.0.1", databasePort, password)),
           SITE_URL: `http://localhost:${appPort}`,
           ASSETS_ENABLED: "false",
         },
@@ -160,6 +171,7 @@ export default Alchemy.Stack(
       return { url: app.url, context: target.context, kubeconfig: target.kubeconfig };
     }
 
+    // The local branch returns before reading production deployment settings or Cloudflare credentials.
     const { image, active } = yield* deploymentConfig;
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
 
@@ -339,6 +351,7 @@ export default Alchemy.Stack(
       },
     });
 
+    // Keel follows the main tag; digest-pinned rollbacks stay on the chosen image.
     const keel = image === releaseImage
       ? "keel.sh/policy=force keel.sh/trigger=poll keel.sh/match-tag=true keel.sh/pollSchedule='@every 2m'"
       : "keel.sh/policy=none keel.sh/trigger- keel.sh/match-tag- keel.sh/pollSchedule-";

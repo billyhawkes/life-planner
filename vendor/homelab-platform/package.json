@@ -1,6 +1,6 @@
 {
   "name": "@billyhawkes/homelab-platform",
-  "version": "0.2.1",
+  "version": "0.3.2",
   "private": true,
   "type": "module",
   "exports": "./index.ts",

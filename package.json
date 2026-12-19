@@ -7,7 +7,8 @@
     "@/*": "./src/*"
   },
   "scripts": {
-    "dev": "bun ./node_modules/vite/bin/vite.js dev",
+    "dev": "alchemy dev",
+    "dev:vite": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
     "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
     "build": "bun check && bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv && bun build dist/server.js --compile --aot --asset ./dist --outfile ./planner",

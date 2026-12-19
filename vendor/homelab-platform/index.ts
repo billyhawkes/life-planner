@@ -4,9 +4,9 @@ import { AlchemyContext } from "alchemy/AlchemyContext";
 import * as Command from "alchemy/Command";
 import * as Output from "alchemy/Output";
 import { Stage } from "alchemy/Stage";
-import { Config, Effect, Path } from "effect";
+import { Effect, Path } from "effect";
 
-const kubernetes = { context: "desktop-02" };
+const context = "desktop-02";
 const sharedPostgres = { name: "postgres-prod", namespace: "postgres-system" };
 
 export const HomeLabLocalStage = Effect.gen(function* () {
@@ -22,18 +22,9 @@ export const HomeLabLocalStage = Effect.gen(function* () {
   return local;
 });
 
-export const HomeLabCluster = Effect.fnUntraced(function* ({
-  productionContext = kubernetes.context,
-  kubeconfigName = "platform-local.kubeconfig",
-}: {
-  productionContext?: string | Config.Config<string>;
-  kubeconfigName?: string;
-} = {}) {
+export const HomeLabCluster = Effect.gen(function* () {
   const local = yield* HomeLabLocalStage;
   if (!local) {
-    const context = typeof productionContext === "string"
-      ? productionContext
-      : yield* productionContext.pipe(Config.withDefault(kubernetes.context));
     return {
       mode: "production" as const,
       cluster: Kubernetes.KubeConfig({ context }),
@@ -44,7 +35,8 @@ export const HomeLabCluster = Effect.fnUntraced(function* ({
 
   const { dotAlchemy } = yield* AlchemyContext;
   const path = yield* Path.Path;
-  const kubeconfig = path.join(dotAlchemy, kubeconfigName);
+  // Keep the kubeconfig path tracked by existing local clusters.
+  const kubeconfig = path.join(dotAlchemy, "planner-local.kubeconfig");
   const cluster = yield* Kubernetes.LocalCluster("Cluster", {
     kubeconfig,
     nodeImage: "kindest/node:v1.34.3",

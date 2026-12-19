@@ -12,7 +12,7 @@ Start Docker, then run from Life Planner:
 
 ```sh
 bun install --frozen-lockfile
-bunx --no-install alchemy dev
+bun run dev
 ```
 
 Open [localhost:3000](http://localhost:3000). The first run can take a few
@@ -45,7 +45,7 @@ Install [Bun](https://bun.sh/) 1.5 or later and have a PostgreSQL database ready
 bun install --frozen-lockfile
 cp .env.example .env
 # Set DATABASE_URL in .env.
-bun run dev
+bun run dev:vite
 ```
 
 Open [localhost:3000](http://localhost:3000). One Vite process serves both the app and API, with hot reload. Database migrations run automatically before requests are handled.
@@ -61,8 +61,9 @@ intake is enabled.
 
 ## Document intake
 
-Run `bun dev` as usual; it reads `.env`. For local Assets, use either a private
-development R2 bucket with bucket-scoped credentials or local RustFS.
+Run `bun run dev:vite` with an existing database; it reads `.env`. For local
+Assets, use either a private development R2 bucket with bucket-scoped credentials
+or local RustFS.
 Never point your local app at the production bucket. Use
 `bun run dev:fixture` to generate `tmp/apple-health-fixture.zip`, then select
 it in **Create → Workout → Import Apple Health** to import one synthetic workout.
@@ -95,7 +96,7 @@ To use an existing local RustFS service, set
 `AWS_ENDPOINT_URL=http://127.0.0.1:9000`, `AWS_REGION=us-east-1`, and
 `S3_BUCKET=planner-local-assets` in `.env`. Use your local RustFS credentials.
 Create a private bucket for this app and allow your `SITE_URL` in its CORS
-settings. Then run `bun dev`; this repo doesn't start a storage service.
+settings. Then run `bun run dev:vite`; this repo doesn't start a storage service.
 
 The app creates the Assets and workflow tables in PostgreSQL when intake starts.
 Assets verifies each upload's size and checksum before publication. Uploads are
@@ -144,8 +145,8 @@ cutover from the old `nixconf` deployment.
 
 | Command                                                     | Purpose                                                                                                           |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `bunx --no-install alchemy dev`                              | Start local CloudNativePG and the app with Alchemy.                                                               |
-| `bun run dev`                                               | Start the app and API with your configured database.                                                              |
+| `bun run dev`                                               | Start local CloudNativePG and the app with Alchemy.                                                               |
+| `bun run dev:vite`                                          | Start the app and API with your configured database.                                                              |
 | `bun run test`                                              | Run backend and UI tests. Use a separate `TEST_DATABASE_URL` for database tests.                                  |
 | `bun run test:ui`                                           | Run the Effect UI tests with Bun. No browser or database required.                                                 |
 | `bun check` | Type-check the project. |

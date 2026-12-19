@@ -27,7 +27,6 @@ Use the production environment or copy the deployment inputs from
 | --- | --- |
 | `LIFE_PLANNER_IMAGE` | `ghcr.io/billyhawkes/life-planner:main` for Keel releases, or an image pinned by digest for manual deploys |
 | `LIFE_PLANNER_DB_PASSWORD` | Existing `life_planner` role password, supplied securely |
-| `LIFE_PLANNER_KUBE_CONTEXT` | Optional override for the platform's production kubeconfig context |
 | `LIFE_PLANNER_ACTIVE` | Set to `true` for production (two replicas); defaults to `false` |
 
 ```sh
