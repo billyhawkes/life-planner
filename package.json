@@ -10,7 +10,7 @@
     "dev": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
     "build:css": "bun --bun tailwindcss -i src/styles/tailwind.css -o dist/planner.css --minify",
-    "build": "bun check && bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv",
+    "build": "bun check && bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv && bun build dist/server.js --compile --aot --asset ./dist --outfile ./planner",
     "start": "bun run build:css && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",

@@ -21,9 +21,10 @@ FROM base AS runtime
 # Keep dependencies in a layer that can be reused when only app code changes.
 COPY --link --from=production-deps /app/node_modules ./node_modules
 COPY --link --from=build /app/dist ./
+COPY --link --from=build /app/planner ./planner
 USER bun
 ENV PORT=3000
 ENV NODE_ENV=production
 ENV TZ=America/New_York
 EXPOSE 3000
-CMD ["bun", "server.js"]
+CMD ["./planner"]
