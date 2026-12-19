@@ -9,11 +9,16 @@ const TaskProjectId = Schema.NullOr(Schema.NonEmptyString).annotate({
 export const ListTasksRequest = Schema.Struct({
   projectId: Schema.optionalKey(Schema.NonEmptyString),
 }).annotate({ identifier: "ListTasksRequest" });
-export const TaskType = Schema.Literals(["feature", "bug", "chore"])
+export const TaskType = Schema.Literals(["feature", "bug", "chore", "improvement"])
   .annotate({ identifier: "TaskType" });
 const OptionalTaskType = Schema.NullOr(TaskType);
 export const noTaskType = "no-type";
-export const taskTypes = { feature: "Feature", bug: "Bug", chore: "Chore" };
+export const taskTypes = {
+  feature: "Feature",
+  bug: "Bug",
+  chore: "Chore",
+  improvement: "Improvement",
+};
 
 export const TaskPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),

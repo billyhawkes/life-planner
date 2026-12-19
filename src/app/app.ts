@@ -26,7 +26,7 @@ import { TooltipPopup, TooltipPositioner } from "@/components/effectcn/tooltip";
 import { editorForm, editorPageActions, editorTrash, markdownEditorFields, modal, names, taskProperties } from "@/components/editor";
 import { LucideIconView, RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
-import { CreateMenu, addRecord, createEditor, headerCreateMenuKey, projectEditor, recordListSkeleton } from "@/components/records";
+import { addRecord, CreateMenu, createEditor, headerCreateMenuKey, projectEditor, recordListSkeleton } from "@/components/records";
 import { projectTable, taskTable } from "@/components/planner-tables";
 import { formatCalendarDay, instantMillis, plannerDate } from "@/lib/planner-date";
 import { blockFormInstants, CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, RetryTimeline, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
@@ -102,7 +102,7 @@ const Message = UiSchema.TaggedEnum({
   SaveProjectSettings: { id: Schema.String, fields: Editor.fields.fields },
   ProjectSettingsSaved: { id: Schema.String },
   CloseEditor: {},
-  ExpandEditor: { kind: Schema.Literals(["task", "project"]), id: Schema.String },
+  ExpandEditor: { kind: Schema.Literals(["task", "project", "note"]), id: Schema.String },
   EditorExited: {},
   CloseConfirmation: {},
   ConfirmationExited: {},
@@ -498,11 +498,6 @@ export const App = Html.component({
         : $.model,
     Edit: ($, { editor }) => {
       if ($.model.busy || (editor.id !== null && $.model.pendingRecords.includes(recordKey(editor.kind, editor.id)))) return $.model;
-      if (editor.kind === "note" && editor.id !== null) {
-        return $.evolve({ openMenu: null, notice: "", error: "" }).run(
-          Router.push(PlannerRoute, PlannerRoute.note({ params: { id: editor.id } })).pipe(Command.asNoop),
-        );
-      }
       return $.evolve({
             editor: editor.id === null ? editor : {
               ...editor,
@@ -538,9 +533,10 @@ export const App = Html.component({
         : next;
     },
     NoteDeleted: ($, { id }) => {
-      const { route } = $.model;
+      const { route, editor, editorClosing } = $.model;
       const next = $.evolve({
         busy: false,
+        editorClosing: editorClosing || (editor?.kind === "note" && editor.id === id),
         confirmationClosing: true,
         notice: "Note deleted.",
         autosaves: withoutAutosave($.model.autosaves, recordKey("note", id)),
@@ -676,6 +672,9 @@ export const App = Html.component({
     ExpandEditor: ($, { kind, id }) => {
       const { route, editor, editorClosing, busy } = $.model;
       if (busy || editorClosing || editor?.kind !== kind || editor.id !== id) return $.model;
+      if (kind === "note") {
+        return $.run(Router.push(PlannerRoute, PlannerRoute.note({ params: { id } })).pipe(Command.asNoop));
+      }
       if (kind === "project") {
         return $.run(Router.push(PlannerRoute, PlannerRoute.project({ params: { id } })).pipe(Command.asNoop));
       }
@@ -887,6 +886,7 @@ export const App = Html.component({
       }
     };
     const deletableEditor = editor && deleteTargetFor(editor);
+    const modalNoteId = editor?.kind === "note" ? editor.id : null;
     const view = model.route._tag;
     const today = plannerDate(model.now, model.timeZone);
     const schedule = workoutScheduleFor(model.route, today);
@@ -950,10 +950,6 @@ export const App = Html.component({
     const taskId = model.route._tag === "task" ? model.route.params.id : undefined;
     const pageTask = taskId === undefined ? undefined : allTasks.find(({ id }) => id === taskId);
     const taskDraft = taskId ? model.autosaves[recordKey("task", taskId)]?.fields : undefined;
-    const taskCloseHref = PlannerRoute.print(
-      model.taskPageOrigin && model.taskPageOrigin.id === taskId
-        ? model.taskPageOrigin.route : PlannerRoute.dashboard(),
-    );
     const opts = {
       allTasks,
       data,
@@ -1071,7 +1067,7 @@ export const App = Html.component({
       }),
       task: () => ({
         title: (taskDraft?.title ?? pageTask?.title)?.trim() || "Task",
-        parent: { label: "Planner", href: taskCloseHref },
+        parent: { label: labels.tasks, href: PlannerRoute.tasks.href() },
       }),
       workouts: () => ({ title: labels.workouts }),
       assets: () => ({ title: "Assets" }),
@@ -1112,7 +1108,7 @@ export const App = Html.component({
                 Button(h, {
                   variant: "ghost",
                   class: "w-full min-w-0 justify-start px-2",
-                  onPress: Message.OpenNote({ id }),
+                  onPress: opts.edit({ kind: "note", id, fields: {} }),
                 }).children(h.span.class("truncate").children(name)),
               ),
             ))
@@ -1122,8 +1118,7 @@ export const App = Html.component({
           : undefined),
       {
         icon: StickyNote,
-        action: h.a.class(buttonVariants({ variant: "ghost", size: "sm" }))
-          .attr("href", PlannerRoute.notes.href()).children("All notes"),
+        action: addRecord(h, opts, createEditor("note", ""), "Add note"),
       },
     );
     const page = () =>
@@ -1144,14 +1139,12 @@ export const App = Html.component({
           notes: notesPanel(),
         }),
         tasks: () => h.section.class("grid min-w-0 gap-3").children(
-          h.div.class("justify-self-end").children(addRecord(h, opts, createEditor("task", ""), "Add task")),
           taskError || timelineError
             ? loading("tasks-table", "Loading tasks…", taskError ?? timelineError)
             : taskTable(h, allTasks, data.projects, taskResult._tag !== "Success" || timeline._tag !== "Success",
               (id) => Message.OpenRecordPage({ kind: "task", id })),
         ),
         projects: () => h.section.class("grid min-w-0 gap-3").children(
-          h.div.class("justify-self-end").children(addRecord(h, opts, createEditor("project", ""), "Add project")),
           timelineError
             ? loading("projects-table", "Loading projects…", timelineError)
             : projectTable(h, data.projects, timeline._tag !== "Success",
@@ -1202,7 +1195,7 @@ export const App = Html.component({
           onEmit: { Open: ({ id }) => Message.OpenNote({ id }) },
         }),
         note: ({ params: { id } }) => {
-          return h.div.class("relative grid min-w-0 gap-2", note && "[--planner-name-action-inset:6rem]").children(
+          return h.div.class("relative grid min-w-0 gap-2", note && "[--planner-name-action-inset:4rem]").children(
             NoteEditor(h, {
               key: id,
               props: {
@@ -1219,7 +1212,6 @@ export const App = Html.component({
             h.div.class("absolute end-0 top-1").children(
               editorPageActions(h, {
                 item: "note",
-                href: PlannerRoute.notes.href(),
                 busy: model.busy,
                 remove: note ? opts.remove({ kind: "note", id: note.id }) : undefined,
                 autosave: note ? autosaveIndicator("note", note.id) : undefined,
@@ -1415,15 +1407,29 @@ export const App = Html.component({
              busy: model.busy || model.workoutImportBusy,
              size: markdownEditor ? "lg" : undefined,
              hideTitle: markdownEditor,
-                expand: editor?.id && (editor.kind === "task" || (editor.kind === "project" && projectId !== editor.id))
-                  ? Message.ExpandEditor({ kind: editor.kind, id: editor.id }) : undefined,
-                 remove: (editor?.kind === "task" || editor?.kind === "project") && deletableEditor
-                  ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
-                 removeLabel: editor?.kind === "project" ? "Delete project" : undefined,
-                 timer: modalTimer,
-                 autosave: (editor?.kind === "task" || editor?.kind === "project") && editor.id !== null
-                   ? autosaveIndicator(editor.kind, editor.id) : undefined,
-                body: () => !editor ? null : editor.kind === "note"
+                 expand: editor?.id && (editor.kind === "note" || editor.kind === "task" || (editor.kind === "project" && projectId !== editor.id))
+                   ? Message.ExpandEditor({ kind: editor.kind, id: editor.id }) : undefined,
+                  remove: markdownEditor && deletableEditor
+                   ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
+                  removeLabel: editor ? `Delete ${names[editor.kind]}` : undefined,
+                  timer: modalTimer,
+                  autosave: editor && markdownEditor && editor.id !== null
+                    ? autosaveIndicator(editor.kind, editor.id) : undefined,
+                 body: () => !editor ? null : h.div.class("contents").children(
+                   modalNoteId !== null && h.div.class("grid gap-3").children(
+                     NoteEditor(h, {
+                       key: modalNoteId,
+                       props: {
+                         id: modalNoteId,
+                         busy: model.busy,
+                         draft: model.autosaves[recordKey("note", modalNoteId)]?.fields ?? {},
+                       },
+                       onEmit: (event) => event._tag === "Changed"
+                         ? Message.ChangedNote({ id: modalNoteId, fields: event.fields }) : undefined,
+                     }),
+                     noteAutosaveFeedback(modalNoteId),
+                   ),
+                   modalNoteId === null && (editor.kind === "note"
                 ? newNoteForm(h, {
                     fields: editor.fields,
                     busy: model.busy,
@@ -1456,8 +1462,8 @@ export const App = Html.component({
                           (editor.id !== null &&
                              ((editor.kind === "block" && blockReferenceValue("project", project.id) === editor.fields.reference) ||
                               (editor.kind === "task" && project.id === editor.fields.projectId))),
-                      ),
-                      busy: model.busy,
+                       ),
+                       busy: model.busy,
                       error: confirming || editor.kind === "task" ? "" : model.error,
                       projectSettingsOpen: model.projectSettingsOpen,
                       toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
@@ -1488,8 +1494,9 @@ export const App = Html.component({
                        saveFeedback: editor.kind === "task" && !confirming && model.error
                          ? editorSaveError("sync:task-dialog", editor.id === null ? "Task not saved" : "Timer not changed", model.error)
                         : undefined,
-                    }),
-                  ),
+                     }),
+                   )),
+                 ),
           }),
           AlertDialog(h, {
             key: "delete-confirmation",

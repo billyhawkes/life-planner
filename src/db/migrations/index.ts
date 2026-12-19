@@ -17,6 +17,7 @@ import projects from "./012_projects";
 import budgets from "./015_budgets";
 import notes from "./024_notes";
 import taskAndProjectUpdates from "./033_task_and_project_updates";
+import taskTypeImprovement from "./034_task_type_improvement";
 
 export const migrate = PgMigrator.run({
   loader: Migrator.fromRecord({
@@ -38,5 +39,6 @@ export const migrate = PgMigrator.run({
     "024_notes": notes,
     // IDs 25 through 32 were local drafts of this migration.
     "033_task_and_project_updates": taskAndProjectUpdates,
+    "034_task_type_improvement": taskTypeImprovement,
   }),
 }).pipe(Effect.provide(BunServices.layer));

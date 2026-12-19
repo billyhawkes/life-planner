@@ -612,68 +612,70 @@ const create = button("Create");
 const activeSidebarLink = Locator.inside(Locator.tag("aside"), Locator.attr("aria-current", "page"));
 const breadcrumb = HtmlLocator.role("navigation", { name: "Breadcrumb" });
 
-it.layer(TestApp("/notes"), { buildPerTest: true })("Notes", (it) => {
-  it.effect("creates, edits, and deletes a markdown note from the table", () =>
+it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
+  it.effect("creates a markdown note from the dashboard, then edits and deletes it", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const router = yield* Router.Router;
       const description = "# Agenda\n\n- Review priorities";
-       yield* play.click(create);
-       yield* play.click(HtmlLocator.role("menuitem", { name: "Note" }));
-       expect(router.location().url).toBe("/notes");
+       const notesPanel = HtmlLocator.role("region", { name: "Notes" });
+       yield* play.click(Locator.inside(notesPanel, button("Add note")));
        const addNote = HtmlLocator.role("dialog", { name: "Add note" });
        const newNoteForm = Locator.inside(addNote, HtmlLocator.role("form", { name: "New note form" }));
        yield* play.fire(newNoteForm, "submit", {
          fields: { name: "Monday plans", description },
        });
-        expect(router.location().url).toBe("/notes");
+        expect(router.location().url).toBe("/");
         yield* play.expect(addNote).toBeAbsent();
-        yield* router.navigate("/");
-        const notesPanel = HtmlLocator.role("region", { name: "Notes" });
-        yield* play.expect(Locator.inside(notesPanel, HtmlLocator.role("link", { name: "All notes" })))
-          .toHaveAttribute("href", "/notes");
-        yield* play.click(Locator.inside(notesPanel, button("Monday plans")));
-       expect(router.location().url).toBe("/notes/note");
-       yield* play.expect(HtmlLocator.role("link", { name: "Close note" })).toHaveAttribute("href", "/notes");
-       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Notes" })))
-         .toHaveAttribute("href", "/notes");
-       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("heading", { name: "Monday plans" }))).toExist();
-      yield* play.expect(HtmlLocator.role("dialog", { name: "Edit note" })).toBeAbsent();
-      const edit = HtmlLocator.role("form", { name: "Edit note form" });
+       yield* play.click(Locator.inside(notesPanel, button("Monday plans")));
+       expect(router.location().url).toBe("/");
+       const editNote = dialog("Edit note");
+       const edit = Locator.inside(editNote, HtmlLocator.role("form", { name: "Edit note form" }));
       const name = Locator.inside(edit, HtmlLocator.label("Name"));
       yield* play.expect(name).toHaveValue("Monday plans");
       yield* play.expect(Locator.inside(edit, HtmlLocator.role("heading", { name: "Agenda" }))).toExist();
       yield* play.expect(Locator.inside(edit, button("Save"))).toBeAbsent();
       const { notes } = yield* Fixture;
       yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: "Edited in another tab" })));
-      yield* play.type(name, "Draft plans");
-      yield* play.type(name, "Tuesday plans");
-      expect(router.location().url).toBe("/notes/note");
-      yield* router.navigate("/notes");
+       yield* play.type(name, "Draft plans");
+       yield* play.type(name, "Tuesday plans");
+       yield* play.expect(Locator.inside(editNote, HtmlLocator.role("status"))).toHaveText("Changes pending…");
+       yield* play.click(Locator.inside(editNote, button("Expand editor")));
+       expect(router.location().url).toBe("/notes/note");
+       yield* play.expect(editNote).toBeAbsent();
+       yield* play.expect(HtmlLocator.role("link", { name: "Close note" })).toBeAbsent();
+       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("heading", { name: "Tuesday plans" }))).toExist();
+       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Notes" })))
+         .toHaveAttribute("href", "/notes");
+       yield* router.navigate("/notes");
       yield* play.expect(HtmlLocator.role("cell", { name: "Monday plans" })).toExist();
       yield* TestClock.adjust("1 second");
       expect(yield* Ref.get(notes)).toEqual([
         { id: "note", name: "Tuesday plans", description: "Edited in another tab" },
       ]);
-      yield* play.click(HtmlLocator.role("row", { name: /Tuesday plans/ }));
-      yield* play.click(button("Delete note"));
-      yield* play.click(button("Delete permanently"));
-      expect(router.location().url).toBe("/notes");
-      yield* play.expect(HtmlLocator.role("cell", { name: "Tuesday plans" })).toBeAbsent();
+       yield* router.navigate("/");
+       yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
+       yield* play.click(Locator.inside(editNote, button("Delete note")));
+       yield* play.click(button("Delete permanently"));
+       expect(router.location().url).toBe("/");
+       yield* play.expect(editNote).toBeAbsent();
+       yield* play.expect(Locator.inside(notesPanel, button("Tuesday plans"))).toBeAbsent();
     }),
   );
 });
 
 it.layer(TestApp("/tasks"), { buildPerTest: true })("Task and project tables", (it) => {
-  it.effect("opens scheduled tasks and projects from their own table pages", () =>
+  it.effect("opens tasks and projects from their tables without separate add buttons", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const router = yield* Router.Router;
+      yield* play.expect(button("Add task")).toBeAbsent();
       yield* play.click(HtmlLocator.role("row", { name: /Plan the week/ }));
       expect(router.location().url).toBe("/tasks/scheduled-task/edit");
-      yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Planner" })))
+      yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Tasks" })))
         .toHaveAttribute("href", "/tasks");
       yield* router.navigate("/projects");
+      yield* play.expect(button("Add project")).toBeAbsent();
       yield* play.click(HtmlLocator.role("row", { name: /Focus/ }));
       expect(router.location().url).toBe("/projects/focus");
       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Projects" })))
@@ -1778,13 +1780,13 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       const type = HtmlLocator.role("combobox", { name: "Type" });
       yield* play.expect(type).toHaveText("No type");
       yield* play.click(type);
-      yield* play.click(HtmlLocator.role("option", { name: "Chore" }));
+      yield* play.click(HtmlLocator.role("option", { name: "Improvement" }));
       yield* TestClock.adjust("1 second");
       yield* router.navigate("/");
       yield* play.expect(Locator.inside(HtmlLocator.role("region", { name: "In progress" }), button("Plan the week"))).toExist();
       yield* router.navigate("/tasks/scheduled-task/edit");
       yield* play.expect(status).toHaveText("In progress");
-      yield* play.expect(type).toHaveText("Chore");
+      yield* play.expect(type).toHaveText("Improvement");
       yield* play.click(type);
       yield* play.click(HtmlLocator.role("option", { name: "No type" }));
       yield* TestClock.adjust("1 second");
@@ -2101,8 +2103,8 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(dialog("Edit task")).toBeAbsent();
       const taskPage = HtmlLocator.role("form", { name: "Edit task form" });
       const properties = HtmlLocator.role("complementary", { name: "Properties" });
-       yield* play.expect(HtmlLocator.role("link", { name: "Planner" }))
-        .toHaveAttribute("href", "/");
+       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Tasks" })))
+         .toHaveAttribute("href", "/tasks");
       yield* play.expect(Locator.inside(properties, progress)).toHaveText("To do");
       yield* play.expect(Locator.inside(properties, projectSelect)).toHaveText(/No project/);
       yield* play.expect(Locator.inside(taskPage, Locator.text("Prepare"))).toExist();

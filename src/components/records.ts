@@ -367,6 +367,7 @@ const taskTypeBadgeColors = {
   feature: "var(--brand)",
   bug: "var(--destructive)",
   chore: "var(--muted-foreground)",
+  improvement: "var(--success)",
 };
 
 const tintedBadgeStyle = (color: string) =>

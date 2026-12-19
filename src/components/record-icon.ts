@@ -24,6 +24,7 @@ import {
   Sprout,
   Square,
   Sun,
+  TrendingUp,
   Wrench,
   X,
 } from "@krak-stack/registry/lucide-effect";
@@ -33,6 +34,7 @@ export const taskTypeIcons = {
   feature: Sparkles,
   bug: Bug,
   chore: Wrench,
+  improvement: TrendingUp,
 };
 
 const icons = {

@@ -102,6 +102,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                "2026-11-21",
              );
              expect((yield* tasks.update({ id: task.id, payload: { type: "bug" } }))?.type).toBe("bug");
+             expect((yield* tasks.update({ id: task.id, payload: { type: "improvement" } }))?.type)
+               .toBe("improvement");
              expect((yield* tasks.update({ id: task.id, payload: { type: null } }))?.type).toBeNull();
             for (let i = 0; i < 2; i++) {
               expect(

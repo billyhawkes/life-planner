@@ -3,9 +3,9 @@ import { Collapsible, Dialog, Field, Form, NumberField, Select } from "effect/ui
 import { ColorInput } from "@krak-stack/registry/color-input/html";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { IconInput } from "@krak-stack/registry/icon-input/html";
-import { Maximize2, Trash2, X } from "@krak-stack/registry/lucide-effect";
+import { Maximize2, Trash2 } from "@krak-stack/registry/lucide-effect";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
-import { Button, buttonVariants } from "@/components/effectcn/button";
+import { Button } from "@/components/effectcn/button";
 import {
   CollapsiblePanel,
   CollapsibleRoot,
@@ -236,25 +236,19 @@ export const editorTrash = <Msg>(
 
 export const editorPageActions = <Msg>(
   h: Html.H<Msg>,
-  { item, href, busy, remove, autosave, timer }: {
+  { item, busy, remove, autosave, timer }: {
     item: "note" | "task";
-    href?: string;
     busy: boolean;
     remove?: Msg | undefined;
     autosave?: View.Content<Msg> | undefined;
     timer?: View.Content<Msg> | undefined;
   },
-) => {
-  const close = `Close ${item}`;
-  return h.div.class("flex items-center gap-1").children(
+) =>
+  h.div.class("flex items-center gap-1").children(
     timer,
     autosave,
     remove !== undefined && editorTrash(h, `Delete ${item}`, remove, busy),
-    href !== undefined && h.a.class(buttonVariants({ variant: "ghost", size: "icon-sm", class: "text-muted-foreground" }))
-      .attrs({ href, "aria-label": close, title: close })
-      .children(X(h)),
   );
-};
 
 type EditorFormProps<Msg> = {
   editor: Editor & { kind: Exclude<Editor["kind"], "note"> };
