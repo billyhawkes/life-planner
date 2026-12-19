@@ -25,7 +25,7 @@ import {
 import { editorForm, editorPageActions, markdownEditorFields, modal, names, taskProperties } from "@/components/editor";
 import { RecordIcon } from "@/components/record-icon";
 import { panel } from "@/components/panel";
-import { CreateMenu, headerCreateMenuKey, recordListSkeleton } from "@/components/records";
+import { CreateMenu, headerCreateMenuKey, projectEditor, recordListSkeleton } from "@/components/records";
 import { formatCalendarDay, instantMillis, plannerDate } from "@/lib/planner-date";
 import { blockFormInstants, CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, RetryTimeline, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
 import { decodeBlockForm, decodeProjectForm, TimelineError } from "@/services/timeline/schema";
@@ -1104,8 +1104,15 @@ export const App = Html.component({
                    heading,
                  ),
                ),
-             ) : heading,
-             period?.badge && h.span.class("hidden shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground lg:inline")
+              ) : heading,
+              project && !project.archived && Button(h, {
+                variant: "outline",
+                size: "sm",
+                class: "shrink-0",
+                props: { disabled: opts.busy },
+                onPress: opts.edit(projectEditor(project)),
+              }).children(RecordIcon(h, "edit"), "Edit project"),
+              period?.badge && h.span.class("hidden shrink-0 rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground lg:inline")
                .children(period.badge),
              period?.navigation,
            ),
@@ -1166,7 +1173,7 @@ export const App = Html.component({
                       .children(RecordIcon(h, "close")),
                   ),
                 ),
-             CreateMenu(h, opts, createDay, {
+              CreateMenu(h, opts, createDay, {
                dashboard: view === "dashboard",
                projectId: project && !project.archived ? project.id : undefined,
                budgetAction: (kind) => Message.CreateBudget({ kind }),
