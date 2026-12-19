@@ -28,6 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/effectcn/select";
+import { pageTabsListClass } from "@/components/page-tabs";
 import { panelClass, panelTitle } from "@/components/panel";
 import type { Options } from "@/components/records";
 import { workoutActivityIcon } from "@/components/workout-icon";
@@ -215,6 +216,7 @@ export const StatsView = <Msg>(
   change: (search: Search) => Msg,
   menus: Pick<Options<Msg>, "openMenu" | "menuOpened" | "menuClosed">,
   timeZone: string,
+  notices: View.Content<Msg> | undefined,
 ): View.Content<Msg> => {
   if (!overview) return h.p.children("No workout data.");
   const selectedActivity = workoutActivity(search.activity ?? defaultWorkoutActivity.value);
@@ -401,18 +403,21 @@ export const StatsView = <Msg>(
       Selected: ({ value }) => changeSearch({ tab: value }),
     },
     view: (tabs) =>
-      TabsRoot(h, tabs, { class: "min-w-0" }).children(
-        TabsList(h, tabs).attr("aria-label", "Workout views").children(
+      TabsRoot(h, tabs, { class: "min-w-0 gap-0" }).children(
+        TabsList(h, tabs, { class: pageTabsListClass }).attr("aria-label", "Workout views").children(
           TabsTab(h, tabs, { value: "overview" }).children(LayoutGrid(h), "Overview"),
           TabsTab(h, tabs, { value: "log" }).children(History(h), "Log"),
-          TabsIndicator(h, tabs),
+          TabsIndicator(h, tabs, { class: "bottom-0!" }),
         ),
-        TabsPanel(h, tabs, {
-          value: "overview",
-          class: chartPanelClass,
-        })?.children(overviewContent),
-        TabsPanel(h, tabs, { value: "log" })?.children(
-          workoutTable(h, overview.recentWorkouts, timeZone),
+        h.div.class("grid min-w-0 gap-4 pt-4").children(
+          notices,
+          TabsPanel(h, tabs, {
+            value: "overview",
+            class: chartPanelClass,
+          })?.children(overviewContent),
+          TabsPanel(h, tabs, { value: "log" })?.children(
+            workoutTable(h, overview.recentWorkouts, timeZone),
+          ),
         ),
       ),
   });

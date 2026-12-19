@@ -2,9 +2,9 @@ import { Collapsible, Dialog, Field, Form, NumberField, Select } from "effect/ui
 import { ColorInput } from "@krak-stack/registry/color-input/html";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { IconInput } from "@krak-stack/registry/icon-input/html";
-import { CircleCheck, CircleDashed, CircleDot, FolderOpen } from "@krak-stack/registry/lucide-effect";
+import { CircleCheck, CircleDashed, CircleDot, FolderOpen, Maximize2, Trash2, X } from "@krak-stack/registry/lucide-effect";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
-import { Button } from "@/components/effectcn/button";
+import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
   CollapsiblePanel,
   CollapsibleRoot,
@@ -49,10 +49,11 @@ import type { TimelineData } from "@/services/timeline/schema";
 import type { Editor } from "@/app/editor-state";
 import { workoutActivity, workoutActivityChoices } from "@/services/workouts/activities";
 import { workoutActivityIcon } from "./workout-icon";
-import { taskNotes } from "./task-notes";
+import { markdownDescription } from "./markdown-description";
 
 export const names = {
   task: "task",
+  note: "note",
   habit: "habit",
   project: "project",
   workout: "workout",
@@ -114,7 +115,7 @@ const taskProjects = (projects: typeof TimelineData.Type.projects) => [
 ];
 
 const formFields = (
-  kind: Exclude<Editor["kind"], "task">,
+  kind: Exclude<Editor["kind"], "task" | "note">,
   projects: typeof TimelineData.Type.projects,
   activityType: string,
 ): FieldSpec[] => {
@@ -180,6 +181,9 @@ export const modal = <Msg, R = never>(
     exited: Msg;
     busy: boolean;
     size?: DialogSize | undefined;
+    expand?: Msg | undefined;
+    remove?: Msg | undefined;
+    autosave?: View.Content<Msg> | undefined;
     body: () => View.Content<Msg, R> | null;
   },
 ) =>
@@ -194,7 +198,7 @@ export const modal = <Msg, R = never>(
     view: (dialog) =>
       dialog.portal(h.div)?.children(
         DialogBackdrop(h, dialog),
-        DialogViewport(h, dialog, { class: "grid-cols-1 grid-rows-1" }).children(
+        DialogViewport(h, dialog, { size: options.size, class: "grid-cols-1 grid-rows-1" }).children(
           DialogPopup(h, dialog, {
             size: options.size,
             class: `min-w-0 max-h-[calc(100dvh-2rem)] overflow-hidden ${options.hideTitle ? "p-4" : ""}`,
@@ -204,16 +208,59 @@ export const modal = <Msg, R = never>(
             }).children(options.title),
             // Leave room for focus rings without shifting the form.
             h.section
-              .class("-m-1.5 min-h-0 overflow-auto overscroll-contain p-1.5")
-              .children(options.body()),
+               .class("-m-1.5 min-h-0 overflow-auto overscroll-contain p-1.5",
+                 options.autosave !== undefined && "[--planner-name-action-inset:8rem]")
+               .children(options.body()),
+             options.remove !== undefined &&
+               h.div.class("absolute top-3.5 right-19 flex items-center gap-1").children(
+                 options.autosave,
+                 editorTrash(h, "Delete task", options.remove, options.busy),
+               ),
+            options.expand !== undefined && Button(h, {
+              variant: "ghost",
+              size: "icon-sm",
+              class: "absolute top-3.5 right-11 text-muted-foreground",
+              props: { type: "button", disabled: options.busy },
+              onPress: options.expand,
+            }).attrs({ "aria-label": "Expand editor", title: "Expand editor" }).children(Maximize2(h)),
             DialogCloseIcon(h, dialog).attr("disabled", options.busy ? "" : undefined),
           ),
         ),
       ) ?? h.span.attr("hidden", ""),
   });
 
+const editorTrash = <Msg>(
+  h: Html.H<Msg>, label: string, remove: Msg, busy: boolean,
+) => Button(h, {
+  variant: "ghost",
+  size: "icon-sm",
+  class: "text-muted-foreground hover:text-destructive",
+  props: { type: "button", disabled: busy },
+  onPress: remove,
+}).attrs({ "aria-label": label, title: label }).children(Trash2(h));
+
+export const editorPageActions = <Msg>(
+  h: Html.H<Msg>,
+  { item, href, busy, remove, autosave }: {
+    item: "note" | "task";
+    href: string;
+    busy: boolean;
+    remove?: Msg | undefined;
+    autosave?: View.Content<Msg> | undefined;
+  },
+) => {
+  const close = `Close ${item}`;
+  return h.div.class("flex items-center gap-1").children(
+    autosave,
+    remove !== undefined && editorTrash(h, `Delete ${item}`, remove, busy),
+    h.a.class(buttonVariants({ variant: "ghost", size: "icon-sm", class: "text-muted-foreground" }))
+      .attrs({ href, "aria-label": close, title: close })
+      .children(X(h)),
+  );
+};
+
 type EditorFormProps<Msg> = {
-  editor: Editor;
+  editor: Editor & { kind: Exclude<Editor["kind"], "note"> };
   projects: typeof TimelineData.Type.projects;
   busy: boolean;
   error: string;
@@ -225,11 +272,16 @@ type EditorFormProps<Msg> = {
   changeField: (name: string, value: string) => Msg;
   submit: (fields: Record<string, string>) => Msg;
   requestDelete: Msg | undefined;
+  autosaveFeedback: View.Content<Msg> | null;
 };
+
+type EditorFieldProps<Msg> = Pick<EditorFormProps<Msg>,
+  "editor" | "projects" | "busy" | "openMenu" | "menuOpened" | "menuClosed" | "changeField"
+>;
 
 const editorSelect = <Msg>(
   h: Html.H<Msg>,
-  props: EditorFormProps<Msg>,
+  props: EditorFieldProps<Msg>,
   { name, title, choices }: FieldSpec,
   choiceIcon?: (value: string) => View.Content<Msg> | undefined,
   badge = false,
@@ -282,52 +334,78 @@ const editorSelect = <Msg>(
   });
 };
 
-const taskFields = <Msg>(h: Html.H<Msg>, props: EditorFormProps<Msg>) => {
-  const { fields } = props.editor;
-  return [
-    h.div.class("grid min-w-0 gap-3").children(
-      Input(h, {
-        props: { value: fields.title ?? "", disabled: props.busy },
-        class: "h-auto border-0 bg-transparent pt-2 pb-0 ps-1 pe-10 text-lg/tight font-semibold shadow-none focus-visible:ring-0 sm:text-xl/tight",
-        onUpdate: ({ value }) => props.changeField("title", value),
-      }).attrs({
-        name: "title",
-        "aria-label": "Title",
-        placeholder: "Task title",
-        maxlength: "200",
-        required: "",
-      }),
-      taskNotes(h, {
-        value: fields.notes ?? "",
-        disabled: props.busy,
-        change: (value) => props.changeField("notes", value),
-      }),
-    ),
-    h.div.class("flex flex-wrap items-start gap-2").children(
-      editorSelect(h, props, select("completed", "Progress", [
-        ["false", "To do"],
-        ["true", "Done"],
-      ]), (value) => (value === "true" ? CircleCheck : CircleDashed)(h, { size: 14 }), true),
-      editorSelect(h, props, select("projectId", "Project", taskProjects(props.projects)),
-        () => FolderOpen(h, { size: 14 }), true),
-      DateInput(h, {
-        key: "date",
-        props: {
-          label: "Scheduled date",
-          name: "date",
-          value: fields.date ?? "",
-          disabled: props.busy,
-          className: "w-38 [&_[data-slot=date-input-controls]]:h-7! " +
-            "[&_[data-slot=date-input-controls]]:bg-muted/50! [&_[data-slot=date-input-controls]]:shadow-none!",
-          classes: { label: "sr-only" },
-          inputClassName: "px-2 text-xs",
-          actionClassName: "size-5",
-        },
-        onEmit: { ValueChanged: ({ value }) => props.changeField("date", value) },
-      }),
-    ),
-  ];
+export const markdownEditorFields = <Msg>(
+  h: Html.H<Msg>,
+  { kind, fields, busy, changeField, nameActions }: {
+    kind: "task" | "note";
+    fields: Readonly<Record<string, string>>;
+    busy: boolean;
+    changeField: (name: string, value: string) => Msg;
+    nameActions?: View.Content<Msg>;
+  },
+) => {
+  const task = kind === "task";
+  const name = task ? "title" : "name";
+  const description = task ? "notes" : "description";
+  const nameInput = Input(h, {
+    props: { value: fields[name] ?? "", disabled: busy },
+    class: "h-auto min-w-0 border-0 bg-transparent pt-2 pb-0 ps-1 text-lg/tight font-semibold shadow-none focus-visible:ring-0 sm:text-xl/tight" +
+      (nameActions ? " flex-1" : task ? " pe-[var(--planner-name-action-inset,7rem)]"
+        : " pe-[var(--planner-name-action-inset,4.5rem)]"),
+    onUpdate: ({ value }) => changeField(name, value),
+  }).attrs({
+    name,
+    "aria-label": task ? "Title" : "Name",
+    placeholder: task ? "Task title" : "Note name",
+    maxlength: "200",
+    required: "",
+  });
+  return h.div.class("grid min-w-0 gap-3").children(
+    nameActions ? h.div.class("flex min-w-0 items-center gap-2").children(nameInput, nameActions) : nameInput,
+    markdownDescription(h, {
+      name: description,
+      label: task ? "Task notes" : "Description",
+      placeholder: task ? "Add notes…" : "Add a description…",
+      ...(task ? { maxLength: "2000" } : {}),
+      value: fields[description] ?? "",
+      disabled: busy,
+      change: (value) => changeField(description, value),
+    }),
+  );
 };
+
+export const taskProperties = <Msg>(
+  h: Html.H<Msg>, props: EditorFieldProps<Msg>, compact: boolean, projectFallback?: View.Content<Msg>,
+) => [
+  editorSelect(h, props, select("completed", "Progress", [
+    ["false", "To do"],
+    ["true", "Done"],
+  ]), (value) => (value === "true" ? CircleCheck : CircleDashed)(h, { size: 14 }), compact),
+  projectFallback ?? editorSelect(h, props, select("projectId", "Project", taskProjects(props.projects)),
+    () => FolderOpen(h, { size: 14 }), compact),
+  DateInput(h, {
+    key: "date",
+    props: {
+      label: "Scheduled date",
+      name: "date",
+      value: props.editor.fields.date ?? "",
+      disabled: props.busy,
+      ...(compact ? {
+        className: "w-38 [&_[data-slot=date-input-controls]]:h-7! " +
+          "[&_[data-slot=date-input-controls]]:bg-muted/50! [&_[data-slot=date-input-controls]]:shadow-none!",
+        classes: { label: "sr-only" },
+        inputClassName: "px-2 text-xs",
+        actionClassName: "size-5",
+      } : {}),
+    },
+    onEmit: { ValueChanged: ({ value }) => props.changeField("date", value) },
+  }),
+];
+
+const taskFields = <Msg>(h: Html.H<Msg>, props: EditorFieldProps<Msg>) => [
+  markdownEditorFields(h, { ...props, kind: "task", fields: props.editor.fields }),
+  h.div.class("flex flex-wrap items-start gap-2").children(taskProperties(h, props, true)),
+];
 
 export const editorForm = <Msg>(
   h: Html.H<Msg>,
@@ -336,13 +414,16 @@ export const editorForm = <Msg>(
   Form(h, {
     onEmit: {
       Submitted: ({ fields }) =>
-        props.submit(fields.projectId === noProject ? { ...fields, projectId: "" } : fields),
+        props.editor.kind === "task" && props.editor.id !== null ? undefined
+          : props.submit(fields.projectId === noProject ? { ...fields, projectId: "" } : fields),
     },
     view: (form) => {
-      const groups: { title?: string; fields: FieldSpec[] }[] = props.editor.kind === "task" ? [] : [
+      const kind = props.editor.kind;
+      const markdown = kind === "task";
+      const groups: { title?: string; fields: FieldSpec[] }[] = markdown ? [] : [
         {
           fields: formFields(
-            props.editor.kind,
+            kind,
             props.projects,
             props.editor.fields.activityType ?? "",
           ),
@@ -359,7 +440,7 @@ export const editorForm = <Msg>(
           h.fieldset
             .class("grid min-w-0 gap-3 disabled:opacity-60")
             .attr("disabled", props.busy ? "" : undefined)
-            .children(props.editor.kind === "task" ? taskFields(h, props) : groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
+            .children(markdown ? taskFields(h, props) : groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
               const controls = fields.map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
                 const id = `planner-editor-${spec.name}`;
@@ -513,7 +594,7 @@ export const editorForm = <Msg>(
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(props.error)),
-          h.footer.class("flex items-center justify-end gap-2", props.editor.kind !== "task" && "mt-4").children(
+          h.footer.class("flex items-center justify-end gap-2", !markdown && "mt-4").children(
             props.requestDelete !== undefined &&
               Button(h, {
                 variant: "destructive",
@@ -521,7 +602,8 @@ export const editorForm = <Msg>(
                 props: { type: "button", disabled: props.busy },
                 onPress: props.requestDelete,
               }).children("Delete"),
-            Button(h, {
+            props.autosaveFeedback,
+            (!markdown || props.editor.id === null) && Button(h, {
               props: { type: "submit", disabled: props.busy },
             }).children(props.busy ? "Saving…" : "Save"),
           ),

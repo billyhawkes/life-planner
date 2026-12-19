@@ -388,7 +388,7 @@ export const weekTimeline = <Msg>(
     h.section
       .class(
         insetFocusClass,
-        "overflow-x-auto overscroll-x-contain border bg-background",
+        "overflow-x-auto overscroll-x-contain bg-background",
       )
       .attr("tabindex", "0")
       .attr("aria-label", "Weekly timeline columns")

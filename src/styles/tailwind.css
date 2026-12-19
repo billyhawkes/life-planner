@@ -5,6 +5,12 @@
 
 @custom-variant dark (&:is(.dark *));
 
+header:has(> .planner-toolbar) {
+  height: auto;
+  min-height: 3.5rem;
+  padding-block: 0.375rem;
+}
+
 [data-record-dragging] {
   z-index: 50;
   translate: var(--sortable-drag-x, var(--record-drop-x, 0px))

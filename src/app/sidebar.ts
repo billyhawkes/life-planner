@@ -5,6 +5,7 @@ import {
   Dumbbell,
   FolderOpen,
   LayoutGrid,
+  StickyNote,
   Sun,
   Wallet,
 } from "@krak-stack/registry/lucide-effect";
@@ -17,6 +18,7 @@ export const labels = {
   day: "Day",
   week: "Week",
   calendar: "Calendar",
+  notes: "Notes",
   workouts: "Workouts",
   budgets: "Budgets",
 };
@@ -26,6 +28,7 @@ const items = [
     [labels.day, PlannerRoute.day.href(), Sun],
     [labels.week, PlannerRoute.week.href(), CalendarRange],
     [labels.calendar, PlannerRoute.calendar.href(), CalendarDays],
+    [labels.notes, PlannerRoute.notes.href(), StickyNote],
     [labels.workouts, PlannerRoute.workouts.href(), Dumbbell],
     [labels.budgets, PlannerRoute.budgets.href(), Wallet],
     ["Assets", assetsPath, FolderOpen],
@@ -33,7 +36,7 @@ const items = [
 
 export const sidebarGroups = [{
   label: "Navigation",
-  items: items.map(([label, href, icon]) => ({ label, href, icon, exact: true })),
+  items: items.map(([label, href, icon]) => ({ label, href, icon, exact: label !== labels.notes })),
 }];
 
 export const sidebarBrand = <Msg>(h: Html.H<Msg>) =>

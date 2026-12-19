@@ -2,9 +2,13 @@ import { MarkdownInput } from "@krak-stack/registry/markdown-input/html";
 import type { Html } from "effect/ui/html";
 import { Textarea } from "@/components/effectcn/textarea";
 
-export const taskNotes = <Msg>(
+export const markdownDescription = <Msg>(
   h: Html.H<Msg>,
-  { value, disabled, change }: {
+  { name, label, placeholder, maxLength, value, disabled, change }: {
+    name: string;
+    label: string;
+    placeholder: string;
+    maxLength?: string;
     value: string;
     disabled: boolean;
     change: (value: string) => Msg;
@@ -15,11 +19,11 @@ export const taskNotes = <Msg>(
       props: {
         value,
         disabled,
-        label: "Task notes",
+        label,
         features: { toolbar: false },
-        messages: { placeholder: "Add notes… · Press / for formatting" },
+        messages: { placeholder: `${placeholder} · Press / for formatting` },
         className: "border-0! bg-transparent! has-[[role=textbox][aria-describedby]]:hidden group-has-[textarea:focus]/notes:hidden " +
-          "[&>.min-h-36]:px-1! [&>.min-h-36]:pt-0! [&>.min-h-36]:before:start-1! [&>.min-h-36]:before:top-0! " +
+          "[&>.min-h-36]:min-h-[var(--planner-markdown-height,9rem)]! [&>.min-h-36]:px-1! [&>.min-h-36]:pt-0! [&>.min-h-36]:before:start-1! [&>.min-h-36]:before:top-0! " +
           "[&_[role=textbox]:focus-visible]:ring-0! " +
           "[&_[role=listbox][popover]]:border-0 [&_[role=listbox][popover]]:outline-none",
       },
@@ -29,16 +33,16 @@ export const taskNotes = <Msg>(
     // Keep the fallback visible while focused so correcting that Markdown doesn't move focus.
     Textarea(h, {
       autoResize: true,
-      class: "hidden min-h-36 border-0 bg-transparent px-1 pt-0 pb-3 shadow-none focus:block focus-visible:ring-0 " +
+      class: "hidden min-h-[var(--planner-markdown-height,9rem)] border-0 bg-transparent px-1 pt-0 pb-3 shadow-none focus:block focus-visible:ring-0 " +
         "group-has-[[role=textbox][aria-describedby]]/notes:block",
     })
       .attrs({
-        "aria-label": "Task notes (plain text)",
-        placeholder: "Add notes…",
+        "aria-label": `${label} (plain text)`,
+        placeholder,
         disabled: disabled ? "" : undefined,
-        maxlength: "2000",
+        maxlength: maxLength,
       })
       .prop("value", value)
       .on("input", ({ value }) => change(value)),
-    h.input.attrs({ type: "hidden", name: "notes", value }),
+    h.input.attrs({ type: "hidden", name, value }),
   );

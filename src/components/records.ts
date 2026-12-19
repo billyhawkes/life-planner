@@ -8,7 +8,7 @@ import {
 } from "effect/ui/kit";
 import { DateTime, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
-import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, Inbox, ListTodo, ReceiptText, Sprout, Upload, Wallet } from "@krak-stack/registry/lucide-effect";
+import { CircleCheck, Clock, Command as CommandIcon, Dumbbell, FolderOpen, Inbox, ListTodo, ReceiptText, Sprout, StickyNote, Upload, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import {
@@ -53,6 +53,7 @@ import {
   Action,
   deleteTargetFor,
   recordKey,
+  taskEditor,
   type DeleteTarget,
   type Editor,
 } from "@/app/editor-state";
@@ -86,6 +87,7 @@ export const createEditor = (
   id: null,
   fields: {
     task: { title: "", date: day, projectId: "" },
+    note: {},
     habit: { icon: DEFAULT_HABIT_ICON, startDate: day },
     project: {
       status: "planned",
@@ -108,6 +110,7 @@ export const createEditor = (
 
 const createItems = [
   { value: "task", label: "Task", icon: ListTodo },
+  { value: "note", label: "Note", icon: StickyNote },
   { value: "workout", label: "Workout", icon: Dumbbell },
   { value: "habit", label: "Habit", icon: Sprout },
   { value: "project", label: "Project", icon: FolderOpen },
@@ -129,14 +132,12 @@ export const CreateMenu = <Msg>(
   day: string,
   {
     dashboard = false,
-    compact = false,
     dayScoped = false,
     projectId,
     budgetAction,
     assetUploadHref,
   }: {
     dashboard?: boolean;
-    compact?: boolean;
     dayScoped?: boolean;
     projectId?: string | undefined;
     budgetAction?: (value: (typeof budgetItems)[number]["value"]) => Msg;
@@ -152,7 +153,7 @@ export const CreateMenu = <Msg>(
   const activeProjects = options.data.projects.filter((project) => !project.archived);
   const activeProject = activeProjects.find(({ id }) => id === projectId) ?? activeProjects[0];
   const plannerItems = createItems
-    .filter(({ value }) => !dayScoped || value !== "project")
+    .filter(({ value }) => !dayScoped || (value !== "project" && value !== "note"))
     .map((item) => ({
       ...item,
       disabled: item.value === "block" && !activeProject,
@@ -207,16 +208,16 @@ export const CreateMenu = <Msg>(
         MenuTrigger(h, menu, {
           variant: dayScoped ? "ghost" : "default",
           size: dayScoped ? "icon-sm" : undefined,
-          class: compact ? "max-[399px]:w-8.5 max-[399px]:px-0" : undefined,
+           class: dayScoped ? undefined : "max-md:w-8.5 max-md:px-0",
         })
           .attr("aria-label", dayScoped ? menuLabel : undefined)
           .attr("aria-keyshortcuts", dayScoped ? undefined : "Meta+K Control+K")
           .children(
             RecordIcon(h, "plus"),
             !dayScoped &&
-              h.span.class(compact && "max-[399px]:sr-only").children("Create"),
+               h.span.class("max-md:sr-only").children("Create"),
             !dayScoped && h.kbd
-              .class("ms-0.5 hidden h-3.5 items-center gap-0.5 rounded-sm bg-primary-foreground px-1 font-sans text-[9px] leading-none font-medium text-primary sm:inline-flex")
+               .class("ms-0.5 hidden h-3.5 items-center gap-0.5 rounded-sm bg-primary-foreground px-1 font-sans text-[9px] leading-none font-medium text-primary md:inline-flex")
               .attr("aria-hidden", "true")
               .children(CommandIcon(h, { className: "size-2!" }), "K"),
           ),
@@ -474,32 +475,21 @@ const tasks = <Msg>(
     .class(size !== "small" && "divide-y")
     .attr("data-slot", "task-list")
     .children(
-      items.map((task) => {
-        const editor: Editor = {
-          kind: "task",
-          id: task.id,
-          fields: {
-            title: task.title,
-            date: task.date ?? "",
-            notes: task.notes,
-            projectId: task.projectId ?? "",
-            completed: String(task.completed),
-          },
-        };
-        return h.li.key(task.id).children(recordItem(h, options, {
+      items.map((task) =>
+        h.li.key(task.id).children(recordItem(h, options, {
           variant: "task",
           name: task.title,
           project: inProject ? undefined : options.data.projects.find((project) => project.id === task.projectId),
           date: inProject ? task.date : null,
           checked: task.completed,
-          editor,
+          editor: taskEditor(task),
           notes: size === "small" ? "" : task.notes,
           size,
           drag: size === "small" ? { kind: "task", id: task.id } : undefined,
            completionKey: recordKey("task", task.id),
           onCompletion: (completed) => Action.UpdateTask({ id: task.id, payload: { completed } }),
-        }));
-      }),
+        })),
+      ),
     );
 
 const emptyRecords = <Msg>(

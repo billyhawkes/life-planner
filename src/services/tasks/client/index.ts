@@ -27,16 +27,20 @@ export class CreateTask extends UiHttpApi.CommandService<CreateTask>()("CreateTa
 
 export class UpdateTask extends UiHttpApi.CommandService<UpdateTask>()("UpdateTask", {
   ...taskEndpoint, endpoint: "updateTask", invalidates,
-  optimistic: ({ params: { id }, payload: { completed, date } }) => {
-    if (completed === undefined && date === undefined) return [];
-    return [
-      TaskQuery.patch({}, (tasks) =>
-        tasks.map((task) => task.id === id
-          ? { ...task, completed: completed ?? task.completed, date: date === undefined ? task.date : date }
-          : task),
-      ),
-    ];
-  },
+  optimistic: ({ params: { id }, payload }) => [
+    TaskQuery.patch({}, (tasks) =>
+      tasks.map((task) => task.id === id
+        ? {
+            ...task,
+            title: payload.title ?? task.title,
+            notes: payload.notes ?? task.notes,
+            completed: payload.completed ?? task.completed,
+            date: payload.date === undefined ? task.date : payload.date,
+            projectId: payload.projectId === undefined ? task.projectId : payload.projectId,
+          }
+        : task),
+    ),
+  ],
 }) {}
 
 export class DeleteTask extends UiHttpApi.CommandService<DeleteTask>()("DeleteTask", {

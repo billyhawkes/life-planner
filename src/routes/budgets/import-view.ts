@@ -1,12 +1,11 @@
-import { ArrowLeft, FolderOpen, Landmark } from "@krak-stack/registry/lucide-effect";
-import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
+import { Landmark } from "@krak-stack/registry/lucide-effect";
 import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetList } from "@krak-stack/registry/assets/queries";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Checkbox, Dialog, Select } from "effect/ui/kit";
-import { Button, buttonVariants } from "@/components/effectcn/button";
+import { Button } from "@/components/effectcn/button";
 import { CheckboxIndicator, CheckboxLabel, CheckboxRoot } from "@/components/effectcn/checkbox";
 import {
   DialogBackdrop, DialogBody, DialogCloseIcon, DialogDescription, DialogFooter,
@@ -79,7 +78,10 @@ const Message = UiSchema.TaggedEnum({
   Saved: { result: BudgetImportResult },
 });
 
-const Events = UiSchema.TaggedEnum({ Imported: { notice: Schema.String } });
+const Events = UiSchema.TaggedEnum({
+  Imported: { notice: Schema.String },
+  BusyChanged: { busy: Schema.Boolean },
+});
 
 const budgetError = (error: unknown, fallback: string) =>
   error instanceof BudgetImportError ? error.message : fallback;
@@ -103,6 +105,7 @@ const initial = {
 export const BudgetImportView = Html.component({
   name: "BudgetImportView",
   restore: false,
+  slots: ["notices"],
   props: Schema.Struct({
     search: Schema.NullOr(BudgetImportSearch),
     currentMonth: Schema.String,
@@ -149,7 +152,9 @@ export const BudgetImportView = Html.component({
     const request = Schema.decodeUnknownOption(BudgetAssetRequest)(selection);
     const model = { ...initial, ...selection };
     return review && request._tag === "Some"
-      ? $.set({ ...model, busy: true, restoring: true }).run(restorePreview(request.value))
+      ? $.set({ ...model, busy: true, restoring: true })
+        .emit(Events.BusyChanged({ busy: true }))
+        .run(restorePreview(request.value))
       : { ...model, statementOpen: review };
   },
   onPropsChange: (props, previous) => {
@@ -177,23 +182,28 @@ export const BudgetImportView = Html.component({
       },
       error: "",
     }),
-    LeftReview: ($) => $.evolve({
-      preview: null, assetId: "", editing: null, editorClosing: false, excluded: [], targets: {}, notice: "",
-      busy: $.model.restoring ? false : $.model.busy, restoring: false, error: "",
-      comparison: null, comparisonClosing: false,
-    }),
+    LeftReview: ($) => {
+      const busy = $.model.busy && !$.model.restoring;
+      const next = $.evolve({
+        preview: null, assetId: "", editing: null, editorClosing: false, excluded: [], targets: {}, notice: "",
+        busy, restoring: false, error: "",
+        comparison: null, comparisonClosing: false,
+      });
+      return $.model.restoring ? next.emit(Events.BusyChanged({ busy })) : next;
+    },
     RestoreSelection: ($) => {
       const { accountId = "", assetId = "" } = $.props.search ?? {};
       const { preview } = $.model;
       if (preview?.accountId === accountId && preview.assetId === assetId) return $.model;
       const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId, assetId });
       const restoring = request._tag === "Some";
-      const next = $.evolve({
+      const updated = $.evolve({
         accountId, assetId, statementOpen: !restoring, statementClosing: false, preview: null, editing: null,
         busy: restoring, restoring, accountOnly: false, accountDraft: null,
         editorClosing: false, excluded: [], targets: {}, notice: "", error: "", openSelect: null,
         comparison: null, comparisonClosing: false,
       });
+      const next = $.model.busy === restoring ? updated : updated.emit(Events.BusyChanged({ busy: restoring }));
       return request._tag === "Some" ? next.run(restorePreview(request.value)) : next;
     },
     // Keep the content and its queries alive until the dialog's exit settles.
@@ -224,7 +234,7 @@ export const BudgetImportView = Html.component({
       if (account._tag === "None")
         return $.evolve({ error: "Enter a valid account name and, if provided, an HTTP or HTTPS URL." });
       const onSuccess = (account: typeof BudgetAccount.Type) => Message.AccountSaved({ accountId: account.id });
-      const next = $.evolve({ busy: true, error: "" });
+      const next = $.evolve({ busy: true, error: "" }).emit(Events.BusyChanged({ busy: true }));
       return draft.id
         ? next.run(UpdateBudgetAccount.make({ accountId: draft.id, details: account.value }).pipe(Command.match({
           onSuccess,
@@ -247,7 +257,7 @@ export const BudgetImportView = Html.component({
         accountId: edited ? $.model.accountId : accountId, busy: false,
         statementOpen: false, statementClosing: true,
         notice: !edited && !showAccounts ? "Account added." : "",
-      });
+      }).emit(Events.BusyChanged({ busy: false }));
       return !showAccounts ? next : next.run(Router.patchSearch(
         PlannerRoute, PlannerRoute.budgets({ search: $.props.search ?? {} }), { tab: "accounts" }, { history: "push" },
       ).pipe(Command.asNoop));
@@ -257,7 +267,7 @@ export const BudgetImportView = Html.component({
       if ($.model.busy || !$.model.statementOpen || $.model.accountDraft) return $.model;
       const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId: $.model.accountId, assetId: $.model.assetId });
       if (request._tag === "None") return $.evolve({ error: "Choose an account and a statement." });
-      return $.evolve({ busy: true, error: "" }).run(
+      return $.evolve({ busy: true, error: "" }).emit(Events.BusyChanged({ busy: true })).run(
         PreviewBudget.make({ payload: request.value }).pipe(Command.match({
           onSuccess: (preview) => Message.Previewed({ preview }),
           onFailure: (error) => Message.Failed({ error: previewError(error) }),
@@ -276,13 +286,14 @@ export const BudgetImportView = Html.component({
        );
        const excluded = preview.rows.flatMap((row, index) =>
          budgetMatches(preview, row).length && targets[index] === undefined ? [index] : []);
-       const next = $.evolve({
+        const updated = $.evolve({
          preview, statementOpen: false, statementClosing: $.model.statementOpen, busy: false, restoring: false, notice: "",
         editing: null, editorClosing: false, openSelect: null,
          excluded, targets,
         comparison: null, comparisonClosing: false,
-       });
-       if (restored) return next;
+        });
+        const next = $.model.busy ? updated.emit(Events.BusyChanged({ busy: false })) : updated;
+        if (restored) return next;
       const selection = { accountId: preview.accountId, assetId: preview.assetId };
       const route = PlannerRoute.budgetImport({ search: $.props.search ?? {} });
       return next.run(($.props.review
@@ -292,8 +303,9 @@ export const BudgetImportView = Html.component({
     },
     RestoreFailed: ($, { request, error }) => $.model.restoring && $.props.review &&
       $.model.accountId === request.accountId && $.model.assetId === request.assetId
-      ? $.evolve({ busy: false, restoring: false, error }) : $.model,
-    Failed: ($, { error }) => $.evolve({ busy: false, error }),
+      ? $.evolve({ busy: false, restoring: false, error }).emit(Events.BusyChanged({ busy: false }))
+      : $.model,
+    Failed: ($, { error }) => $.evolve({ busy: false, error }).emit(Events.BusyChanged({ busy: false })),
     Selection: ($, { ids }) => {
       const preview = $.model.preview;
       if (!preview || $.model.busy) return $.model;
@@ -385,7 +397,7 @@ export const BudgetImportView = Html.component({
         }];
       });
       if (!rows.length) return $.model;
-      return $.evolve({ busy: true, error: "", openSelect: null }).run(
+      return $.evolve({ busy: true, error: "", openSelect: null }).emit(Events.BusyChanged({ busy: true })).run(
         ImportBudget.make({ payload: {
           accountId: preview.accountId, assetId: preview.assetId, hash: preview.hash, confirmationId: preview.confirmationId, rows,
         } }).pipe(Command.match({
@@ -405,7 +417,6 @@ export const BudgetImportView = Html.component({
     })),
   },
   view: (h, model) => {
-    const { accountId: _accountId, assetId: _assetId, ...budgetSearch } = h.props.search ?? {};
     const accountsResult = h.queries.accounts;
     const accounts = accountsResult._tag === "Success" ? accountsResult.value : [];
     const accountsLoadFailed = accountsResult._tag === "Failure";
@@ -480,8 +491,9 @@ export const BudgetImportView = Html.component({
     return h.div.class(h.props.search || model.notice ? "grid min-w-0 gap-4" : "contents").children(
       !h.props.review && h.props.search && BudgetsView(h, {
         props: { search: h.props.search, currentMonth: h.props.currentMonth },
-        slots: {
-           accounts: h.div.class("grid min-w-0 gap-2").children(
+         slots: {
+            notices: h.slots.notices,
+            accounts: h.div.class("grid min-w-0 gap-2").children(
              accountsLoadFailed && h.div.children(retryAccounts()),
              AccountsTable(h, {
                props: {
@@ -497,21 +509,6 @@ export const BudgetImportView = Html.component({
       }),
        model.notice && h.p.attr("role", "status").children(model.notice),
        h.props.review && [
-      SidebarPageHeader(h, {
-        props: {
-          title: "Import statement",
-          description: "Review and confirm transactions before adding them to Budgets.",
-        },
-      }),
-      h.div.class("flex flex-wrap items-center gap-2").children(
-        h.a.class(buttonVariants({ variant: "outline", size: "sm" }))
-           .attr("href", PlannerRoute.budgets.href({ search: budgetSearch }))
-          .children(ArrowLeft(h), "Back to Budgets"),
-        Button(h, {
-          variant: "outline", size: "sm", props: { disabled: model.busy },
-          onPress: Message.OpenStatement(),
-        }).attr("aria-haspopup", "dialog").children(FolderOpen(h), preview || model.notice ? "Choose another statement" : "Choose statement"),
-      ),
        !model.statementOpen && !model.statementClosing && model.error && h.p.attr("role", "alert").children(model.error),
       !model.statementOpen && model.busy && h.p.attr("role", "status").children(model.restoring ? "Reading statement…" : "Saving transactions…"),
           preview && h.div.class("grid min-w-0 gap-3").children(

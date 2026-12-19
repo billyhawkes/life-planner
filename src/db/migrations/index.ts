@@ -15,6 +15,7 @@ import goals from "./010_goals";
 import archiveTimeGoals from "./011_archive_time_goals";
 import projects from "./012_projects";
 import budgets from "./015_budgets";
+import notes from "./024_notes";
 
 export const migrate = PgMigrator.run({
   loader: Migrator.fromRecord({
@@ -32,5 +33,7 @@ export const migrate = PgMigrator.run({
     "012_projects": projects,
     // Earlier planner deployments used IDs 13 and 14 for project experiments.
     "015_budgets": budgets,
+    // Earlier planner deployments used IDs 16 through 23 for budget changes.
+    "024_notes": notes,
   }),
 }).pipe(Effect.provide(BunServices.layer));

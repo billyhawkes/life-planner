@@ -1,6 +1,5 @@
 import { LayoutGrid, ReceiptText, Wallet } from "@krak-stack/registry/lucide-effect";
 import { Loading } from "@krak-stack/registry/loading/html";
-import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -8,6 +7,7 @@ import { Select, Tabs } from "effect/ui/kit";
 import { Button } from "@/components/effectcn/button";
 import { SelectIcon, SelectItem, SelectItemIndicator, SelectItemText, SelectPopup, SelectPositioner, SelectTrigger, SelectValue } from "@/components/effectcn/select";
 import { TabsIndicator, TabsList, TabsPanel, TabsRoot, TabsTab } from "@/components/effectcn/tabs";
+import { pageTabsListClass } from "@/components/page-tabs";
 import { PlannerRoute } from "@/router";
 import { BudgetQuery, RefreshBudgets } from "@/services/budgets/client";
 import { budgetInsightsView, budgetPeriodLabel } from "./insights-chart";
@@ -35,7 +35,7 @@ export const BudgetsView = Html.component({
   name: "BudgetsView",
   restore: false,
   props: Schema.Struct({ search: BudgetSearch, currentMonth: Schema.String }),
-  slots: ["accounts"],
+  slots: ["accounts", "notices"],
   model: Schema.Struct({
     metric: Metric, periodMenuOpen: Schema.Boolean,
     legend: Schema.NullOr(Schema.Struct({ period: BudgetPeriod, filters: LegendFilters })),
@@ -98,24 +98,21 @@ export const BudgetsView = Html.component({
         model.legend?.period === period ? model.legend.filters : {},
         (chart, category) => Message.Legend({ period, chart, category })),
     );
-    return h.div.class("grid min-w-0 gap-4").children(
-      SidebarPageHeader(h, {
-        props: {
-          title: "Budgets",
-          description: "Review spending and cash flow, and import bank and credit card transactions.",
-        },
-      }),
-      Tabs(h, {
-        key: "budget-tabs",
-        props: { value: search.tab ?? "overview", tabs: BudgetTab.literals.map((value) => ({ value })) },
-        onEmit: { Selected: ({ value }) => Schema.is(BudgetTab)(value) ? Message.Tab({ tab: value }) : undefined },
-        view: (tabs) => TabsRoot(h, tabs, { class: "min-w-0" }).children(
-          TabsList(h, tabs).attr("aria-label", "Budget views").children(
-            TabsTab(h, tabs, { value: "overview" }).children(LayoutGrid(h), "Overview"),
-            TabsTab(h, tabs, { value: "log" }).children(ReceiptText(h), "Transactions"),
-            TabsTab(h, tabs, { value: "accounts" }).children(Wallet(h), "Accounts"),
-            TabsIndicator(h, tabs),
-          ),
+    return Tabs(h, {
+      key: "budget-tabs",
+      props: { value: search.tab ?? "overview", tabs: BudgetTab.literals.map((value) => ({ value })) },
+      onEmit: { Selected: ({ value }) => Schema.is(BudgetTab)(value) ? Message.Tab({ tab: value }) : undefined },
+      view: (tabs) => TabsRoot(h, tabs, { class: "min-w-0 gap-0" }).children(
+        TabsList(h, tabs, {
+          class: `${pageTabsListClass} max-[380px]:[&>button>svg]:hidden`,
+        }).attr("aria-label", "Budget views").children(
+          TabsTab(h, tabs, { value: "overview" }).children(LayoutGrid(h), "Overview"),
+          TabsTab(h, tabs, { value: "log" }).children(ReceiptText(h), "Transactions"),
+          TabsTab(h, tabs, { value: "accounts" }).children(Wallet(h), "Accounts"),
+          TabsIndicator(h, tabs, { class: "bottom-0!" }),
+        ),
+        h.div.class("grid min-w-0 gap-4 pt-4").children(
+          h.slots.notices,
           TabsPanel(h, tabs, { value: "accounts" })?.children(h.slots.accounts),
           TabsPanel(h, tabs, { value: search.tab === "log" ? "log" : "overview" })?.children(
             result._tag === "Failure" ? h.div.class("flex items-center gap-2").children(
@@ -126,7 +123,7 @@ export const BudgetsView = Html.component({
                  : overview,
           ),
         ),
-      }),
-    );
+      ),
+    });
   },
 });

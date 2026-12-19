@@ -13,6 +13,8 @@ import { Habits } from "@/services/habits";
 import { habitsHandler } from "@/services/habits/api.builder";
 import { Tasks } from "@/services/tasks";
 import { tasksHandler } from "@/services/tasks/api.builder";
+import { Notes } from "@/services/notes";
+import { notesHandler } from "@/services/notes/api.builder";
 import { Timeline } from "@/services/timeline";
 import { timelineHandler } from "@/services/timeline/api.builder";
 import { Workouts } from "@/services/workouts";
@@ -46,6 +48,7 @@ export const apiRoutes = Layer.mergeAll(
         habitsHandler,
         timelineHandler,
         tasksHandler,
+        notesHandler,
         goalsHandler,
         budgetsHandler,
       ),
@@ -78,6 +81,7 @@ export const plannerServices = Layer.mergeAll(
   Workouts.baseLayer,
   Habits.baseLayer,
   Tasks.baseLayer,
+  Notes.baseLayer,
   Goals.baseLayer,
   Timeline.baseLayer,
   Budgets.baseLayer,

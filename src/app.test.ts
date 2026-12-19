@@ -10,6 +10,7 @@ import { pageRoutes } from "@/http";
 import { Budgets } from "@/services/budgets";
 import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
+import { Notes } from "@/services/notes";
 import { Tasks } from "@/services/tasks";
 import { Timeline } from "@/services/timeline";
 import { adjacentDay } from "@/services/timeline/helpers";
@@ -39,6 +40,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         const sql = yield* SqlClient.SqlClient;
         const tasks = yield* Tasks;
         const habits = yield* Habits;
+        const notes = yield* Notes;
         const goals = yield* Goals;
         const timeline = yield* Timeline;
         const workouts = yield* Workouts;
@@ -48,6 +50,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           Effect.all([
             sql`DELETE FROM tasks WHERE title = ${fixture}`,
             sql`DELETE FROM habits WHERE name = ${fixture}`,
+            sql`DELETE FROM notes WHERE name = ${fixture}`,
             sql`DELETE FROM projects WHERE title = ${fixture}`,
             sql`DELETE FROM workouts WHERE activity_type = ${fixture}`,
           ]).pipe(Effect.orDie),
@@ -59,6 +62,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
                 Layer.succeed(SqlClient.SqlClient, sql),
                 Layer.succeed(Tasks, tasks),
                 Layer.succeed(Habits, habits),
+                Layer.succeed(Notes, notes),
                 Layer.succeed(Goals, goals),
                 Layer.succeed(Timeline, timeline),
                 Layer.succeed(Workouts, workouts),
@@ -87,6 +91,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           "/day",
           "/week",
           "/calendar",
+          "/notes",
+          "/notes/new",
+          "/notes/example",
+          "/tasks/example/edit",
           "/workouts",
           "/projects/focus",
         ]) {
@@ -124,6 +132,30 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         ).toBe("no-cache");
         expect((yield* request("/api/health")).status).toBe(200);
         expect((yield* request("/api/docs")).status).toBe(200);
+
+        const description = "# Agenda\n\n- Review priorities";
+        expect((yield* json("/api/notes", "POST", { name: " ", description })).status).toBe(400);
+        const createdNote = yield* json("/api/notes", "POST", { name: fixture, description });
+        expect(createdNote.status).toBe(200);
+        const note = yield* Effect.promise(() => createdNote.json());
+        expect(note).toEqual({ id: expect.any(String), name: fixture, description });
+        const listedNotes = yield* request("/api/notes");
+        expect(yield* Effect.promise(() => listedNotes.json())).toContainEqual(note);
+        const notePath = `/api/notes/${note.id}`;
+        const editedNote = yield* json(notePath, "PUT", { name: fixture, description: "" });
+         expect(editedNote.status).toBe(200);
+         expect(yield* Effect.promise(() => editedNote.json())).toEqual({ ...note, description: "" });
+        const renamedNote = yield* json(notePath, "PATCH", { name: `${fixture} renamed` });
+        expect(renamedNote.status).toBe(200);
+        const savedName = `${fixture} renamed`;
+        expect(yield* Effect.promise(() => renamedNote.json())).toEqual({ ...note, name: savedName, description: "" });
+        const patchedNote = yield* json(notePath, "PATCH", { description });
+        expect(patchedNote.status).toBe(200);
+        expect(yield* Effect.promise(() => patchedNote.json())).toEqual({ ...note, name: savedName });
+         expect((yield* request(notePath, { method: "DELETE" })).status).toBe(204);
+         const remainingNotes = yield* request("/api/notes");
+         expect(yield* Effect.promise(() => remainingNotes.json())).not.toContainEqual({ ...note, name: savedName });
+        expect((yield* json(notePath, "PUT", { name: fixture, description })).status).toBe(404);
 
         const day = localDay(yield* Clock.currentTimeMillis);
         const task = yield* json("/api/tasks", "POST", {
@@ -272,6 +304,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             Goals.baseLayer,
             Habits.baseLayer,
             Tasks.baseLayer,
+            Notes.baseLayer,
             Timeline.baseLayer,
             Budgets.baseLayer,
             Workouts.baseLayer,

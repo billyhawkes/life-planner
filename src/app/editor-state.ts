@@ -3,10 +3,11 @@ import { UiSchema } from "effect/ui";
 import { PlannerDay } from "@/lib/planner-date";
 import { BlockPayload } from "@/services/timeline/schema";
 import { UpdateWorkoutRequest } from "@/services/workouts/schema";
-import { UpdateTaskRequest } from "@/services/tasks/schema";
+import { UpdateTaskRequest, type Task } from "@/services/tasks/schema";
 
 const Kind = Schema.Literals([
   "task",
+  "note",
   "habit",
   "project",
   "workout",
@@ -32,6 +33,18 @@ export const Editor = Schema.Struct({
   fields: Schema.Record(Schema.String, Schema.String),
 }).annotate({ identifier: "PlannerEditor" });
 export type Editor = typeof Editor.Type;
+
+export const taskEditor = (task: Task) => ({
+  kind: "task" as const,
+  id: task.id,
+  fields: {
+    title: task.title,
+    date: task.date ?? "",
+    notes: task.notes,
+    projectId: task.projectId ?? "",
+    completed: String(task.completed),
+  },
+});
 
 export const Action = UiSchema.TaggedEnum({
   Save: { editor: Editor },

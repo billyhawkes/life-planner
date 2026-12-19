@@ -14,12 +14,14 @@ import { LifePlannerApi } from "@/api";
 import { TrackRecordDrag } from "@/components/record-dnd";
 import type { PlannerData } from "./view-data";
 import { CreateTask, DeleteTask, TaskQuery, UpdateTask } from "@/services/tasks/client";
+import { CreateNote, DeleteNote, NoteQuery, UpdateNote } from "@/services/notes/client";
+import type { Note } from "@/services/notes/schema";
 import { UpdateTaskRequest } from "@/services/tasks/schema";
 import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
 import { BudgetAccounts, BudgetQuery, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
 import { RenamePlannerAsset } from "@/services/assets/client";
-import { BudgetImportError, NewBudgetAccount, type BudgetAccount } from "@/services/budgets/schema";
+import { BudgetImportError, NewBudgetAccount, type BudgetAccount, type BudgetPreview } from "@/services/budgets/schema";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
 import { CompleteHabit, CreateHabit, DeleteHabit, HabitQuery, UpdateHabit } from "@/services/habits/client";
@@ -158,14 +160,18 @@ class Fixture extends Context.Service<
   {
     state: Ref.Ref<PlannerData>;
     actions: Ref.Ref<readonly Action[]>;
+    notes: Ref.Ref<readonly Note[]>;
+    timelineUnavailable: Ref.Ref<boolean>;
   }
 >()("PlannerPlayFixture") {
   static readonly layer = Layer.effect(
     Fixture,
     Effect.gen(function* () {
       return {
-        state: yield* Ref.make(initial),
-        actions: yield* Ref.make<readonly Action[]>([]),
+         state: yield* Ref.make(initial),
+         actions: yield* Ref.make<readonly Action[]>([]),
+        notes: yield* Ref.make<readonly Note[]>([]),
+        timelineUnavailable: yield* Ref.make(false),
       };
     }),
   );
@@ -318,7 +324,30 @@ const taskResult = (state: Ref.Ref<PlannerData>, id: string) => Ref.get(state).p
   Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)].find((task) => task.id === id)),
   Effect.flatMap((task) => task ? Effect.succeed(task) : Effect.fail(new HttpApiError.NotFound())),
 );
+const TestNotes = Layer.mergeAll(
+  NoteQuery.toLayer(Effect.map(Fixture, ({ notes }) => () => Ref.get(notes))),
+  CreateNote.toLayer(Effect.map(Fixture, ({ notes }) => ({ payload }) => {
+    const note = { ...payload, id: "note" };
+    return Ref.update(notes, (rows) => [...rows, note]).pipe(Effect.as(note));
+  })),
+  UpdateNote.toLayer(Effect.map(Fixture, ({ notes }) => ({ params: { id }, payload }) =>
+    Ref.updateAndGet(notes, (rows) => rows.map((row) => row.id === id ? {
+      ...row,
+      name: payload.name ?? row.name,
+      description: payload.description ?? row.description,
+    } : row)).pipe(
+      Effect.flatMap((rows) => {
+        const note = rows.find((row) => row.id === id);
+        return note ? Effect.succeed(note) : Effect.fail(new HttpApiError.NotFound());
+      }),
+    ),
+  )),
+  DeleteNote.toLayer(Effect.map(Fixture, ({ notes }) => ({ params: { id } }) =>
+    Ref.update(notes, (rows) => rows.filter((row) => row.id !== id)),
+  )),
+);
 const TestServices = (accountLogoId: string | null, withSpending = false) => Layer.mergeAll(
+  TestNotes,
   Layer.unwrap(Effect.gen(function* () {
     const accounts = yield* Ref.make<readonly (typeof BudgetAccount.Type)[]>([
       { id: "49b39a22-d642-4fba-8856-ef311c454180", name: "Credit card", notes: null, url: null, logoAssetId: accountLogoId },
@@ -354,8 +383,11 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
       })),
     );
   })),
-  TimelineQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
-    Ref.get(state).pipe(Effect.map(({ projects, blocks }) => ({ projects, blocks }))),
+  TimelineQuery.toLayer(Effect.map(Fixture, ({ state, timelineUnavailable }) => () =>
+    Ref.get(timelineUnavailable).pipe(Effect.flatMap((unavailable) =>
+      unavailable ? Effect.fail(new HttpApiError.InternalServerError())
+        : Ref.get(state).pipe(Effect.map(({ projects, blocks }) => ({ projects, blocks }))),
+    )),
   )),
   HabitQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
     Ref.get(state).pipe(Effect.map(({ days }) => days.flatMap(({ habits }) => habits))),
@@ -439,7 +471,7 @@ const firstMatch = {
   cents: -450, type: "expense" as const, categories: [],
 };
 const secondMatch = { ...firstMatch, id: "c32bb62f-411a-47b9-a26d-88d76dda8348", categories: ["Dining"] };
-const testFileImport = (withStatements = false, allMatched = false) => Layer.mergeAll(
+const testFileImport = (withStatements = false, allMatched = false, previewDelay = 0) => Layer.mergeAll(
   assetLibraryLayer.pipe(
     Layer.provide(AssetsClient.layer({ baseUrl: "http://planner.test" })),
     Layer.provide(
@@ -476,8 +508,8 @@ const testFileImport = (withStatements = false, allMatched = false) => Layer.mer
   RunAssetUpload.toLayer(Effect.succeed(() => Stream.empty)),
   ImportWorkoutAsset.toLayer(Effect.succeed(() => Effect.void)),
   RenamePlannerAsset.toLayer(Effect.succeed(() => Effect.void)),
-  PreviewBudget.toLayer(Effect.succeed(({ payload: request }) => withStatements
-    ? Effect.succeed({
+  PreviewBudget.toLayer(Effect.succeed(({ payload: request }) => (withStatements
+    ? Effect.succeed<BudgetPreview>({
         ...request,
         account: "Credit card",
         hash: "a".repeat(64),
@@ -499,7 +531,7 @@ const testFileImport = (withStatements = false, allMatched = false) => Layer.mer
           })),
         ],
       })
-    : Effect.fail(new BudgetImportError({ message: "No statement fixture" })))),
+    : Effect.fail(new BudgetImportError({ message: "No statement fixture" }))).pipe(Effect.delay(previewDelay)))),
   ImportBudget.toLayer(Effect.succeed(({ payload: { rows, confirmationId } }) => withStatements
     ? Effect.sync(() => {
          expect(confirmationId).toBe("5e2aa9ee-c7f2-4188-ac9c-5ce6d34c8454");
@@ -541,6 +573,57 @@ const playApp = HtmlPlay.make(
 );
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const create = button("Create");
+const activeSidebarLink = Locator.inside(Locator.tag("aside"), Locator.attr("aria-current", "page"));
+const breadcrumb = HtmlLocator.role("navigation", { name: "Breadcrumb" });
+
+it.layer(TestApp("/notes"), { buildPerTest: true })("Notes", (it) => {
+  it.effect("creates, edits, and deletes a markdown note from the table", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      const description = "# Agenda\n\n- Review priorities";
+       yield* play.click(create);
+       yield* play.click(HtmlLocator.role("menuitem", { name: "Note" }));
+       expect(router.location().url).toBe("/notes");
+       const addNote = HtmlLocator.role("dialog", { name: "Add note" });
+       const newNoteForm = Locator.inside(addNote, HtmlLocator.role("form", { name: "New note form" }));
+       yield* play.fire(newNoteForm, "submit", {
+         fields: { name: "Monday plans", description },
+       });
+       expect(router.location().url).toBe("/notes");
+       yield* play.expect(addNote).toBeAbsent();
+       yield* play.click(HtmlLocator.role("row", { name: /Monday plans/ }));
+       expect(router.location().url).toBe("/notes/note");
+       yield* play.expect(HtmlLocator.role("link", { name: "Close note" })).toHaveAttribute("href", "/notes");
+       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Notes" })))
+         .toHaveAttribute("href", "/notes");
+       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("heading", { name: "Monday plans" }))).toExist();
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Edit note" })).toBeAbsent();
+      const edit = HtmlLocator.role("form", { name: "Edit note form" });
+      const name = Locator.inside(edit, HtmlLocator.label("Name"));
+      yield* play.expect(name).toHaveValue("Monday plans");
+      yield* play.expect(Locator.inside(edit, HtmlLocator.role("heading", { name: "Agenda" }))).toExist();
+      yield* play.expect(Locator.inside(edit, button("Save"))).toBeAbsent();
+      const { notes } = yield* Fixture;
+      yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: "Edited in another tab" })));
+      yield* play.type(name, "Draft plans");
+      yield* play.type(name, "Tuesday plans");
+      expect(router.location().url).toBe("/notes/note");
+      yield* router.navigate("/notes");
+      yield* play.expect(HtmlLocator.role("cell", { name: "Monday plans" })).toExist();
+      yield* TestClock.adjust("1 second");
+      expect(yield* Ref.get(notes)).toEqual([
+        { id: "note", name: "Tuesday plans", description: "Edited in another tab" },
+      ]);
+      yield* play.click(HtmlLocator.role("row", { name: /Tuesday plans/ }));
+      yield* play.click(button("Delete note"));
+      yield* play.click(button("Delete permanently"));
+      expect(router.location().url).toBe("/notes");
+      yield* play.expect(HtmlLocator.role("cell", { name: "Tuesday plans" })).toBeAbsent();
+    }),
+  );
+});
+
 const createMenu = HtmlLocator.role("menu");
 const assetUploadItem = HtmlLocator.role("menuitem", { name: "Upload files" });
 const budgetGroup = HtmlLocator.role("group", { name: "Budgets" });
@@ -689,6 +772,23 @@ it.layer(TestApp(statementUrl), { buildPerTest: true })("Statement import link",
       yield* router.back;
       yield* play.expect(preview).toExist();
       yield* play.expect(HtmlLocator.role("dialog", { name: "Choose statement" })).toBeAbsent();
+    }),
+  );
+});
+
+it.layer(Layer.mergeAll(
+  TestServices(null),
+  Router.memory({ routes: PlannerRoute, url: statementUrl }),
+  TestHost.layer(),
+  testFileImport(true, false, 1000),
+), { buildPerTest: true })("Loading a statement preview", (it) => {
+  it.effect("disables the statement picker until preview loading finishes", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const choose = button("Choose another statement");
+      yield* play.expect(choose).toBeDisabled(true);
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(choose).toBeDisabled(false);
     }),
   );
 });
@@ -886,7 +986,10 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
          yield* play.expect(Locator.inside(table, Locator.text("Skip duplicate"))).toExist();
        yield* play.expect(Locator.inside(table, HtmlLocator.role("cell", { name: "Store 9" }))).toExist();
        expect(router.location().url).toBe(statementUrl);
-      yield* play.expect(HtmlLocator.role("link", { name: "Back to Budgets" })).toHaveAttribute("href", "/budgets?tab=log");
+       yield* play.expect(Locator.inside(
+         breadcrumb,
+         HtmlLocator.role("link", { name: "Budgets" }),
+       )).toHaveAttribute("href", "/budgets?tab=log");
       yield* play.click(button("Choose another statement"));
       yield* play.expect(picker).toExist();
       yield* play.click(Locator.inside(picker, button(/^Close$/)));
@@ -1570,6 +1673,26 @@ it.layer(
 });
 
 it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
+  it.effect("edits a task when project data is unavailable", () =>
+    Effect.gen(function* () {
+      const { timelineUnavailable, actions } = yield* Fixture;
+      yield* Ref.set(timelineUnavailable, true);
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      yield* router.navigate("/tasks/scheduled-task/edit");
+
+      const form = HtmlLocator.role("form", { name: "Edit task form" });
+      const title = Locator.inside(form, HtmlLocator.label("Title"));
+      yield* play.expect(title).toHaveValue("Plan the week");
+      yield* play.expect(Locator.inside(form, HtmlLocator.role("alert"))).toHaveText("Could not load the timeline.");
+      yield* play.type(title, "Plan the month");
+      yield* TestClock.adjust("1 second");
+      expect((yield* Ref.get(actions)).at(-1)).toEqual(
+        Action.UpdateTask({ id: "scheduled-task", payload: { title: "Plan the month" } }),
+      );
+    }),
+  );
+
   it.effect("shows the planner icon in the sidebar home link", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
@@ -1762,17 +1885,44 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.click(projectSelect);
       yield* play.click(HtmlLocator.role("option", { name: "No project" }));
       yield* play.expect(projectSelect).toHaveText(/No project/);
-      yield* play.fire(HtmlLocator.role("form", { name: "Edit task form" }), "submit", {
-        fields: { title: "Draft agenda", notes, date: "", projectId: "no-project", completed: "false" },
-        entries: [["title", "Draft agenda"], ["notes", notes], ["date", ""], ["projectId", "no-project"], ["completed", "false"]],
-      });
+      const task = dialog("Edit task");
+       yield* play.expect(Locator.inside(task, button("Save"))).toBeAbsent();
+       yield* play.type(Locator.inside(task, HtmlLocator.label("Task notes (plain text)")), notes);
+        yield* play.expect(Locator.inside(task, HtmlLocator.role("status"))).toHaveText("Changes pending…");
+       yield* play.click(Locator.inside(task, button("Close")));
+      yield* TestClock.adjust("1 second");
       yield* play.expect(edit).toBeAbsent();
       yield* router.navigate("/");
       yield* play.expect(edit).toExist();
       yield* play.click(edit);
       yield* play.expect(progress).toHaveText("To do");
       yield* play.expect(Locator.inside(dialog("Edit task"), Locator.text("Prepare"))).toExist();
-      const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
+      yield* play.expect(Locator.inside(dialog("Edit task"), button("Delete task"))).toExist();
+      yield* play.type(Locator.inside(dialog("Edit task"), HtmlLocator.label("Title")), "Agenda draft");
+      yield* play.click(Locator.inside(dialog("Edit task"), button("Expand editor")));
+      expect(router.location().url).toBe("/tasks/task/edit");
+      yield* play.expect(dialog("Edit task")).toBeAbsent();
+      const taskPage = HtmlLocator.role("form", { name: "Edit task form" });
+      const properties = HtmlLocator.role("complementary", { name: "Properties" });
+      yield* play.expect(Locator.inside(taskPage, HtmlLocator.role("link", { name: "Close task" })))
+        .toHaveAttribute("href", "/");
+      yield* play.expect(Locator.inside(properties, progress)).toHaveText("To do");
+      yield* play.expect(Locator.inside(properties, projectSelect)).toHaveText(/No project/);
+      yield* play.expect(Locator.inside(taskPage, Locator.text("Prepare"))).toExist();
+      const pageTitle = Locator.inside(taskPage, HtmlLocator.label("Title"));
+       yield* play.expect(pageTitle).toHaveValue("Agenda draft");
+       yield* play.type(pageTitle, "Updated agenda");
+        const saveStatus = Locator.inside(taskPage, HtmlLocator.role("status"));
+        yield* TestClock.adjust("499 millis");
+        yield* play.expect(saveStatus).toHaveText("Changes pending…");
+       yield* TestClock.adjust("200 millis");
+       yield* play.expect(saveStatus).toHaveText("Saving changes…");
+       yield* TestClock.adjust("1 millis");
+       yield* play.expect(saveStatus).toHaveText("Last save successful");
+      expect((yield* Ref.get(actions)).at(-1)).toEqual(
+        Action.UpdateTask({ id: "task", payload: { title: "Updated agenda" } }),
+      );
+      const editorDelete = Locator.inside(taskPage, button("Delete task"));
       yield* play.click(editorDelete);
       const confirmation = HtmlLocator.role("alertdialog", {
         name: "Delete this item?",
@@ -1795,7 +1945,8 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         .toHaveText(/Please try again/);
       yield* play.click(confirm);
       yield* play.expect(confirmation).toBeAbsent();
-      yield* play.expect(button("Draft agenda")).toBeAbsent();
+      expect(router.location().url).toBe("/");
+      yield* play.expect(button("Updated agenda")).toBeAbsent();
     }),
   );
 
@@ -1804,14 +1955,14 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       const play = yield* playApp;
       const router = yield* Router.Router;
       yield* play
-        .expect(Locator.attr("aria-current", "page"))
+         .expect(activeSidebarLink)
         .toHaveText("Dashboard");
       yield* router.navigate("/calendar?month=2026-08");
       yield* play
         .expect(HtmlLocator.role("region", { name: "Month calendar" }))
         .toExist();
       yield* play
-        .expect(Locator.attr("aria-current", "page"))
+         .expect(activeSidebarLink)
         .toHaveText("Calendar");
       yield* play
         .expect(HtmlLocator.role("link", { name: "Next month" }))
@@ -1822,21 +1973,23 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       expect(router.location().url).toBe("/calendar?month=2026-08");
       yield* router.back;
       yield* play
-        .expect(Locator.attr("aria-current", "page"))
+         .expect(activeSidebarLink)
         .toHaveText("Dashboard");
     }),
   );
 
-  it.effect("updates the selected theme from the sidebar toolbar", () =>
+  it.effect("updates the selected theme from the sidebar", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const system = HtmlLocator.role("menuitemradio", { name: "System" });
       const dark = HtmlLocator.role("menuitemradio", { name: "Dark" });
-      yield* play.click(button("Switch theme"));
+      const switchTheme = Locator.inside(Locator.tag("aside"), button("Switch theme"));
+      yield* play.expect(Locator.inside(Locator.tag("header"), button("Switch theme"))).toBeAbsent();
+      yield* play.click(switchTheme);
       yield* play.expect(system).toHaveAttribute("aria-checked", "true");
       yield* play.click(dark);
       yield* play.expect(dark).toBeAbsent();
-      yield* play.click(button("Switch theme"));
+      yield* play.click(switchTheme);
       yield* play.expect(dark).toHaveAttribute("aria-checked", "true");
     }),
   );
@@ -2021,7 +2174,7 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
         const previous = HtmlLocator.role("link", { name: "Previous day" });
         const next = HtmlLocator.role("link", { name: "Next day" });
         yield* play
-          .expect(Locator.attr("aria-current", "page"))
+           .expect(activeSidebarLink)
           .toHaveText("Day");
         yield* play.expect(grid(monday)).toExist();
         yield* play

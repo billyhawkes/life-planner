@@ -5,7 +5,6 @@ import { AssetsClient } from "@krak-stack/registry/assets/client";
 import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { AssetList, type AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { AssetRenamePayloadSchema } from "@krak-stack/registry/assets/schema";
-import { SidebarPageHeader } from "@krak-stack/registry/sidebar-layout/html";
 import { Schema, type Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, type Component, UiHttpApi, UiSchema } from "effect/ui";
@@ -86,9 +85,12 @@ const PlannerAssetTable = Html.component({
     Saved: ({ model }, { success }) => !model || success ? null : { ...model, status: "failed" },
   },
   view: (h, edit) => h.div.children(
-    // The registry ties table drop uploads to its built-in trigger. Hide only
-    // that trigger; Create opens the uploader independently.
-    h.div.class("[&_:has(>label.sr-only)>div>button[aria-haspopup=dialog]]:hidden").children(IntakeAssetTable(h, {
+    // Keep table drop uploads active while hiding the registry's trigger and hint.
+    h.div.class(
+      "[&_:has(>label.sr-only)>div>button[aria-haspopup=dialog]]:hidden",
+      "[&_[class~='group/asset-drop']>p]:hidden",
+      "[&_:has(>[class~='group/asset-drop'])]:gap-0",
+    ).children(IntakeAssetTable(h, {
       props: {
         dialogCloseIcon: true,
         access: tableAccess,
@@ -125,15 +127,7 @@ const PlannerAssetTable = Html.component({
   ),
 });
 
-export const AssetsView = <Msg>(h: Html.H<Msg>) => h.div.class("grid min-w-0 gap-4").children(
-  SidebarPageHeader(h, {
-    props: {
-      title: "Assets",
-      description: "Store and manage original files.",
-    },
-  }),
-  PlannerAssetTable(h, { props: {} }),
-);
+export const AssetsView = <Msg>(h: Html.H<Msg>) => PlannerAssetTable(h, { props: {} });
 
 export const AssetUploadDialog = <Msg>(h: Html.H<Msg>, close: Msg) => modal(h, {
   key: "asset-upload",

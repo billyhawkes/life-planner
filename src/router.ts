@@ -5,7 +5,9 @@ import { AssetsRoute } from "./routes/assets/route";
 import { CalendarRoute } from "./routes/calendar/route";
 import { DashboardRoute } from "./routes/dashboard/route";
 import { DayRoute } from "./routes/day/route";
+import { NoteRoute, NotesRoute } from "./routes/notes/route";
 import { ProjectRoute } from "./routes/projects/route";
+import { TaskRoute } from "./routes/tasks/route";
 import { WorkoutsRoute } from "./routes/workouts/route";
 import { BudgetImportRoute, BudgetsRoute } from "./routes/budgets/route";
 import { WeekRoute } from "./routes/week/route";
@@ -15,6 +17,9 @@ const plannerPages = {
   day: DayRoute,
   week: WeekRoute,
   calendar: CalendarRoute,
+  notes: NotesRoute,
+  note: NoteRoute,
+  task: TaskRoute,
   workouts: WorkoutsRoute,
   budgets: BudgetsRoute,
   budgetImport: BudgetImportRoute,
