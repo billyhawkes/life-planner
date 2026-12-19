@@ -3,9 +3,10 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Kubernetes from "@alchemy.run/kubernetes";
 import { HomeLabCluster, HomeLabLocalStage } from "@billyhawkes/homelab-platform";
 import * as Cnpg from "@krak-stack/registry/providers/cnpg";
+import * as K8s from "@krak-stack/registry/providers/kubernetes";
+import * as Kubectl from "@krak-stack/registry/providers/kubectl";
 import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
-import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
 
@@ -35,41 +36,6 @@ const databaseUrl = (host: string, port: number, password: Redacted.Redacted<str
     `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${host}:${port}/${databaseName}`,
   );
 
-type LocalTarget = Extract<Effect.Success<typeof HomeLabCluster>, { mode: "local" }>;
-
-const forwardLocalPostgres = ({
-  target,
-  roleName,
-  databaseName,
-  port,
-}: {
-  target: LocalTarget;
-  roleName: Input<string>;
-  databaseName: Input<string>;
-  port: number;
-}) => {
-  const kubectl = 'kubectl --kubeconfig "$LOCAL_KUBECONFIG" --context "$LOCAL_CONTEXT" -n "$POSTGRES_NAMESPACE"';
-  // Open the port only after CNPG has reconciled the database and its owner.
-  return Command.Dev("PostgresPortForward", {
-    command: [
-      `${kubectl} wait --for=condition=Ready --timeout=300s "cluster/$POSTGRES_CLUSTER"`,
-      `${kubectl} wait --for=jsonpath='{.status.applied}'=true --timeout=120s "databaserole/$POSTGRES_ROLE" "database/$POSTGRES_DATABASE"`,
-      `exec ${kubectl} port-forward --address 127.0.0.1 --pod-running-timeout=30s "service/$POSTGRES_CLUSTER-rw" "$POSTGRES_PORT:5432"`,
-    ].join(" && "),
-    shell: true,
-    port,
-    env: {
-      LOCAL_KUBECONFIG: target.kubeconfig,
-      LOCAL_CONTEXT: target.context,
-      POSTGRES_NAMESPACE: localPostgres.namespace,
-      POSTGRES_CLUSTER: localPostgres.name,
-      POSTGRES_ROLE: roleName,
-      POSTGRES_DATABASE: databaseName,
-      POSTGRES_PORT: String(port),
-    },
-  });
-};
-
 const probe = (path: string, settings: Record<string, number>) => ({
   httpGet: { path: `/api/health/${path}`, port },
   ...settings,
@@ -78,8 +44,14 @@ const probe = (path: string, settings: Record<string, number>) => ({
 export default Alchemy.Stack(
   "LifePlannerApp",
   {
-    // Cloudflare credentials resolve on first use, so dev can register the same providers.
-    providers: Layer.mergeAll(Kubernetes.providers(), Cloudflare.providers()),
+    providers: Layer.mergeAll(
+      Kubernetes.providers(),
+      // Cloudflare already includes the command providers used by Kubectl.
+      Layer.unwrap(Effect.map(
+        HomeLabLocalStage,
+        (local) => local ? Kubectl.providers() : Cloudflare.providers(),
+      )),
+    ),
     // Destroy selects the state store without running the stack body.
     state: Layer.unwrap(Effect.map(
       HomeLabLocalStage,
@@ -97,13 +69,9 @@ export default Alchemy.Stack(
     // The app provisions a Postgres instance locally and uses the shared instance in production.
     const postgresConnection = yield* Effect.gen(function* () {
       if (target.mode === "production") return target.cluster;
-      const postgresNamespace = yield* Kubernetes.Manifest("PostgresNamespace", {
+      const postgresNamespace = yield* K8s.Namespace("PostgresNamespace", {
         cluster: target.cluster,
-        manifest: {
-          apiVersion: "v1",
-          kind: "Namespace",
-          metadata: { name: postgres.namespace },
-        },
+        metadata: { name: postgres.namespace },
       });
       const instance = yield* Cnpg.Cluster("Postgres", {
         cluster: target.postgresConnection,
@@ -114,15 +82,11 @@ export default Alchemy.Stack(
     });
 
     const metadata = { name, namespace: postgres.namespace };
-    const roleSecret = yield* Kubernetes.Manifest("DatabaseRoleSecret", {
+    const roleSecret = yield* K8s.Secret("DatabaseRoleSecret", {
       cluster: postgresConnection,
-      manifest: {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: "planner-db-role", namespace: postgres.namespace },
-        type: "kubernetes.io/basic-auth",
-        stringData: { username: databaseName, password },
-      },
+      metadata: { name: "planner-db-role", namespace: postgres.namespace },
+      type: "kubernetes.io/basic-auth",
+      stringData: { username: databaseName, password },
     });
     const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
       cluster: postgresConnection,
@@ -152,11 +116,38 @@ export default Alchemy.Stack(
         appPort: Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port)),
         databasePort: Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432)),
       });
-      const forward = yield* forwardLocalPostgres({
-        target,
-        roleName: role.name,
-        databaseName: database.name,
+      const kubectlFlags = {
+        context: target.context,
+        kubeconfig: target.kubeconfig,
+        namespace: postgres.namespace,
+      };
+      const clusterReady = yield* Kubectl.Wait("PostgresReady", {
+        args: [`cluster/${postgres.name}`],
+        after: database.name,
+        flags: { ...kubectlFlags, for: "condition=Ready", timeout: "300s" },
+        timeout: "6 minutes",
+        memo: false,
+      });
+      const databaseReady = yield* Kubectl.Wait("DatabaseReady", {
+        args: [
+          Output.interpolate`databaserole/${role.name}`,
+          Output.interpolate`database/${database.name}`,
+        ],
+        after: clusterReady.hash,
+        flags: {
+          ...kubectlFlags,
+          for: "jsonpath={.status.applied}=true",
+          timeout: "120s",
+        },
+        timeout: "3 minutes",
+        memo: false,
+      });
+      const forward = yield* Kubectl.PortForward("PostgresPortForward", {
+        target: `service/${postgres.name}-rw`,
         port: databasePort,
+        remotePort: 5432,
+        after: databaseReady.hash,
+        flags: { ...kubectlFlags, "pod-running-timeout": "30s" },
       });
       const app = yield* Command.Dev("Planner", {
         command: "bun run dev:vite --host 127.0.0.1 --bypass-lock",
@@ -175,27 +166,19 @@ export default Alchemy.Stack(
     const { image, active } = yield* deploymentConfig;
     const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
 
-    const appNamespace = yield* Kubernetes.Manifest("Namespace", {
+    const appNamespace = yield* K8s.Namespace("Namespace", {
       cluster,
-      manifest: {
-        apiVersion: "v1",
-        kind: "Namespace",
-        metadata: { name: namespace },
-      },
+      metadata: { name: namespace },
     }).pipe(Alchemy.RemovalPolicy.retain(true));
-    const dbSecret = yield* Kubernetes.Manifest("DatabaseConnection", {
+    const dbSecret = yield* K8s.Secret("DatabaseConnection", {
       cluster: database.connection,
-      manifest: {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: "planner-db", namespace: appNamespace.name },
-        stringData: {
-          uri: databaseUrl(
-            `${postgres.name}-rw.${postgres.namespace}.svc.cluster.local`,
-            5432,
-            password,
-          ),
-        },
+      metadata: { name: "planner-db", namespace: appNamespace.name },
+      stringData: {
+        uri: databaseUrl(
+          `${postgres.name}-rw.${postgres.namespace}.svc.cluster.local`,
+          5432,
+          password,
+        ),
       },
     });
 
@@ -234,51 +217,43 @@ export default Alchemy.Stack(
         },
       ],
     });
-    const appSecrets = yield* Kubernetes.Manifest("AssetsSecret", {
+    const appSecrets = yield* K8s.Secret("AssetsSecret", {
       cluster: appNamespace.connection,
-      manifest: {
-        apiVersion: "v1",
-        kind: "Secret",
-        metadata: { name: "planner-assets", namespace },
-        stringData: {
-          AWS_ACCESS_KEY_ID: token.tokenId,
-          // R2's S3 secret is the SHA-256 hex digest of the API token.
-          AWS_SECRET_ACCESS_KEY: Output.map(token.value, (value) =>
-            Redacted.make(
-              createHash("sha256").update(Redacted.value(value)).digest("hex"),
-            ),
+      metadata: { name: "planner-assets", namespace },
+      stringData: {
+        AWS_ACCESS_KEY_ID: token.tokenId,
+        // R2's S3 secret is the SHA-256 hex digest of the API token.
+        AWS_SECRET_ACCESS_KEY: Output.map(token.value, (value) =>
+          Redacted.make(
+            createHash("sha256").update(Redacted.value(value)).digest("hex"),
           ),
-        },
+        ),
       },
     });
     const peers = { matchLabels: { "app.kubernetes.io/name": name } };
-    const network = yield* Kubernetes.Manifest("PlannerNetwork", {
+    const network = yield* K8s.NetworkPolicy("PlannerNetwork", {
       cluster: appNamespace.connection,
-      manifest: {
-        apiVersion: "networking.k8s.io/v1",
-        kind: "NetworkPolicy",
-        metadata: { name, namespace },
-        spec: {
-          podSelector: peers,
-          policyTypes: ["Ingress"],
-          ingress: [
-            {
-              from: [
-                {
-                  namespaceSelector: {
-                    matchLabels: { "kubernetes.io/metadata.name": "media" },
-                  },
-                  podSelector: { matchLabels: { app: "cloudflared" } },
+      metadata: { name, namespace },
+      spec: {
+        podSelector: peers,
+        policyTypes: ["Ingress"],
+        ingress: [
+          {
+            from: [
+              {
+                namespaceSelector: {
+                  matchLabels: { "kubernetes.io/metadata.name": "media" },
                 },
-              ],
-              ports: [{ protocol: "TCP", port }],
-            },
-            {
-              from: [{ podSelector: peers }],
-              ports: [{ protocol: "TCP", port: runnerPort }],
-            },
-          ],
-        },
+                podSelector: { matchLabels: { app: "cloudflared" } },
+              },
+            ],
+            ports: [{ protocol: "TCP", port }],
+          },
+          {
+            from: [{ podSelector: peers }],
+            ports: [{ protocol: "TCP", port: runnerPort }],
+          },
+        ],
       },
     });
     const planner = yield* Kubernetes.Deployment("Planner", {
@@ -353,14 +328,23 @@ export default Alchemy.Stack(
 
     // Keel follows the main tag; digest-pinned rollbacks stay on the chosen image.
     const keel = image === releaseImage
-      ? "keel.sh/policy=force keel.sh/trigger=poll keel.sh/match-tag=true keel.sh/pollSchedule='@every 2m'"
-      : "keel.sh/policy=none keel.sh/trigger- keel.sh/match-tag- keel.sh/pollSchedule-";
-    yield* Command.Exec("KeelAnnotations", {
-      command: `kubectl --context "$PLANNER_CONTEXT" -n ${namespace} annotate "deployment/$PLANNER_DEPLOYMENT" --overwrite ${keel}`,
-      shell: true,
+      ? [
+        "keel.sh/policy=force",
+        "keel.sh/trigger=poll",
+        "keel.sh/match-tag=true",
+        "keel.sh/pollSchedule=@every 2m",
+      ]
+      : [
+        "keel.sh/policy=none",
+        "keel.sh/trigger-",
+        "keel.sh/match-tag-",
+        "keel.sh/pollSchedule-",
+      ];
+    yield* Kubectl.Annotate("KeelAnnotations", {
+      args: [Output.interpolate`deployment/${planner.deploymentName}`, ...keel],
+      flags: { context: target.context, namespace, overwrite: true },
       timeout: "30 seconds",
       memo: false,
-      env: { PLANNER_CONTEXT: target.context, PLANNER_DEPLOYMENT: planner.deploymentName },
     });
 
     return {

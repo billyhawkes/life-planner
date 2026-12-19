@@ -6,7 +6,7 @@
   "exports": "./index.ts",
   "peerDependencies": {
     "@alchemy.run/kubernetes": "2.0.0-beta.88",
-    "@krak-stack/registry": "0.11.x",
+    "@krak-stack/registry": "^0.11.36",
     "alchemy": "2.0.0-beta.88",
     "effect": "4.2.1"
   }

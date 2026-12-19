@@ -1,7 +1,7 @@
 import * as Kubernetes from "@alchemy.run/kubernetes";
 import * as Cnpg from "@krak-stack/registry/providers/cnpg";
+import * as Kubectl from "@krak-stack/registry/providers/kubectl";
 import { AlchemyContext } from "alchemy/AlchemyContext";
-import * as Command from "alchemy/Command";
 import * as Output from "alchemy/Output";
 import { Stage } from "alchemy/Stage";
 import { Effect, Path } from "effect";
@@ -48,20 +48,25 @@ export const HomeLabCluster = Effect.gen(function* () {
     releaseName: "cloudnative-pg",
     createNamespace: true,
   });
-  const kubectl = 'kubectl --kubeconfig "$LOCAL_KUBECONFIG" --context "$LOCAL_CONTEXT"';
-  const ready = yield* Command.Exec("OperatorReady", {
-    command: [
-      `${kubectl} wait --for=condition=Established --timeout=120s crd clusters.postgresql.cnpg.io databaseroles.postgresql.cnpg.io databases.postgresql.cnpg.io`,
-      `${kubectl} -n cnpg-system rollout status "deployment/$OPERATOR_RELEASE" --timeout=180s`,
-    ].join(" && "),
-    shell: true,
-    timeout: "6 minutes",
+  const flags = { context: cluster.context, kubeconfig };
+  const crdsReady = yield* Kubectl.Wait("OperatorCrdsReady", {
+    args: [
+      "crd",
+      "clusters.postgresql.cnpg.io",
+      "databaseroles.postgresql.cnpg.io",
+      "databases.postgresql.cnpg.io",
+    ],
+    after: operator.releaseName,
+    flags: { ...flags, for: "condition=Established", timeout: "120s" },
+    timeout: "3 minutes",
     memo: false,
-    env: {
-      LOCAL_KUBECONFIG: kubeconfig,
-      LOCAL_CONTEXT: cluster.context,
-      OPERATOR_RELEASE: operator.releaseName,
-    },
+  });
+  const ready = yield* Kubectl.RolloutStatus("OperatorReady", {
+    args: [Output.interpolate`deployment/${operator.releaseName}`],
+    after: crdsReady.hash,
+    flags: { ...flags, namespace: "cnpg-system", timeout: "180s" },
+    timeout: "4 minutes",
+    memo: false,
   });
   return {
     mode: "local" as const,

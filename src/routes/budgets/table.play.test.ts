@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { TestHost } from "effect/ui/testing";
+import { Locator, TestHost } from "effect/ui/testing";
 import { BudgetTransaction } from "@/services/budgets/schema";
 import { budgetTable } from "./table";
 
@@ -27,8 +27,11 @@ it.effect("groups transactions by type, account, and every assigned category", (
     ] });
     const button = (name: string) => HtmlLocator.role("button", { name });
     const groupBy = (name: string) => Effect.gen(function* () {
-      yield* play.click(HtmlLocator.role("menuitem", { name: "Group by" }));
-      yield* play.click(HtmlLocator.role("menuitemcheckbox", { name }));
+      yield* play.click(button("View"));
+      yield* play.click(Locator.inside(
+        HtmlLocator.role("group", { name: "Grouping" }),
+        HtmlLocator.role("menuitemcheckbox", { name }),
+      ));
       yield* play.press("Escape");
     });
 
