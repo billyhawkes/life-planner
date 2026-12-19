@@ -1700,6 +1700,8 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       );
       yield* play.expect(dialog("Add task")).toExist();
       yield* play.expect(HtmlLocator.label("Scheduled date")).toHaveValue("");
+      const progress = HtmlLocator.role("combobox", { name: "Progress" });
+      yield* play.expect(progress).toHaveText("To do");
       const projectSelect = HtmlLocator.role("combobox", { name: "Project" });
       yield* play.expect(projectSelect).toHaveText(/No project/);
       yield* play.click(projectSelect);
@@ -1752,17 +1754,24 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         Action.UpdateTask({ id: "task", payload: { completed: true } }),
       );
       yield* play.click(edit);
+      yield* play.expect(progress).toHaveText("Done");
+      yield* play.click(progress);
+      yield* play.click(HtmlLocator.role("option", { name: "To do" }));
+      yield* play.expect(progress).toHaveText("To do");
+      const notes = "**Prepare** the agenda.\n\n- [ ] Invite the team";
       yield* play.click(projectSelect);
       yield* play.click(HtmlLocator.role("option", { name: "No project" }));
       yield* play.expect(projectSelect).toHaveText(/No project/);
       yield* play.fire(HtmlLocator.role("form", { name: "Edit task form" }), "submit", {
-        fields: { title: "Draft agenda", notes: "", date: "", projectId: "no-project" },
-        entries: [["title", "Draft agenda"], ["notes", ""], ["date", ""], ["projectId", "no-project"]],
+        fields: { title: "Draft agenda", notes, date: "", projectId: "no-project", completed: "false" },
+        entries: [["title", "Draft agenda"], ["notes", notes], ["date", ""], ["projectId", "no-project"], ["completed", "false"]],
       });
       yield* play.expect(edit).toBeAbsent();
       yield* router.navigate("/");
       yield* play.expect(edit).toExist();
       yield* play.click(edit);
+      yield* play.expect(progress).toHaveText("To do");
+      yield* play.expect(Locator.inside(dialog("Edit task"), Locator.text("Prepare"))).toExist();
       const editorDelete = Locator.inside(dialog("Edit task"), button("Delete"));
       yield* play.click(editorDelete);
       const confirmation = HtmlLocator.role("alertdialog", {

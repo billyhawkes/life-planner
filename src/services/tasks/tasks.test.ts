@@ -24,6 +24,14 @@ describe("Task validation", () => {
         )
       ).date,
     ).toBe("2028-02-29");
+    expect(await Effect.runPromise(decodeTaskForm({
+      title: "Agenda",
+      notes: "    Example code\n\n**Next steps**",
+      completed: "true",
+    }))).toMatchObject({
+      notes: "    Example code\n\n**Next steps**",
+      completed: true,
+    });
     const invalidValues: ReadonlyArray<Record<string, string>> = [
       { title: " " },
       { title: "x".repeat(201) },
@@ -31,6 +39,7 @@ describe("Task validation", () => {
       { title: "Task", date: "2026-04-31" },
       { title: "Task", date: "invalid" },
       { title: "Task", notes: "x".repeat(2001) },
+      { title: "Task", completed: "yes" },
     ];
     for (const values of invalidValues) {
       expect(
@@ -79,6 +88,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toEqual(task);
             yield* Effect.gen(function* () {
               yield* TestClock.setTime(localTimestampMillis("2026-01-08T12:00"));
+              const done = yield* tasks.create({
+                payload: { title: "Already done", date: null, notes: "", completed: true },
+              });
+              ids.push(done.id);
+              expect(done).toMatchObject({ completed: true, date: "2026-01-08" });
               for (const completed of [true, true, false]) {
                 expect(yield* tasks.update({ id: task.id, payload: { completed } }))
                   .toMatchObject({ completed, date: "2026-01-08" });

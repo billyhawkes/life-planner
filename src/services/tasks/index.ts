@@ -40,15 +40,15 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         identifier: "CreateTaskRequest",
       }),
       Result: Task,
-      execute: ({ payload }) =>
-        random.uuidV7().pipe(
-          Effect.flatMap(
-            (id) => sql`
-        INSERT INTO tasks (id, title, date, notes, project_id)
-        VALUES (${id}, ${payload.title}, ${payload.date}::date, ${payload.notes}, ${payload.projectId ?? null})
-        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`,
-          ),
-        ),
+      execute: ({ payload }) => Effect.gen(function* () {
+        const id = yield* random.uuidV7();
+        const completed = payload.completed ?? false;
+        const date = payload.date ?? (completed ? localDay(yield* Clock.currentTimeMillis) : null);
+        return yield* sql`
+        INSERT INTO tasks (id, title, date, notes, project_id, completed)
+        VALUES (${id}, ${payload.title}, ${date}::date, ${payload.notes}, ${payload.projectId ?? null}, ${completed})
+        RETURNING id, title, date::text, notes, completed, project_id AS "projectId"`;
+      }),
     });
     const updateQuery = SqlSchema.findOneOption({
       Request: UpdateTaskRequest,

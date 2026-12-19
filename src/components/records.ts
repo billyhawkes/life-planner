@@ -483,6 +483,7 @@ const tasks = <Msg>(
             date: task.date ?? "",
             notes: task.notes,
             projectId: task.projectId ?? "",
+            completed: String(task.completed),
           },
         };
         return h.li.key(task.id).children(recordItem(h, options, {

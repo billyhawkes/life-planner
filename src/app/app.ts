@@ -826,6 +826,8 @@ export const App = Html.component({
              close: Message.CloseEditor(),
              exited: Message.EditorExited(),
              busy: model.busy || model.workoutImportBusy,
+             size: editor?.kind === "task" ? "lg" : undefined,
+             hideTitle: editor?.kind === "task",
               body: () => !editor ? null : model.workoutImport
                ? WorkoutsImport(h, {
                    props: {},
