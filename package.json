@@ -19,7 +19,7 @@
     "lint": "bun lint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
-    "test:ui": "bun test ./src/app/ ./src/components/ ./src/routes/ ./src/router.test.ts"
+    "test:ui": "vitest run"
   },
   "dependencies": {
     "@distilled.cloud/s3": "1.0.0-rc.24",

@@ -2166,6 +2166,19 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
 it.layer(TestApp("/day"), { buildPerTest: true })(
   "Day view",
   (it) => {
+    it.effect("highlights the planner's current day in task and habit date pickers", () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-12-19T02:00:00Z"));
+        const play = yield* playApp;
+        for (const name of ["Add task", "Add habit"]) {
+          yield* play.click(button(name));
+          yield* play.click(Locator.inside(dialog(name), button("Open calendar")));
+          yield* play.expect(button(/December 18, 2026/)).toHaveAttribute("aria-current", "date");
+          yield* play.click(Locator.inside(dialog(name), button("Close")));
+        }
+      }),
+    );
+
     it.effect("opens on today and lets you browse the adjacent days", () =>
       Effect.gen(function* () {
         const play = yield* playDay;

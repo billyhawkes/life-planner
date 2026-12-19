@@ -1235,7 +1235,8 @@ export const App = Html.component({
                       onPress: Message.ToggleWorkoutImport({ open: true }),
                     }).class("justify-self-start").children(Download(h), "Import Apple Health"),
                     editorForm(h, {
-                       editor: { ...editor, kind: editor.kind },
+                      editor: { ...editor, kind: editor.kind },
+                      timeZone: model.timeZone,
                       projects: data.projects.filter(
                         (project) =>
                           !project.archived ||

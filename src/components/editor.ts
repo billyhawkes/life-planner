@@ -262,6 +262,7 @@ export const editorPageActions = <Msg>(
 type EditorFormProps<Msg> = {
   editor: Editor & { kind: Exclude<Editor["kind"], "note"> };
   projects: typeof TimelineData.Type.projects;
+  timeZone: string;
   busy: boolean;
   error: string;
   projectSettingsOpen: boolean;
@@ -276,7 +277,7 @@ type EditorFormProps<Msg> = {
 };
 
 type EditorFieldProps<Msg> = Pick<EditorFormProps<Msg>,
-  "editor" | "projects" | "busy" | "openMenu" | "menuOpened" | "menuClosed" | "changeField"
+  "editor" | "projects" | "timeZone" | "busy" | "openMenu" | "menuOpened" | "menuClosed" | "changeField"
 >;
 
 const editorSelect = <Msg>(
@@ -389,6 +390,7 @@ export const taskProperties = <Msg>(
       label: "Scheduled date",
       name: "date",
       value: props.editor.fields.date ?? "",
+      timeZone: props.timeZone,
       disabled: props.busy,
       ...(compact ? {
         className: "w-38 [&_[data-slot=date-input-controls]]:h-7! " +
@@ -484,6 +486,7 @@ export const editorForm = <Msg>(
                       label: spec.title,
                       name: spec.name,
                       value,
+                      timeZone: props.timeZone,
                       disabled: props.busy,
                     },
                     onEmit: {
