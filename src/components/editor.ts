@@ -401,7 +401,7 @@ export const taskProperties = <Msg>(
       timeZone: props.timeZone,
       disabled: props.busy,
       ...(compact ? {
-        className: "w-38 [&_[data-slot=date-input-controls]]:h-7! " +
+        className: "w-38 max-w-full [&_[data-slot=date-input-controls]]:h-7! " +
           "[&_[data-slot=date-input-controls]]:bg-muted/50! [&_[data-slot=date-input-controls]]:shadow-none!",
         classes: { label: "sr-only" },
         inputClassName: "px-2 text-xs",
@@ -459,7 +459,7 @@ export const editorForm = <Msg>(
         .attr("novalidate", markdown || editProject ? "" : undefined)
         .children(
           h.fieldset
-             .class("grid min-w-0 gap-3 disabled:opacity-60")
+             .class("grid min-w-0 grid-cols-1 gap-3 disabled:opacity-60")
              .attr("disabled", props.busy ? "" : undefined)
              .children(
                 project && !editProject && projectDetails,
@@ -512,6 +512,7 @@ export const editorForm = <Msg>(
                       value,
                       timeZone: props.timeZone,
                       disabled: props.busy,
+                      className: "grid-cols-1 gap-1.5",
                     },
                     onEmit: {
                       ValueChanged: ({ value }) =>
@@ -579,7 +580,10 @@ export const editorForm = <Msg>(
                                   .attr("maxlength", String(spec.limit ?? 2000))
                                   .prop("defaultValue", value)
                               : spec.type === "datetime-local"
-                                ? h.input.class(inputVariants()).attrs({
+                                 ? h.input.class(inputVariants({
+                                     class: "max-w-full leading-normal [&::-webkit-datetime-edit]:py-0 " +
+                                       "[&::-webkit-date-and-time-value]:min-h-[1lh] [&::-webkit-date-and-time-value]:text-start",
+                                   })).attrs({
                                     name: spec.name,
                                     type: "datetime-local",
                                     value,

@@ -24,7 +24,7 @@ export const markdownDescription = <Msg>(
         messages: { placeholder: `${placeholder} · Press / for formatting` },
         className: "border-0! bg-transparent! has-[[role=textbox][aria-describedby]]:hidden group-has-[textarea:focus]/notes:hidden " +
           "[&>.min-h-36]:min-h-[var(--planner-markdown-height,9rem)]! [&>.min-h-36]:px-1! [&>.min-h-36]:pt-0! [&>.min-h-36]:before:start-1! [&>.min-h-36]:before:top-0! " +
-          "[&_[role=textbox]:focus-visible]:ring-0! " +
+          "has-[>[role=textbox]:focus-visible]:ring-0! [&>[role=textbox]:focus-visible]:outline-hidden " +
           "[&_[role=listbox][popover]]:border-0 [&_[role=listbox][popover]]:outline-none",
       },
       onEmit: ({ value }) => change(value),
@@ -33,7 +33,7 @@ export const markdownDescription = <Msg>(
     // Keep the fallback visible while focused so correcting that Markdown doesn't move focus.
     Textarea(h, {
       autoResize: true,
-      class: "hidden min-h-[var(--planner-markdown-height,9rem)] border-0 bg-transparent px-1 pt-0 pb-3 shadow-none focus:block focus-visible:ring-0 " +
+      class: "hidden min-h-[var(--planner-markdown-height,9rem)] border-0 bg-transparent px-1 pt-0 pb-3 shadow-none focus:block focus-visible:outline-hidden focus-visible:ring-0 " +
         "group-has-[[role=textbox][aria-describedby]]/notes:block",
     })
       .attrs({
