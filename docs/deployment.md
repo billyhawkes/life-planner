@@ -1,17 +1,18 @@
 # Deploy Life Planner
 
-[`alchemy.run.ts`](../alchemy.run.ts) manages the app, its namespace, the
-database and role, and private R2 storage for Assets. The `nixconf` repository
-manages the shared Keel controller, CloudNativePG cluster, Barman backups, and
-the Cloudflare tunnel, DNS, and Access policy for <https://life.billyhawkes.com>.
+[`alchemy.run.ts`](../alchemy.run.ts) manages the app, its `life-planner/postgres`
+CloudNativePG cluster, and a private project bucket for Assets and Postgres
+backups. The `nixconf` repository manages the shared CloudNativePG operator,
+Barman plugin, Keel controller, and Cloudflare tunnel, DNS, and Access policy.
 
 ## Prerequisites
 
-- Provision `postgres-system/postgres-prod` and the CloudNativePG CRDs from
-  `nixconf`. The deploy identity needs permission to manage the `Database`,
-  `DatabaseRole`, and role Secret in `postgres-system`, and the app resources in
-  `life-planner`. Use direct Postgres or session pooling; the workflow runners
-  use session-level advisory locks.
+- From `nixconf`, provision the CloudNativePG operator and CRDs, Barman plugin,
+  and `longhorn-apps` storage class. Barman writes to `backups/postgres/` in the
+  existing project bucket and retains archives for 30 days.
+- The deploy identity needs permission to manage the database and app resources
+  in `life-planner`. While migrating from shared Postgres, it also needs access
+  to the existing Life Planner database resources in `postgres-system`.
 - Ensure the cluster enforces Kubernetes NetworkPolicy. Only the shared
   `cloudflared` pods in `media` should reach app port 3000. Runner RPC on port
   3443 is restricted to planner pods and is not exposed by the Service.
@@ -26,28 +27,125 @@ Use the production environment or copy the deployment inputs from
 | Variable | Value |
 | --- | --- |
 | `LIFE_PLANNER_IMAGE` | `ghcr.io/billyhawkes/life-planner:main` for Keel releases, or an image pinned by digest for manual deploys |
-| `LIFE_PLANNER_DB_PASSWORD` | Existing `life_planner` role password, supplied securely |
-| `LIFE_PLANNER_ACTIVE` | Set to `true` for production (two replicas); defaults to `false` |
+
+Alchemy generates the database password once per stage and reuses it from
+state. If the app is still on shared Postgres, follow the
+[migration procedure](#migrate-from-shared-postgres) before a full deploy.
 
 ```sh
 bunx --no-install alchemy plan --stage production
 bunx --no-install alchemy deploy --stage production
 ```
 
-On a fresh install, deploy inactive until the CNPG role and database have
-reconciled, then activate the app and configure the shared tunnel route from
-`nixconf`. On an existing production release, verify that the plan keeps both
-replicas running and does not replace the namespace, database, or bucket. Keep
-database schemas and persisted workflows compatible while old and new pods
-overlap.
+The Deployment runs two replicas. On a fresh install, wait for the database and
+pods to become ready, then configure the shared tunnel route from `nixconf`.
+On an existing production release, verify that the plan keeps both replicas
+running and does not replace the namespace, database, or bucket. Keep database
+schemas and persisted workflows compatible while old and new pods overlap.
 
 Confirm both pods are ready. Sign in at <https://life.billyhawkes.com> and test
 an Assets upload and download. The private R2 bucket is retained across stack
-removal; abandoned uploads under `scan-staging/` expire. Barman backs up Postgres,
-not the original files in R2.
+removal; abandoned uploads under `scan-staging/` expire. Assets and Barman share
+the `planner-assets` Secret with a read/write token scoped to the project bucket.
+Barman backs up Postgres, not the original files in R2.
 
 Use only one Alchemy stage per cluster and namespace. Treat Alchemy state like
 Kubernetes Secrets and avoid sharing `--detailed` output.
+
+## Migrate from shared Postgres
+
+Migrate only the `life_planner` database. Keep the source database intact until
+the cutover is verified. Use a maintenance window for the final dump and restore.
+
+1. Set `LIFE_PLANNER_IMAGE` to the current image. Use a targeted deploy to
+   provision the dedicated database and schedule without updating the app:
+
+   ```sh
+   bunx --no-install alchemy deploy --stage production --dry-run \
+     --include DedicatedDatabaseConnection --include PostgresDailyBackup
+   bunx --no-install alchemy deploy --stage production \
+     --include DedicatedDatabaseConnection --include PostgresDailyBackup
+   ```
+
+   Before applying, confirm the plan leaves the Deployment and existing shared
+   database resources in place.
+2. Wait for the dedicated cluster to be ready and verify that its Barman
+   configuration can complete a backup. When ready for cutover, stop both app
+   pods and any other clients that write to `life_planner` on the shared cluster:
+
+   ```sh
+   kubectl --context desktop-02 -n life-planner scale deployment/life-planner-app --replicas=0
+   kubectl --context desktop-02 -n life-planner wait --for=delete pod \
+     -l app.kubernetes.io/name=life-planner-app --timeout=120s
+   ```
+
+   If no pods match, they are already gone.
+3. Dump the shared database from its primary and restore it to the dedicated
+   primary. Find the pod names using:
+
+   ```sh
+   kubectl --context desktop-02 -n postgres-system get pod \
+     -l 'cnpg.io/cluster=postgres-prod,cnpg.io/instanceRole=primary'
+   kubectl --context desktop-02 -n life-planner get pod \
+     -l 'cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary'
+   ```
+
+   Set `source_pod` and `target_pod` to those names. Run the following in a
+   shell that stops on error, or run each command only after the previous one succeeds:
+
+   ```sh
+   umask 077
+   dump=$(mktemp)
+   kubectl --context desktop-02 -n postgres-system exec "$source_pod" -c postgres -- \
+     pg_dump -U postgres --format=custom --dbname=life_planner > "$dump"
+   kubectl --context desktop-02 -n life-planner exec -i "$target_pod" -c postgres -- \
+     pg_restore -U postgres --role=life_planner --dbname=life_planner \
+       --no-owner --no-privileges --single-transaction --exit-on-error < "$dump"
+   ```
+
+   Compare critical row counts on source and target. Keep the dump in secure
+   storage until verification is complete; it contains production data.
+4. Trigger and verify a Barman backup of the restored database before reopening
+   the app:
+
+   ```sh
+   kubectl --context desktop-02 -n life-planner create -f - <<'EOF'
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Backup
+   metadata:
+     generateName: postgres-migration-
+   spec:
+     cluster:
+       name: postgres
+     method: plugin
+     pluginConfiguration:
+       name: barman-cloud.cloudnative-pg.io
+   EOF
+   kubectl --context desktop-02 -n life-planner get backups
+   ```
+
+   Check that the new backup reaches `completed`.
+5. Plan and deploy the app cutover without cleaning up the shared resources:
+
+   ```sh
+   bunx --no-install alchemy deploy --stage production --dry-run \
+     --include Planner --include KeelAnnotations
+   bunx --no-install alchemy deploy --stage production \
+     --include Planner --include KeelAnnotations
+   ```
+
+   Confirm the plan switches the app to `planner-db-dedicated`. Check
+   `kubectl --context desktop-02 -n life-planner rollout status deployment/life-planner-app`.
+   Verify existing planner data and an Assets download before resuming full
+   deploys. A full deploy may remove the legacy Kubernetes objects; the legacy
+   CNPG `Database` and `DatabaseRole` use `retain` to preserve the source
+   PostgreSQL database and role.
+
+If verification fails before anything writes to the dedicated database, keep
+the app stopped while you fix the issue, or restore the previous Deployment
+spec that references the retained `planner-db` Secret. After writes reach the
+dedicated database, switching back would lose those writes unless you migrate
+them back first.
 
 ## Enable automatic releases
 
@@ -76,7 +174,7 @@ kubectl --context desktop-02 -n life-planner get pods \
 
 ## Restart after changing credentials
 
-The pods read the `planner-db` and `planner-assets` Secrets at startup. After
+The pods read their database connection Secret and `planner-assets` at startup. After
 updating credentials, wait for CNPG to reconcile any password change, then restart
 the pods:
 

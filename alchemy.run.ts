@@ -13,8 +13,6 @@ import { Config, Effect, Layer, Redacted, Schema } from "effect";
 const namespace = "life-planner";
 const name = "life-planner-app";
 const databaseName = "life_planner";
-const localPostgres = { name: "postgres-local", namespace: "postgres-system" };
-const localPassword = Redacted.make("life-planner-local");
 const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
@@ -23,13 +21,10 @@ const releaseImage = "ghcr.io/billyhawkes/life-planner:main";
 const pinnedImage = Schema.String.check(
   Schema.isPattern(/^[\w./:-]+@sha256:[0-9a-f]{64}$/),
 ).annotate({ identifier: "PinnedContainerImage" });
-const deploymentConfig = Config.all({
-  image: Config.schema(
-    Schema.Union([Schema.Literal(releaseImage), pinnedImage]),
-    "LIFE_PLANNER_IMAGE",
-  ),
-  active: Config.Boolean("LIFE_PLANNER_ACTIVE").pipe(Config.withDefault(false)),
-});
+const deploymentImage = Config.schema(
+  Schema.Union([Schema.Literal(releaseImage), pinnedImage]),
+  "LIFE_PLANNER_IMAGE",
+);
 
 const databaseUrl = (host: string, port: number, password: Redacted.Redacted<string>) =>
   Redacted.make(
@@ -46,6 +41,7 @@ export default Alchemy.Stack(
   {
     providers: Layer.mergeAll(
       Kubernetes.providers(),
+      Alchemy.RandomProvider(),
       // Cloudflare already includes the command providers used by Kubectl.
       Layer.unwrap(Effect.map(
         HomeLabLocalStage,
@@ -61,49 +57,148 @@ export default Alchemy.Stack(
   Effect.gen(function* () {
     // HomeLabCluster supplies kind with the CNPG operator in dev, or the production kubeconfig.
     const target = yield* HomeLabCluster;
-    const cluster = target.cluster;
-    const local = target.mode === "local";
-    const postgres = local ? localPostgres : target.sharedPostgres;
-    const password = local ? localPassword : yield* Config.Redacted("LIFE_PLANNER_DB_PASSWORD");
+    const setup = yield* Effect.gen(function* () {
+      if (target.mode === "local") {
+        const postgresNamespace = yield* K8s.Namespace("PostgresNamespace", {
+          cluster: target.cluster,
+          metadata: { name: "postgres-system" },
+        });
+        return {
+          mode: target.mode,
+          kubeconfig: target.kubeconfig,
+          postgresNamespace,
+          postgresConnection: target.postgresConnection,
+        };
+      }
 
-    // The app provisions a Postgres instance locally and uses the shared instance in production.
-    const postgresConnection = yield* Effect.gen(function* () {
-      if (target.mode === "production") return target.cluster;
-      const postgresNamespace = yield* K8s.Namespace("PostgresNamespace", {
+      const image = yield* deploymentImage;
+      const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
+      const r2Endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
+      const appNamespace = yield* K8s.Namespace("Namespace", {
         cluster: target.cluster,
-        metadata: { name: postgres.namespace },
+        metadata: { name: namespace },
+      }).pipe(Alchemy.RemovalPolicy.retain(true));
+      // Keep the existing resource ID so the app keeps its current bucket and objects.
+      const bucket = yield* Cloudflare.R2.Bucket("Assets", {
+        publicAccess: false,
+        forceDestroy: false,
+        cors: [
+          {
+            allowedOrigins: [siteUrl],
+            allowedMethods: ["PUT", "GET", "HEAD"],
+            allowedHeaders: ["content-type", "range"],
+          },
+        ],
+        lifecycleRules: [
+          {
+            id: "expire-staging",
+            prefix: "scan-staging/",
+            deleteObjectsTransition: {
+              condition: { type: "Age", maxAge: 7 * day },
+            },
+          },
+        ],
+      }).pipe(Alchemy.RemovalPolicy.retain(true));
+      const bucketToken = yield* Cloudflare.ApiToken.AccountApiToken("AssetsToken", {
+        policies: [
+          {
+            effect: "allow",
+            permissionGroups: [
+              "Workers R2 Storage Bucket Item Read",
+              "Workers R2 Storage Bucket Item Write",
+            ],
+            resources: Output.map(bucket.bucketName, (name) => ({
+              [`com.cloudflare.edge.r2.bucket.${accountId}_default_${name}`]: "*",
+            })),
+          },
+        ],
       });
-      const instance = yield* Cnpg.Cluster("Postgres", {
-        cluster: target.postgresConnection,
-        metadata: { name: postgres.name, namespace: postgresNamespace.name },
-        spec: { instances: 1, storage: { size: "1Gi" } },
+      const bucketCredentials = yield* K8s.Secret("AssetsSecret", {
+        cluster: appNamespace.connection,
+        metadata: { name: "planner-assets", namespace: appNamespace.name },
+        stringData: {
+          AWS_ACCESS_KEY_ID: bucketToken.tokenId,
+          // R2's S3 secret is the SHA-256 hex digest of the API token.
+          AWS_SECRET_ACCESS_KEY: Output.map(bucketToken.value, (value) =>
+            Redacted.make(createHash("sha256").update(Redacted.value(value)).digest("hex"))),
+          AWS_REGION: "auto",
+        },
       });
-      return instance.connection;
+      const backupStore = yield* Cnpg.ObjectStore("PostgresBackupStore", {
+        cluster: bucketCredentials.connection,
+        metadata: { name: "postgres-backups", namespace: appNamespace.name },
+        spec: {
+          retentionPolicy: "30d",
+          configuration: {
+            destinationPath: Output.interpolate`s3://${bucket.bucketName}/backups/postgres/`,
+            endpointURL: r2Endpoint,
+            s3Credentials: {
+              accessKeyId: { name: bucketCredentials.name, key: "AWS_ACCESS_KEY_ID" },
+              secretAccessKey: { name: bucketCredentials.name, key: "AWS_SECRET_ACCESS_KEY" },
+              region: { name: bucketCredentials.name, key: "AWS_REGION" },
+            },
+            data: { compression: "gzip" },
+            wal: { compression: "gzip" },
+          },
+        },
+      });
+      return {
+        mode: target.mode,
+        image,
+        r2Endpoint,
+        bucket,
+        bucketCredentials,
+        backupStore,
+        postgresNamespace: appNamespace,
+        postgresConnection: backupStore.connection,
+      };
     });
-
-    const metadata = { name, namespace: postgres.namespace };
-    const roleSecret = yield* K8s.Secret("DatabaseRoleSecret", {
-      cluster: postgresConnection,
-      metadata: { name: "planner-db-role", namespace: postgres.namespace },
+    const local = setup.mode === "local";
+    const postgresNamespace = setup.postgresNamespace.name;
+    const postgres = yield* Cnpg.Cluster("DedicatedPostgres", {
+      cluster: setup.postgresConnection,
+      metadata: { name: local ? "postgres-local" : "postgres", namespace: postgresNamespace },
+      spec: local ? { instances: 1, storage: { size: "1Gi" } } : {
+        instances: 1,
+        imageName: "ghcr.io/cloudnative-pg/postgresql:18.3",
+        enableSuperuserAccess: false,
+        storage: { size: "20Gi", storageClass: "longhorn-apps" },
+        affinity: { nodeSelector: { "kubernetes.io/hostname": target.context } },
+        resources: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } },
+        plugins: [
+          {
+            name: Cnpg.barmanPluginName,
+            isWALArchiver: true,
+            parameters: { barmanObjectName: setup.backupStore.name },
+          },
+        ],
+      },
+    }).pipe(Alchemy.RemovalPolicy.retain(!local));
+    const password = yield* Alchemy.makeRandom(local ? "LocalDatabasePassword" : "ProductionDatabasePassword");
+    const metadata = { name, namespace: postgresNamespace };
+    const databaseCluster = { name: postgres.name };
+    const roleSecret = yield* K8s.Secret("DedicatedDatabaseRoleSecret", {
+      cluster: postgres.connection,
+      metadata: { name: "planner-db-role", namespace: postgresNamespace },
       type: "kubernetes.io/basic-auth",
       stringData: { username: databaseName, password },
     });
-    const role = yield* Cnpg.DatabaseRole("DatabaseRole", {
-      cluster: postgresConnection,
+    const role = yield* Cnpg.DatabaseRole("DedicatedDatabaseRole", {
+      cluster: postgres.connection,
       metadata,
       spec: {
-        cluster: { name: postgres.name },
+        cluster: databaseCluster,
         name: databaseName,
         login: true,
         passwordSecret: { name: roleSecret.name },
         databaseRoleReclaimPolicy: "retain",
       },
     });
-    const database = yield* Cnpg.Database("Database", {
-      cluster: postgresConnection,
+    const database = yield* Cnpg.Database("DedicatedDatabase", {
+      cluster: postgres.connection,
       metadata,
       spec: {
-        cluster: { name: postgres.name },
+        cluster: databaseCluster,
         name: databaseName,
         // Wait for the role resource while using its SQL name as the owner.
         owner: Output.map(role.name, () => databaseName),
@@ -111,18 +206,18 @@ export default Alchemy.Stack(
       },
     });
 
-    if (target.mode === "local") {
+    if (local) {
       const { appPort, databasePort } = yield* Config.all({
         appPort: Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port)),
         databasePort: Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432)),
       });
       const kubectlFlags = {
         context: target.context,
-        kubeconfig: target.kubeconfig,
-        namespace: postgres.namespace,
+        kubeconfig: setup.kubeconfig,
+        namespace: postgresNamespace,
       };
       const clusterReady = yield* Kubectl.Wait("PostgresReady", {
-        args: [`cluster/${postgres.name}`],
+        args: [Output.interpolate`cluster/${postgres.name}`],
         after: database.name,
         flags: { ...kubectlFlags, for: "condition=Ready", timeout: "300s" },
         timeout: "6 minutes",
@@ -143,7 +238,7 @@ export default Alchemy.Stack(
         memo: false,
       });
       const forward = yield* Kubectl.PortForward("PostgresPortForward", {
-        target: `service/${postgres.name}-rw`,
+        target: Output.interpolate`service/${postgres.name}-rw`,
         port: databasePort,
         remotePort: 5432,
         after: databaseReady.hash,
@@ -153,83 +248,47 @@ export default Alchemy.Stack(
         command: "bun run dev:vite --host 127.0.0.1 --bypass-lock",
         port: appPort,
         env: {
-          DATABASE_URL: Output.map(forward.url, () =>
-            databaseUrl("127.0.0.1", databasePort, password)),
+          DATABASE_URL: Output.map(Output.all(forward.url, password), ([, value]) =>
+            databaseUrl("127.0.0.1", databasePort, value)),
           SITE_URL: `http://localhost:${appPort}`,
           ASSETS_ENABLED: "false",
         },
       });
-      return { url: app.url, context: target.context, kubeconfig: target.kubeconfig };
+      return { url: app.url, context: target.context, kubeconfig: setup.kubeconfig };
     }
 
-    // The local branch returns before reading production deployment settings or Cloudflare credentials.
-    const { image, active } = yield* deploymentConfig;
-    const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
-
-    const appNamespace = yield* K8s.Namespace("Namespace", {
-      cluster,
-      metadata: { name: namespace },
-    }).pipe(Alchemy.RemovalPolicy.retain(true));
-    const dbSecret = yield* K8s.Secret("DatabaseConnection", {
+    const { image, r2Endpoint, bucket, bucketCredentials, postgresNamespace: appNamespace } = setup;
+    yield* Cnpg.ScheduledBackup("PostgresDailyBackup", {
+      cluster: postgres.connection,
+      metadata: { name: "postgres-daily", namespace: appNamespace.name },
+      spec: {
+        cluster: { name: postgres.name },
+        schedule: "0 0 7 * * *",
+        immediate: false,
+        backupOwnerReference: "self",
+        method: "plugin",
+        pluginConfiguration: { name: Cnpg.barmanPluginName },
+      },
+    });
+    const dbSecret = yield* K8s.Secret("DedicatedDatabaseConnection", {
       cluster: database.connection,
-      metadata: { name: "planner-db", namespace: appNamespace.name },
+      metadata: { name: "planner-db-dedicated", namespace: appNamespace.name },
       stringData: {
-        uri: databaseUrl(
-          `${postgres.name}-rw.${postgres.namespace}.svc.cluster.local`,
-          5432,
-          password,
+        uri: Output.map(
+          Output.all(postgres.name, appNamespace.name, password),
+          ([name, namespace, value]) => databaseUrl(`${name}-rw.${namespace}.svc.cluster.local`, 5432, value),
         ),
       },
     });
 
-    const assets = yield* Cloudflare.R2.Bucket("Assets", {
-      publicAccess: false,
-      forceDestroy: false,
-      cors: [
-        {
-          allowedOrigins: [siteUrl],
-          allowedMethods: ["PUT", "GET", "HEAD"],
-          allowedHeaders: ["content-type", "range"],
-        },
-      ],
-      lifecycleRules: [
-        {
-          id: "expire-staging",
-          prefix: "scan-staging/",
-          deleteObjectsTransition: {
-            condition: { type: "Age", maxAge: 7 * day },
-          },
-        },
-      ],
-    }).pipe(Alchemy.RemovalPolicy.retain(true));
-    const token = yield* Cloudflare.ApiToken.AccountApiToken("AssetsToken", {
-      policies: [
-        {
-          effect: "allow",
-          permissionGroups: [
-            "Workers R2 Storage Bucket Item Read",
-            "Workers R2 Storage Bucket Item Write",
-          ],
-          resources: Output.map(assets.bucketName, (bucketName) => ({
-            [`com.cloudflare.edge.r2.bucket.${accountId}_default_${bucketName}`]:
-              "*",
-          })),
-        },
-      ],
-    });
-    const appSecrets = yield* K8s.Secret("AssetsSecret", {
-      cluster: appNamespace.connection,
-      metadata: { name: "planner-assets", namespace },
-      stringData: {
-        AWS_ACCESS_KEY_ID: token.tokenId,
-        // R2's S3 secret is the SHA-256 hex digest of the API token.
-        AWS_SECRET_ACCESS_KEY: Output.map(token.value, (value) =>
-          Redacted.make(
-            createHash("sha256").update(Redacted.value(value)).digest("hex"),
-          ),
-        ),
-      },
-    });
+    const env = {
+      PORT: String(port),
+      SITE_URL: siteUrl,
+      ASSETS_ENABLED: "true",
+      AWS_ENDPOINT_URL: r2Endpoint,
+      S3_BUCKET: bucket.bucketName,
+      WORKFLOW_RUNNER_PORT: String(runnerPort),
+    };
     const peers = { matchLabels: { "app.kubernetes.io/name": name } };
     const network = yield* K8s.NetworkPolicy("PlannerNetwork", {
       cluster: appNamespace.connection,
@@ -262,7 +321,7 @@ export default Alchemy.Stack(
       namespace,
       image,
       port,
-      replicas: active ? 2 : 0,
+      replicas: 2,
       serviceType: "ClusterIP",
       podTemplate: {
         spec: {
@@ -277,18 +336,9 @@ export default Alchemy.Stack(
               image,
               imagePullPolicy: image === releaseImage ? "Always" : "IfNotPresent",
               ports: [{ containerPort: port }, { containerPort: runnerPort }],
-              envFrom: [{ secretRef: { name: appSecrets.name } }],
+              envFrom: [{ secretRef: { name: bucketCredentials.name } }],
               env: [
-                { name: "PORT", value: String(port) },
-                { name: "SITE_URL", value: siteUrl },
-                { name: "ASSETS_ENABLED", value: "true" },
-                {
-                  name: "AWS_ENDPOINT_URL",
-                  value: `https://${accountId}.r2.cloudflarestorage.com`,
-                },
-                { name: "AWS_REGION", value: "auto" },
-                { name: "S3_BUCKET", value: assets.bucketName },
-                { name: "WORKFLOW_RUNNER_PORT", value: String(runnerPort) },
+                ...Object.entries(env).map(([name, value]) => ({ name, value })),
                 {
                   name: "WORKFLOW_RUNNER_HOST",
                   valueFrom: { fieldRef: { fieldPath: "status.podIP" } },
@@ -350,8 +400,7 @@ export default Alchemy.Stack(
     return {
       url: siteUrl,
       namespace,
-      active,
-      assetsBucket: assets.bucketName,
+      assetsBucket: bucket.bucketName,
     };
   }),
 );

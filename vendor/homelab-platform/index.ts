@@ -7,7 +7,6 @@ import { Stage } from "alchemy/Stage";
 import { Effect, Path } from "effect";
 
 const context = "desktop-02";
-const sharedPostgres = { name: "postgres-prod", namespace: "postgres-system" };
 
 export const HomeLabLocalStage = Effect.gen(function* () {
   const stage = yield* Stage;
@@ -29,7 +28,6 @@ export const HomeLabCluster = Effect.gen(function* () {
       mode: "production" as const,
       cluster: Kubernetes.KubeConfig({ context }),
       context,
-      sharedPostgres,
     };
   }
 

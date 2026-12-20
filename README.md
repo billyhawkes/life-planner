@@ -128,10 +128,9 @@ amounts. `type` and `category` are optional. The original stays in Assets.
 ## Deployment
 
 The root [`alchemy.run.ts`](alchemy.run.ts) manages Life Planner on Kubernetes,
-with private R2 storage and Cloudflare Access. It uses the shared CloudNativePG
-database and Barman backups managed in `nixconf`. See the
-[deployment guide](docs/deployment.md) for prerequisites, verification, and
-cutover from the old `nixconf` deployment.
+including its dedicated CloudNativePG cluster and a private R2 bucket for Assets
+and Barman backups.
+See the [deployment guide](docs/deployment.md) for setup and migration from shared Postgres.
 
 ## Where to make changes
 

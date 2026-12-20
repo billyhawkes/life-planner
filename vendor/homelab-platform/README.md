@@ -9,11 +9,10 @@ its state store. If it uses separate local and production stores, it can use
 `HomeLabLocalStage` for that selection so teardown finds the original state.
 
 - **Production:** `target.cluster` connects to the `desktop-02` kubeconfig
-  context. `target.sharedPostgres` names the shared CNPG cluster.
+  context.
 - **Local:** `target.cluster` connects to kind. Use `target.postgresConnection`
   for CNPG resources; it waits for the operator and CRDs. The kind cluster is
   tracked by the calling project's local Alchemy state.
 
-Projects declare their own `Cnpg.Cluster`, or opt into shared Postgres and
-declare only a database and role. The package doesn't read production Alchemy
-state or supply credentials.
+Life Planner declares its own `Cnpg.Cluster`. The platform package supplies the
+Kubernetes connection and installs CloudNativePG in local kind clusters.
