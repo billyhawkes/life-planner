@@ -145,7 +145,7 @@ export const readStatementPdf = Effect.fn("Budgets.readStatementPdf")(
     return yield* parseBudgetPdfText(content.join("\n"), rows);
   },
   Effect.scoped,
-  extractionSlots.withPermit,
+  (effect) => extractionSlots.withPermit(effect),
   Effect.timeoutOrElse({
     duration: "10 seconds",
     orElse: () =>

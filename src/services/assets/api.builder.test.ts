@@ -57,8 +57,8 @@ const serve = (
     { disableLogger: true },
   );
 
-const listen = async (
-  response: Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest>,
+const listen = async <E>(
+  response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, HttpServerRequest.HttpServerRequest>,
 ) => {
   const runtime = ManagedRuntime.make(
     HttpServer.serve(response).pipe(

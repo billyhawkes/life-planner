@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
+import { runInNewContext } from "node:vm";
 import { test } from "vitest";
 
 const html = await Effect.runPromise(
@@ -30,25 +31,19 @@ describe("theme before the app loads", () => {
     ({ saved, systemDark, expected }) => {
       expect(bootstrap).toBeDefined();
       const classes = new Set<string>();
-      const runBootstrap = new Function(
-        "localStorage",
-        "matchMedia",
-        "document",
-        bootstrap ?? "",
-      );
-      runBootstrap(
-        {
+      runInNewContext(bootstrap ?? "", {
+        localStorage: {
           getItem: (key: string) => {
             expect(key).toBe("life-planner-theme");
             if (saved === undefined) throw new Error("Storage unavailable");
             return saved;
           },
         },
-        (query: string) => {
+        matchMedia: (query: string) => {
           expect(query).toBe("(prefers-color-scheme: dark)");
           return { matches: systemDark };
         },
-        {
+        document: {
           documentElement: {
             classList: {
               toggle: (name: string, enabled: boolean) =>
@@ -56,7 +51,7 @@ describe("theme before the app loads", () => {
             },
           },
         },
-      );
+      });
       expect(classes.has("dark")).toBe(expected);
     },
   );

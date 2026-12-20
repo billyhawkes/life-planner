@@ -32,6 +32,11 @@ const read = (blob: Blob) =>
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 
+const expectInvalidArchive = async (blob: Blob) => {
+  const result = await read(blob).catch((error: unknown) => error);
+  expect(result).toMatchObject({ _tag: "WorkoutDataError" });
+};
+
 describe("streaming ZIP imports", () => {
   it("extracts a workout from a large XML entry with unrelated health records", async () => {
     // Decompressed XML spans hundreds of extraction chunks; only one workout is retained.
@@ -50,11 +55,7 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects an archive without the required entry", async () => {
-    await expect(
-      read(await archive(workout, "other.xml")),
-    ).rejects.toMatchObject({
-      _tag: "WorkoutDataError",
-    });
+    await expectInvalidArchive(await archive(workout, "other.xml"));
   });
 
   it("reads the XML after preceding entries and supports streamed ZIP headers", async () => {
@@ -72,23 +73,15 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects invalid and truncated ZIP data", async () => {
-    await expect(read(new Blob(["not a ZIP"]))).rejects.toMatchObject({
-      _tag: "WorkoutDataError",
-    });
+    await expectInvalidArchive(new Blob(["not a ZIP"]));
     const valid = await archive(workout);
-    await expect(read(valid.slice(0, valid.size / 2))).rejects.toMatchObject({
-      _tag: "WorkoutDataError",
-    });
+    await expectInvalidArchive(valid.slice(0, valid.size / 2));
   });
 
   it("rejects incomplete workout XML without returning partial results", async () => {
-    await expect(
-      read(
-        await archive(
-          `<HealthData>${workout}<Workout sourceName="unfinished">`,
-        ),
-      ),
-    ).rejects.toMatchObject({ _tag: "WorkoutDataError" });
+    await expectInvalidArchive(
+      await archive(`<HealthData>${workout}<Workout sourceName="unfinished">`),
+    );
   });
 
   it("rejects an entry whose data does not match its checksum", async () => {
@@ -100,8 +93,6 @@ describe("streaming ZIP imports", () => {
     const dataOffset =
       30 + header.getUint16(26, true) + header.getUint16(28, true);
     bytes[dataOffset] = bytes[dataOffset]! ^ 1;
-    await expect(read(new Blob([bytes]))).rejects.toMatchObject({
-      _tag: "WorkoutDataError",
-    });
+    await expectInvalidArchive(new Blob([bytes]));
   });
 });
