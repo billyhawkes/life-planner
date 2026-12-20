@@ -13,6 +13,8 @@ import { Config, Effect, Layer, Redacted, Schema } from "effect";
 const namespace = "life-planner";
 const name = "life-planner-app";
 const databaseName = "life_planner";
+const postgresName = "postgres";
+const postgresPort = 5432;
 const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
@@ -26,9 +28,9 @@ const deploymentImage = Config.schema(
   "LIFE_PLANNER_IMAGE",
 );
 
-const databaseUrl = (host: string, port: number, password: Redacted.Redacted<string>) =>
+const databaseUrl = (address: string, password: Redacted.Redacted<string>) =>
   Redacted.make(
-    `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${host}:${port}/${databaseName}`,
+    `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${address}/${databaseName}`,
   );
 
 const probe = (path: string, settings: Record<string, number>) => ({
@@ -43,41 +45,32 @@ export default Alchemy.Stack(
       Kubernetes.providers(),
       Alchemy.RandomProvider(),
       // Cloudflare already includes the command providers used by Kubectl.
-      Layer.unwrap(Effect.map(
-        HomeLabLocalStage,
-        (local) => local ? Kubectl.providers() : Cloudflare.providers(),
-      )),
+      Layer.unwrap(
+        Effect.map(HomeLabLocalStage, (local) =>
+          local ? Kubectl.providers() : Cloudflare.providers(),
+        ),
+      ),
     ),
     // Destroy selects the state store without running the stack body.
-    state: Layer.unwrap(Effect.map(
-      HomeLabLocalStage,
-      (local) => local ? Alchemy.localState() : Cloudflare.state(),
-    )),
+    state: Layer.unwrap(
+      Effect.map(HomeLabLocalStage, (local) => (local ? Alchemy.localState() : Cloudflare.state())),
+    ),
   },
   Effect.gen(function* () {
-    // HomeLabCluster supplies kind with the CNPG operator in dev, or the production kubeconfig.
-    const target = yield* HomeLabCluster;
-    const setup = yield* Effect.gen(function* () {
-      if (target.mode === "local") {
-        const postgresNamespace = yield* K8s.Namespace("PostgresNamespace", {
-          cluster: target.cluster,
-          metadata: { name: "postgres-system" },
-        });
-        return {
-          mode: target.mode,
-          kubeconfig: target.kubeconfig,
-          postgresNamespace,
-          postgresConnection: target.postgresConnection,
-        };
+    const target = yield* Effect.gen(function* () {
+      const clusterTarget = yield* HomeLabCluster;
+      const local = clusterTarget.mode === "local";
+      const appNamespace = yield* K8s.Namespace("Namespace", {
+        cluster: clusterTarget.cluster,
+        metadata: { name: namespace },
+      }).pipe(Alchemy.RemovalPolicy.retain(!local));
+      if (local) {
+        return { ...clusterTarget, appNamespace };
       }
 
       const image = yield* deploymentImage;
       const { accountId } = yield* yield* Cloudflare.CloudflareEnvironment;
       const r2Endpoint = `https://${accountId}.r2.cloudflarestorage.com`;
-      const appNamespace = yield* K8s.Namespace("Namespace", {
-        cluster: target.cluster,
-        metadata: { name: namespace },
-      }).pipe(Alchemy.RemovalPolicy.retain(true));
       // Keep the existing resource ID so the app keeps its current bucket and objects.
       const bucket = yield* Cloudflare.R2.Bucket("Assets", {
         publicAccess: false,
@@ -120,7 +113,8 @@ export default Alchemy.Stack(
           AWS_ACCESS_KEY_ID: bucketToken.tokenId,
           // R2's S3 secret is the SHA-256 hex digest of the API token.
           AWS_SECRET_ACCESS_KEY: Output.map(bucketToken.value, (value) =>
-            Redacted.make(createHash("sha256").update(Redacted.value(value)).digest("hex"))),
+            Redacted.make(createHash("sha256").update(Redacted.value(value)).digest("hex")),
+          ),
           AWS_REGION: "auto",
         },
       });
@@ -143,40 +137,47 @@ export default Alchemy.Stack(
         },
       });
       return {
-        mode: target.mode,
+        ...clusterTarget,
         image,
         r2Endpoint,
         bucket,
         bucketCredentials,
         backupStore,
-        postgresNamespace: appNamespace,
+        appNamespace,
         postgresConnection: backupStore.connection,
       };
     });
-    const local = setup.mode === "local";
-    const postgresNamespace = setup.postgresNamespace.name;
+
+    const local = target.mode === "local";
+    const postgresNamespace = target.appNamespace.name;
     const postgres = yield* Cnpg.Cluster("DedicatedPostgres", {
-      cluster: setup.postgresConnection,
-      metadata: { name: local ? "postgres-local" : "postgres", namespace: postgresNamespace },
-      spec: local ? { instances: 1, storage: { size: "1Gi" } } : {
+      cluster: target.postgresConnection,
+      metadata: { name: postgresName, namespace: postgresNamespace },
+      spec: {
         instances: 1,
-        imageName: "ghcr.io/cloudnative-pg/postgresql:18.3",
         enableSuperuserAccess: false,
-        storage: { size: "20Gi", storageClass: "longhorn-apps" },
-        affinity: { nodeSelector: { "kubernetes.io/hostname": target.context } },
-        resources: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } },
-        plugins: [
-          {
-            name: Cnpg.barmanPluginName,
-            isWALArchiver: true,
-            parameters: { barmanObjectName: setup.backupStore.name },
-          },
-        ],
+        ...(local
+          ? { storage: { size: "1Gi" } }
+          : {
+              imageName: "ghcr.io/cloudnative-pg/postgresql:18.3",
+              storage: { size: "20Gi", storageClass: "longhorn-apps" },
+              affinity: { nodeSelector: { "kubernetes.io/hostname": target.context } },
+              resources: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "1Gi" } },
+              plugins: [
+                {
+                  name: Cnpg.barmanPluginName,
+                  isWALArchiver: true,
+                  parameters: { barmanObjectName: target.backupStore.name },
+                },
+              ],
+            }),
       },
     }).pipe(Alchemy.RemovalPolicy.retain(!local));
-    const password = yield* Alchemy.makeRandom(local ? "LocalDatabasePassword" : "ProductionDatabasePassword");
+    const postgresService = `${postgresName}-rw`;
+    const password = yield* Alchemy.makeRandom("DatabasePassword");
     const metadata = { name, namespace: postgresNamespace };
-    const databaseCluster = { name: postgres.name };
+    // Wait for the desired cluster instead of using a cached name from its prior namespace.
+    const databaseCluster = { name: Output.map(postgres.uid, () => postgresName) };
     const roleSecret = yield* K8s.Secret("DedicatedDatabaseRoleSecret", {
       cluster: postgres.connection,
       metadata: { name: "planner-db-role", namespace: postgresNamespace },
@@ -213,11 +214,11 @@ export default Alchemy.Stack(
       });
       const kubectlFlags = {
         context: target.context,
-        kubeconfig: setup.kubeconfig,
+        kubeconfig: target.kubeconfig,
         namespace: postgresNamespace,
       };
       const clusterReady = yield* Kubectl.Wait("PostgresReady", {
-        args: [Output.interpolate`cluster/${postgres.name}`],
+        args: [`cluster/${postgresName}`],
         after: database.name,
         flags: { ...kubectlFlags, for: "condition=Ready", timeout: "300s" },
         timeout: "6 minutes",
@@ -238,9 +239,9 @@ export default Alchemy.Stack(
         memo: false,
       });
       const forward = yield* Kubectl.PortForward("PostgresPortForward", {
-        target: Output.interpolate`service/${postgres.name}-rw`,
+        target: `service/${postgresService}`,
         port: databasePort,
-        remotePort: 5432,
+        remotePort: postgresPort,
         after: databaseReady.hash,
         flags: { ...kubectlFlags, "pod-running-timeout": "30s" },
       });
@@ -249,20 +250,22 @@ export default Alchemy.Stack(
         port: appPort,
         env: {
           DATABASE_URL: Output.map(Output.all(forward.url, password), ([, value]) =>
-            databaseUrl("127.0.0.1", databasePort, value)),
+            databaseUrl(`127.0.0.1:${databasePort}`, value),
+          ),
           SITE_URL: `http://localhost:${appPort}`,
           ASSETS_ENABLED: "false",
         },
       });
-      return { url: app.url, context: target.context, kubeconfig: setup.kubeconfig };
+      return { url: app.url, context: target.context, kubeconfig: target.kubeconfig };
     }
 
-    const { image, r2Endpoint, bucket, bucketCredentials, postgresNamespace: appNamespace } = setup;
+    const { image, r2Endpoint, bucket, bucketCredentials, appNamespace } = target;
+    const followsMain = image === releaseImage;
     yield* Cnpg.ScheduledBackup("PostgresDailyBackup", {
       cluster: postgres.connection,
-      metadata: { name: "postgres-daily", namespace: appNamespace.name },
+      metadata: { name: "postgres-daily", namespace: postgresNamespace },
       spec: {
-        cluster: { name: postgres.name },
+        cluster: databaseCluster,
         schedule: "0 0 7 * * *",
         immediate: false,
         backupOwnerReference: "self",
@@ -272,23 +275,16 @@ export default Alchemy.Stack(
     });
     const dbSecret = yield* K8s.Secret("DedicatedDatabaseConnection", {
       cluster: database.connection,
-      metadata: { name: "planner-db-dedicated", namespace: appNamespace.name },
+      metadata: { name: "planner-db-dedicated", namespace: postgresNamespace },
       stringData: {
         uri: Output.map(
-          Output.all(postgres.name, appNamespace.name, password),
-          ([name, namespace, value]) => databaseUrl(`${name}-rw.${namespace}.svc.cluster.local`, 5432, value),
+          Output.all(postgresNamespace, password),
+          ([namespace, value]) =>
+            databaseUrl(`${postgresService}.${namespace}.svc.cluster.local:${postgresPort}`, value),
         ),
       },
     });
 
-    const env = {
-      PORT: String(port),
-      SITE_URL: siteUrl,
-      ASSETS_ENABLED: "true",
-      AWS_ENDPOINT_URL: r2Endpoint,
-      S3_BUCKET: bucket.bucketName,
-      WORKFLOW_RUNNER_PORT: String(runnerPort),
-    };
     const peers = { matchLabels: { "app.kubernetes.io/name": name } };
     const network = yield* K8s.NetworkPolicy("PlannerNetwork", {
       cluster: appNamespace.connection,
@@ -334,11 +330,16 @@ export default Alchemy.Stack(
             {
               name,
               image,
-              imagePullPolicy: image === releaseImage ? "Always" : "IfNotPresent",
+              imagePullPolicy: followsMain ? "Always" : "IfNotPresent",
               ports: [{ containerPort: port }, { containerPort: runnerPort }],
               envFrom: [{ secretRef: { name: bucketCredentials.name } }],
               env: [
-                ...Object.entries(env).map(([name, value]) => ({ name, value })),
+                { name: "PORT", value: String(port) },
+                { name: "SITE_URL", value: siteUrl },
+                { name: "ASSETS_ENABLED", value: "true" },
+                { name: "AWS_ENDPOINT_URL", value: r2Endpoint },
+                { name: "S3_BUCKET", value: bucket.bucketName },
+                { name: "WORKFLOW_RUNNER_PORT", value: String(runnerPort) },
                 {
                   name: "WORKFLOW_RUNNER_HOST",
                   valueFrom: { fieldRef: { fieldPath: "status.podIP" } },
@@ -377,19 +378,14 @@ export default Alchemy.Stack(
     });
 
     // Keel follows the main tag; digest-pinned rollbacks stay on the chosen image.
-    const keel = image === releaseImage
+    const keel = followsMain
       ? [
-        "keel.sh/policy=force",
-        "keel.sh/trigger=poll",
-        "keel.sh/match-tag=true",
-        "keel.sh/pollSchedule=@every 2m",
-      ]
-      : [
-        "keel.sh/policy=none",
-        "keel.sh/trigger-",
-        "keel.sh/match-tag-",
-        "keel.sh/pollSchedule-",
-      ];
+          "keel.sh/policy=force",
+          "keel.sh/trigger=poll",
+          "keel.sh/match-tag=true",
+          "keel.sh/pollSchedule=@every 2m",
+        ]
+      : ["keel.sh/policy=none", "keel.sh/trigger-", "keel.sh/match-tag-", "keel.sh/pollSchedule-"];
     yield* Kubectl.Annotate("KeelAnnotations", {
       args: [Output.interpolate`deployment/${planner.deploymentName}`, ...keel],
       flags: { context: target.context, namespace, overwrite: true },

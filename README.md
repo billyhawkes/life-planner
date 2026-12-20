@@ -23,9 +23,14 @@ doesn't need a `.env` file or Cloudflare credentials. Document intake is off.
 Both local dev and production use `alchemy.run.ts`. The bundled
 [`@billyhawkes/homelab-platform`](vendor/homelab-platform) package supplies
 the Kubernetes target and installs the CNPG operator on kind. Life Planner
-declares its own Postgres instance, database, and role. Alchemy defaults to
+declares the `life-planner/postgres` CNPG cluster, database, and role in each
+environment. Alchemy defaults to
 `dev_$USER` for development. Stages starting with `dev_` and the explicit
 `local` stage use kind and local Alchemy state.
+
+If you have an existing local `postgres-system/postgres-local` cluster, export
+any data you want to keep before running `bun run dev`. The namespace change
+replaces the old local database with a fresh one.
 
 Press Ctrl+C to stop Vite and the port forward. The cluster and its data stay
 available for the next run. If either port is already in use, set
