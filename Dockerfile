@@ -7,7 +7,7 @@ COPY package.json bun.lock bunfig.toml ./
 COPY vendor/homelab-platform ./vendor/homelab-platform/
 
 FROM manifests AS production-deps
-RUN bun install --frozen-lockfile --production
+RUN bun install --frozen-lockfile --production --omit peer
 
 FROM manifests AS build
 RUN bun install --frozen-lockfile
