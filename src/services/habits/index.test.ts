@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { BunServices } from "@effect/platform-bun";
 import { DatabaseTest } from "@/db";
 import { Habits } from "./index";
 import { decodeCompletionForm, decodeHabitForm } from "./schema";
@@ -159,7 +160,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           }).pipe(
             Effect.scoped,
             Effect.provide(
-              Habits.baseLayer.pipe(Layer.provideMerge(DatabaseTest)),
+              Habits.baseLayer.pipe(
+                Layer.provideMerge(DatabaseTest),
+                Layer.provide(BunServices.layer),
+              ),
             ),
           ),
         ),

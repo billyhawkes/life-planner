@@ -2,11 +2,10 @@
 
 ## Assets
 
-Assets keeps original files in a private bucket. After verifying and
-publishing an upload, the Assets workflow automatically extracts searchable
-text with Xberg. Uploading or deleting an asset does not create or delete
-budget transactions or workouts. Assets accepts files up to 100 MiB and
-rejects ZIP uploads.
+Assets verifies uploads before publishing originals to a private bucket.
+Background full-text indexing is disabled. Uploading or deleting an asset
+does not create or delete budget transactions or workouts. Assets accepts
+files up to 100 MiB and rejects ZIP uploads.
 
 ## Workouts
 
@@ -26,9 +25,9 @@ tab lists saved account names, notes, and clickable URLs.
 1. Create the account with **Create → Budgets → Account** if needed. Then open
    **Create → Budgets → Statement** and select the saved account.
 2. Upload a PDF or CSV in the statement dialog, or select an existing asset.
-   New uploads are saved to Assets and processed by Xberg. If processing has
-   finished, **Preview statement** closes the dialog and opens the review page.
-   Otherwise retry shortly.
+   New uploads are saved to Assets. **Preview statement** reads the original
+   file and opens the review page. For PDFs, the importer extracts text on
+   demand with `unpdf`.
 3. Review the posted dates, amounts, and possible duplicates in the
    preview table. Use **Actions → Edit** to change a transaction type or
    suggested categories. You can select more than one, such as Software and
@@ -60,8 +59,8 @@ and signed CAD amounts: positive for money in, negative for money out.
 Optional `type` values are `income`, `expense`, `refund`, `transfer`,
 `investment-contribution`, `investment-withdrawal`, and `unclassified`.
 Use the optional `categories` column for semicolon-separated labels, or
-`category` for a single label. The importer waits for Assets processing
-and then reads the original CSV to preserve quoted cells and delimiters.
+`category` for a single label. The importer reads the original CSV to
+preserve quoted cells and delimiters.
 Statements are limited to 5 MB and 2,000 transactions.
 
 Statements can be imported again. Budgets flags likely duplicates by

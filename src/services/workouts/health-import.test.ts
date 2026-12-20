@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { rejects } from "node:assert/strict";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, FileSystem, Stream } from "effect";
 import { Zip } from "effect/encoding";
@@ -51,7 +50,9 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects an archive without the required entry", async () => {
-    await rejects(read(await archive(workout, "other.xml")), {
+    await expect(
+      read(await archive(workout, "other.xml")),
+    ).rejects.toMatchObject({
       _tag: "WorkoutDataError",
     });
   });
@@ -71,24 +72,23 @@ describe("streaming ZIP imports", () => {
   });
 
   it("rejects invalid and truncated ZIP data", async () => {
-    await rejects(read(new Blob(["not a ZIP"])), {
+    await expect(read(new Blob(["not a ZIP"]))).rejects.toMatchObject({
       _tag: "WorkoutDataError",
     });
     const valid = await archive(workout);
-    await rejects(read(valid.slice(0, valid.size / 2)), {
+    await expect(read(valid.slice(0, valid.size / 2))).rejects.toMatchObject({
       _tag: "WorkoutDataError",
     });
   });
 
   it("rejects incomplete workout XML without returning partial results", async () => {
-    await rejects(
+    await expect(
       read(
         await archive(
           `<HealthData>${workout}<Workout sourceName="unfinished">`,
         ),
       ),
-      { _tag: "WorkoutDataError" },
-    );
+    ).rejects.toMatchObject({ _tag: "WorkoutDataError" });
   });
 
   it("rejects an entry whose data does not match its checksum", async () => {
@@ -100,7 +100,7 @@ describe("streaming ZIP imports", () => {
     const dataOffset =
       30 + header.getUint16(26, true) + header.getUint16(28, true);
     bytes[dataOffset] = bytes[dataOffset]! ^ 1;
-    await rejects(read(new Blob([bytes])), {
+    await expect(read(new Blob([bytes]))).rejects.toMatchObject({
       _tag: "WorkoutDataError",
     });
   });

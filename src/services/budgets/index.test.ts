@@ -1,6 +1,7 @@
 import { expect, it } from "bun:test";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { BunServices } from "@effect/platform-bun";
 import { DatabaseTest } from "@/db";
 import { Budgets } from "./index";
 import type { BudgetConfirmation, BudgetRow } from "./schema";
@@ -66,6 +67,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates copied assets and flags 
   }).pipe(
     Effect.scoped,
     Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest))),
+    Effect.provide(BunServices.layer),
   )),
 );
 
@@ -129,5 +131,6 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("updates only an explicitly chosen mat
   }).pipe(
     Effect.scoped,
     Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest))),
+    Effect.provide(BunServices.layer),
   )),
 );

@@ -5,11 +5,17 @@ import { AppLive } from "@/app";
 
 process.env.TZ ??= "America/New_York";
 
+const bundled = new URL(import.meta.url).pathname.endsWith("/server.js");
+const clientDirectory = new URL(
+  bundled ? "./client/" : "../dist/client/",
+  import.meta.url,
+);
+
 const ServerLive = Layer.unwrap(
   Config.Port("PORT").pipe(
     Config.withDefault(3000),
     Effect.map((port) =>
-      HttpRouter.serve(AppLive).pipe(
+      HttpRouter.serve(AppLive(clientDirectory)).pipe(
         Layer.provide(
           BunHttpServer.layer({
             port,

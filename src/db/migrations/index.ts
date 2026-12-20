@@ -1,6 +1,4 @@
-import { BunServices } from "@effect/platform-bun";
 import { PgMigrator } from "@effect/sql-pg";
-import { Effect } from "effect";
 import { Migrator } from "effect/sql";
 import workouts from "./001_workouts";
 import habits from "./002_habits";
@@ -41,4 +39,4 @@ export const migrate = PgMigrator.run({
     "033_task_and_project_updates": taskAndProjectUpdates,
     "034_task_type_improvement": taskTypeImprovement,
   }),
-}).pipe(Effect.provide(BunServices.layer));
+});

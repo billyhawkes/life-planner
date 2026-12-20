@@ -1,7 +1,5 @@
 import { Assets, S3Credentials, S3Endpoint } from "@krak-stack/registry/assets";
 import { assetWorkflowsLayer } from "@krak-stack/registry/assets/workflows";
-import { defaultAssetProcessingOptions } from "@krak-stack/registry/assets/processing";
-import { OutputFormat } from "@xberg-io/xberg";
 import { Config, Effect, Layer, Option, String } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { postgresLayer } from "@/db";
@@ -51,13 +49,8 @@ export const assetsDatabase = (variable: "DATABASE_URL" | "TEST_DATABASE_URL") =
 
 export const assetsRuntime = (database: "DATABASE_URL" | "TEST_DATABASE_URL") =>
   assetWorkflowsLayer.pipe(
-    // Keep staged finalization: Assets verifies size and checksum before publishing.
-    Layer.provideMerge(Assets.layerWith({
-      // Reprocess prior assets under a new identity: preserving columns and
-      // line breaks matters for statement parsers.
-      processorVersion: 5,
-      extraction: { ...defaultAssetProcessingOptions.extraction, outputFormat: OutputFormat.Plain },
-    }).pipe(Layer.provide(assetsS3))),
+    // Keep workflow handlers registered so indexing jobs queued before the upgrade can settle.
+    Layer.provideMerge(Assets.layer.pipe(Layer.provide(assetsS3))),
     Layer.provideMerge(workflowEngine(database)),
     Layer.provide(assetsDatabase(database)),
   );

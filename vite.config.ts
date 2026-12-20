@@ -1,6 +1,7 @@
-import { fileURLToPath } from "node:url";
+import { NodePath } from "@effect/platform-node";
 import { DevToolsVite } from "@effect/ui-devtools/node";
 import tailwindcss from "@tailwindcss/vite";
+import { Effect, Path } from "effect";
 import { plugin as effectUi } from "effect/ui/html/HtmlServerVite";
 import { defineConfig } from "vite";
 
@@ -10,6 +11,12 @@ const { configureServer: _configureDevTools, ...hotReload } =
 
 process.env.TZ ??= "America/New_York";
 
+const sourceDirectory = Effect.runSync(
+  Path.Path.use((path) =>
+    path.fromFileUrl(new URL("./src", import.meta.url)),
+  ).pipe(Effect.provide(NodePath.layer)),
+);
+
 export default defineConfig({
   plugins: [
     hotReload,
@@ -17,7 +24,7 @@ export default defineConfig({
     effectUi({ entry: "/src/server.vite.ts" }),
   ],
   resolve: {
-    alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    alias: { "@": sourceDirectory },
     dedupe: ["effect"],
   },
   optimizeDeps: {
@@ -29,6 +36,20 @@ export default defineConfig({
       "effect/ui/kit",
       "@effect/ui-devtools",
     ],
+  },
+  build: {
+    outDir: "dist/client",
+    assetsDir: "static",
+    cssCodeSplit: false,
+    rolldownOptions: {
+      output: {
+        entryFileNames: "planner-ui.js",
+        assetFileNames: (asset) =>
+          asset.names.includes("style.css")
+            ? "planner.css"
+            : "static/[name]-[hash][extname]",
+      },
+    },
   },
   server: {
     port: Number(process.env.PORT) || 3000,

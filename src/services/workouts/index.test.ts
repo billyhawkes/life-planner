@@ -1,11 +1,15 @@
 import { describe, expect, it } from "bun:test";
 import { Clock, DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import { BunServices } from "@effect/platform-bun";
 import { DatabaseTest } from "@/db";
 import { migrate } from "@/db/migrations";
 import { Workouts } from "./index";
 
-const TestLive = Workouts.baseLayer.pipe(Layer.provideMerge(DatabaseTest));
+const TestLive = Workouts.baseLayer.pipe(
+  Layer.provideMerge(DatabaseTest),
+  Layer.provideMerge(BunServices.layer),
+);
 
 describe.skipIf(!process.env.TEST_DATABASE_URL)(
   "workouts PostgreSQL integration",
@@ -85,7 +89,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
                 ]);
               }),
             );
-          }).pipe(Effect.scoped, Effect.provide(DatabaseTest)),
+          }).pipe(
+            Effect.scoped,
+            Effect.provide(DatabaseTest),
+            Effect.provide(BunServices.layer),
+          ),
         ),
       15000,
     );

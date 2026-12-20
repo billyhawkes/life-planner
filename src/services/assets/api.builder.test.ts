@@ -1,10 +1,9 @@
-import { BunHttpServer } from "@effect/platform-bun";
+import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
-import { serve as serveStorage } from "bun";
 import { describe, expect, it } from "bun:test";
-import { createHash } from "node:crypto";
-import { ConfigProvider, Effect, Layer, Option, Schema } from "effect";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { ConfigProvider, Effect, Layer, ManagedRuntime, Option, Schema } from "effect";
+import { Digest } from "effect/crypto";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db";
 import { Budgets } from "@/services/budgets";
@@ -58,6 +57,29 @@ const serve = (
     { disableLogger: true },
   );
 
+const listen = async (
+  response: Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest>,
+) => {
+  const runtime = ManagedRuntime.make(
+    HttpServer.serve(response).pipe(
+      Layer.provideMerge(BunHttpServer.layerServer({ hostname: "127.0.0.1", port: 0 })),
+    ),
+  );
+  try {
+    const address = await runtime.runPromise(
+      HttpServer.HttpServer.use((server) => Effect.succeed(HttpServer.formatAddress(server.address))),
+    );
+    return { url: new URL(address), [Symbol.asyncDispose]: runtime.dispose };
+  } catch (cause) {
+    await runtime.dispose();
+    throw cause;
+  }
+};
+
+const reservePort = BunHttpServer.make({ hostname: "127.0.0.1", port: 0 }).pipe(
+  Effect.map((server) => Number(new URL(HttpServer.formatAddress(server.address)).port)),
+);
+
 describe("Document intake", () => {
   it("leaves the assets API unmounted when disabled", async () => {
     const web = serve(false);
@@ -75,44 +97,46 @@ describe("Document intake", () => {
     async () => {
       // Real HTTP, Distilled Cloud S3, and Postgres workflows. This stand-in
       // stores bytes locally; it does not validate AWS signatures or CORS.
-      const objects = new Map<string, ArrayBuffer>();
+      const objects = new Map<string, Uint8Array>();
       let publications = 0;
-      const storage = serveStorage({
-        hostname: "127.0.0.1",
-        port: 0,
-        async fetch(request) {
-          const path = new URL(request.url).pathname;
+      let blockDownloads = false;
+      await using storage = await listen(
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          const path = new URL(request.url, siteUrl).pathname;
           if (request.method === "PUT") {
-            objects.set(path, await request.arrayBuffer());
+            objects.set(path, new Uint8Array(yield* request.arrayBuffer));
             if (!path.includes("/scan-staging/")) publications++;
-            return new Response(null, { headers: { etag: '"fixture"' } });
+            return HttpServerResponse.empty({ status: 200, headers: { etag: '"fixture"' } });
           }
           if (request.method === "DELETE") {
             objects.delete(path);
-            return new Response(null, { status: 204 });
+            return HttpServerResponse.empty();
           }
+          if (request.method === "GET" && blockDownloads)
+            return HttpServerResponse.empty({ status: 404 });
           const bytes = objects.get(path);
-          if (!bytes) return new Response(null, { status: 404 });
-          return new Response(request.method === "HEAD" ? null : bytes, {
-            headers: { "content-length": String(bytes.byteLength) },
-          });
-        },
-      });
-      const reservePort = () =>
-        serveStorage({
-          hostname: "127.0.0.1",
-          port: 0,
-          fetch: () => new Response(),
-        });
-      const firstPort = reservePort();
-      const secondPort = reservePort();
-      const web = serve(true, storage.url.origin, Number(firstPort.url.port));
-      const peer = serve(true, storage.url.origin, Number(secondPort.url.port));
-      await Promise.all([firstPort.stop(true), secondPort.stop(true)]);
+          if (!bytes) return HttpServerResponse.empty({ status: 404 });
+          const headers = { "content-length": String(bytes.byteLength) };
+          return request.method === "HEAD"
+            ? HttpServerResponse.empty({ status: 200, headers })
+            : HttpServerResponse.uint8Array(bytes, { headers });
+        }),
+      );
+      const [firstPort, secondPort] = await Effect.runPromise(
+        Effect.all([reservePort, reservePort]).pipe(Effect.scoped),
+      );
+      const web = serve(true, storage.url.origin, firstPort);
+      const peer = serve(true, storage.url.origin, secondPort);
       const request = (path: string, init?: RequestInit) =>
         web.handler(new Request(`${siteUrl}${path}`, init));
       const name = `synthetic-${crypto.randomUUID()}.csv`;
       const original = new TextEncoder().encode('date,description,amount,type\n2026-12-01,"Coffee, beans",-12.34,expense\n');
+      const checksum = await Effect.runPromise(
+        Digest.Digest.use((digest) => digest.digestHex(Digest.sha256, original)).pipe(
+          Effect.provide(Digest.layerWebCrypto),
+        ),
+      );
       const account = `budget-test-${crypto.randomUUID()}`;
       const writeHeaders = { origin: siteUrl, "content-type": "application/json" };
       let assetId: string | undefined;
@@ -137,7 +161,7 @@ describe("Document intake", () => {
             name,
             mimeType: "text/csv",
             byteSize: original.length,
-            checksum: createHash("sha256").update(original).digest("hex"),
+            checksum,
           }),
         });
         expect(upload.status).toBe(200);
@@ -163,7 +187,7 @@ describe("Document intake", () => {
         expect(peerPage.status).toBe(200);
         // Inter-runner RPC must not inherit the browser's Origin requirement.
         const runnerResponse = await fetch(
-          `http://127.0.0.1:${secondPort.url.port}/`,
+          `http://127.0.0.1:${secondPort}/`,
           { method: "POST", body: "" },
         );
         expect(runnerResponse.status).toBe(200);
@@ -190,7 +214,7 @@ describe("Document intake", () => {
           headers: writeHeaders,
           body: JSON.stringify({
             assetId, name, mimeType: "text/csv", byteSize: original.length,
-            checksum: createHash("sha256").update(original).digest("hex"),
+            checksum,
           }),
         });
         expect(replacement.status).toBe(403);
@@ -210,25 +234,17 @@ describe("Document intake", () => {
         const createdAccount = await Effect.runPromise(
           Budgets.use((budgets) => budgets.createAccount({ name: account, notes: null, url: null, logoAssetId: null })).pipe(
             Effect.provide(Budgets.baseLayer.pipe(Layer.provide(DatabaseTest))),
+            Effect.provide(BunServices.layer),
           ),
         );
         if (Option.isNone(createdAccount)) throw new Error("Expected account to be created");
         const previewPayload = JSON.stringify({ accountId: createdAccount.value.id, assetId });
         expect((await request(previewPath, { method: "POST", body: previewPayload })).status).toBe(403);
-        let preview: typeof BudgetPreview.Type | undefined;
-        for (let attempt = 0; attempt < 50; attempt++) {
-          const response = await request(previewPath, {
-            method: "POST", headers: writeHeaders, body: previewPayload,
-          });
-          if (response.ok) {
-            preview = Schema.decodeUnknownSync(BudgetPreview)(await response.json());
-            break;
-          }
-          expect(response.status).toBe(400);
-          expect(await response.text()).toContain("still processing");
-          await Effect.runPromise(Effect.sleep("100 millis"));
-        }
-        if (!preview) throw new Error("Xberg did not finish processing the fixture");
+        const response = await request(previewPath, {
+          method: "POST", headers: writeHeaders, body: previewPayload,
+        });
+        expect(response.status).toBe(200);
+        const preview = Schema.decodeUnknownSync(BudgetPreview)(await response.json());
         expect(preview.rows).toEqual([{
           date: "2026-12-01", description: "Coffee, beans", cents: -1234,
           type: "expense", categories: [], matchGroup: null,
@@ -249,10 +265,12 @@ describe("Document intake", () => {
         expect(await Promise.all(results.map((response) => response.json()))).toEqual([receipt, receipt]);
         await peer.dispose();
         expect(await (await web.handler(complete())).text()).toContain('"uploadStatus":"published"');
+        blockDownloads = true;
         expect(await (await web.handler(confirm())).json()).toEqual(receipt);
         const conflict = await web.handler(confirm(["Other"]));
         expect(conflict.status).toBe(400);
         expect(await conflict.text()).toContain("different selection");
+        blockDownloads = false;
         const repeat = await request(previewPath, { method: "POST", headers: writeHeaders, body: previewPayload });
         expect(repeat.status).toBe(200);
         const previous = Schema.decodeUnknownSync(BudgetPreview)(await repeat.json());
@@ -286,13 +304,12 @@ describe("Document intake", () => {
               headers: writeHeaders,
               body: JSON.stringify({ ids: [assetId] }),
             });
+        } finally {
           await Promise.all([web.dispose(), peer.dispose()]);
           await Effect.runPromise(
             Effect.flatMap(SqlClient.SqlClient, (sql) => sql`DELETE FROM budget_accounts WHERE name = ${account}`)
-              .pipe(Effect.provide(DatabaseTest)),
+              .pipe(Effect.provide(DatabaseTest), Effect.provide(BunServices.layer)),
           );
-        } finally {
-          await storage.stop(true);
         }
       }
     },

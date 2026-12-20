@@ -3,10 +3,14 @@ import { Effect } from "effect";
 import { parseWorkout, workoutBlocks } from "./health-xml";
 
 describe("streaming Apple Health workout framing", () => {
-  it("parses real XML attributes, entities, statistics and metadata using Bun", async () => {
+  it("parses XML attributes, entities, statistics and metadata", async () => {
     const result = await Effect.runPromise(
       parseWorkout(
-        `<Workout workoutActivityType="HKWorkoutActivityTypeRunning" startDate="2026-07-22 09:00:00 -0400" endDate="2026-07-22 09:30:00 -0400" duration="30" sourceName="A &amp; B"><MetadataEntry key="HKIndoorWorkout" value="1"/><WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="3" unit="mi"/><WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" average="140" minimum="100" maximum="170"/></Workout>`,
+        `<Workout workoutActivityType="HKWorkoutActivityTypeRunning" startDate="2026-07-22 09:00:00 -0400" endDate="2026-07-22 09:30:00 -0400" duration="30" sourceName="A &amp; B">
+          <MetadataEntry key="HKIndoorWorkout" value="1"/>
+          <WorkoutStatistics type="HKQuantityTypeIdentifierDistanceWalkingRunning" sum="3" unit="mi"/>
+          <WorkoutStatistics type="HKQuantityTypeIdentifierHeartRate" average="140" minimum="100" maximum="170"/>
+        </Workout>`,
       ),
     );
     expect(result).toMatchObject({

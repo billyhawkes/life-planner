@@ -1,4 +1,3 @@
-import { BunServices } from "@effect/platform-bun";
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
 import { BudgetAccount, BudgetAccountId, type BudgetConfirmation, BudgetImportError, type BudgetMatch, type BudgetPreview, BudgetRow, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "./schema";
@@ -191,5 +190,5 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
     return { list, listAccounts, createAccount, updateAccount, preview, applyImport };
   }),
 }) {
-  static readonly baseLayer = Layer.effect(this, this.make).pipe(Layer.provide(BunServices.layer));
+  static readonly baseLayer = Layer.effect(this, this.make);
 }

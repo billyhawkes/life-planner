@@ -109,8 +109,8 @@ Assets verifies each upload's size and checksum before publication. Uploads are
 not scanned for malware, so upload only files you trust. Local development
 defaults to a single workflow runner. On Kubernetes the two planner pods
 coordinate background work through Effect Cluster and shared PostgreSQL.
-Originals live in the bucket; document metadata and extracted text live in
-PostgreSQL. Protect both in your backups.
+Originals live in the bucket and document metadata lives in PostgreSQL.
+Protect both in your backups.
 
 See the [import pipeline and Cash Flow plan](docs/import-pipeline.md) for the
 workout and statement import flows.
@@ -120,12 +120,12 @@ workout and statement import flows.
 1. In **Create → Budgets → Account**, create an account with a name and optional
    notes and a URL. Saved accounts appear in the **Accounts** tab.
 2. Open **Create → Budgets → Statement** and select the account. Upload a PDF or CSV, or
-   select an existing asset. New files are saved to Assets and processed by Xberg.
+   select an existing asset. New files are saved to Assets.
 3. Preview the transactions and confirm. Reimporting the same bytes for the
    same account won’t add rows, even under a different filename.
 
-The PDF importer supports the tested text layouts for EQ Bank savings, Neo
-credit, and Wealthsimple credit. For other layouts, use a UTF-8 CSV with
+PDF statement import reads selectable text locally with `unpdf`. If a PDF
+layout cannot be read or reconciled, use a UTF-8 CSV with
 `date,description,amount` headers, ISO dates (`YYYY-MM-DD`), and signed CAD
 amounts. `type` and `category` are optional. The original stays in Assets.
 

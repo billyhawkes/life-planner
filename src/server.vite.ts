@@ -7,22 +7,19 @@ import {
   apiRoutes,
   pageRoutes,
   plannerServices,
-  plannerTimeZone,
+  plannerDocument,
 } from "@/http";
 
-const page = HttpServerResponse.html(
-  document({
-    html: "",
-    state: {},
-    model: undefined,
-    failures: [],
-    head: "",
-    htmlAttributes: `data-planner-time-zone="${plannerTimeZone()}"`,
-    bodyAttributes: "",
-  }),
-);
+const page = HttpServerResponse.html(document(plannerDocument()));
 
-export default Layer.mergeAll(apiRoutes, pageRoutes(page), intakeRoutes(page)).pipe(
+// The planner shell is shared by request-time routes, including private intake.
+export const prerender = [];
+
+export default Layer.mergeAll(
+  apiRoutes,
+  pageRoutes(page),
+  intakeRoutes(page),
+).pipe(
   HttpRouter.provideRequest(plannerServices),
   Layer.provide(
     Layer.merge(HttpServer.layerServices, BunHttpServer.layerHttpServices),

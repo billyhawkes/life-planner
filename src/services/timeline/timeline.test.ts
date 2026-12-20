@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Clock, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
+import { BunServices } from "@effect/platform-bun";
 import { DatabaseTest } from "@/db";
 import { Timeline } from "./index";
 import {
@@ -472,7 +473,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             Effect.scoped,
             Effect.provide(TestClock.layer()),
             Effect.provide(
-              Timeline.baseLayer.pipe(Layer.provideMerge(DatabaseTest)),
+              Timeline.baseLayer.pipe(
+                Layer.provideMerge(DatabaseTest),
+                Layer.provide(BunServices.layer),
+              ),
             ),
           ),
         ),

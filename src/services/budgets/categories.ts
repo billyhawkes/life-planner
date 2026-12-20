@@ -1,6 +1,5 @@
-import { Effect, FileSystem, Schema, Stream } from "effect";
+import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { Csv } from "effect/encoding";
-import { fileURLToPath } from "node:url";
 import { MerchantCatalog, typesForAmount, type BudgetRow } from "./schema";
 
 const normalizeMerchant = (description: string) =>
@@ -33,7 +32,9 @@ export const merchantMatcher = Effect.fnUntraced(function* (csv: string) {
 
 export const loadMerchantMatcher = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const catalog = yield* fs.readFileString(fileURLToPath(new URL("./merchants.csv", import.meta.url)));
+  const path = yield* Path.Path;
+  const catalogPath = yield* path.fromFileUrl(new URL("./merchants.csv", import.meta.url));
+  const catalog = yield* fs.readFileString(catalogPath);
   return yield* merchantMatcher(catalog);
 });
 

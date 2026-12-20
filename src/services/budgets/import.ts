@@ -72,17 +72,62 @@ const entry = (
 const splitLines = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 const sum = (values: readonly number[]) => values.reduce((a, b) => a + b, 0);
 const moneyLine = /^[−–+-]?\$?\d[\d,]*\.\d{2}$/;
+// PDF text can put the sign or currency symbol in a separate item.
+const printedMoney = /(?:[−–+-] *)?(?:\$ *)?\d[\d,]*\.\d{2}/.source;
+const printedMoneyLine = new RegExp(`^${printedMoney}$`);
+const trailingPrintedMoney = new RegExp(` (${printedMoney})$`);
+const printedMoneyColumns = new RegExp(`^${printedMoney}(?: ${printedMoney})*$`);
+const printedCents = (value: string) => cents(value.replaceAll(" ", ""));
 const readMoneyColumn = (lines: readonly string[]) => {
   const amounts: number[] = [];
   for (const line of lines) {
-    if (!moneyLine.test(line)) break;
-    amounts.push(cents(line));
+    if (!printedMoneyLine.test(line)) break;
+    amounts.push(printedCents(line));
   }
   return amounts;
 };
 const reconciliation = () => invalid(
   "Could not reconcile the statement. Check that all pages are present, or export a CSV.",
 );
+// Totals alone cannot detect two values exchanged between transactions.
+const validatePdfRows = (
+  entries: readonly { label: string; printedAmount: number; row: typeof BudgetRow.Type }[],
+  visualRows: readonly string[] | undefined,
+) => {
+  if (visualRows) {
+    let cursor = 0;
+    for (const { label, printedAmount, row } of entries) {
+      let matched = false;
+      while (cursor < visualRows.length && !matched) {
+        const line = visualRows[cursor++];
+        if (!line.startsWith(`${label} `)) continue;
+        const amount = trailingPrintedMoney.exec(line);
+        if (!amount || printedCents(amount[1]) !== printedAmount) continue;
+        const details = line.slice(label.length + 1, amount.index).trim();
+        matched = details === row.description ||
+          (details.startsWith(`${row.description} `) &&
+            printedMoneyColumns.test(details.slice(row.description.length + 1)));
+        if (matched) continue;
+
+        let description = details;
+        let next = cursor;
+        while (description && row.description.startsWith(`${description} `)) {
+          const continuation = visualRows[next];
+          if (!continuation || /^(?:[A-Z][a-z]{2} \d{1,2}|\d{4}-\d{2}-\d{2})\b/.test(continuation))
+            break;
+          description += ` ${continuation}`;
+          next++;
+        }
+        if (description === row.description) {
+          cursor = next;
+          matched = true;
+        }
+      }
+      if (!matched) return Effect.fail(reconciliation());
+    }
+  }
+  return validateRows(entries.map(({ row }) => row));
+};
 const statementEnd = (text: string, range: RegExp) => {
   const match = range.exec(text);
   return match ? { year: Number(match[2]), endMonth: monthNumber(match[1]) } : undefined;
@@ -92,7 +137,10 @@ const descriptionsFrom = (text: string, heading: string, count: number) => {
   return start.trim().split(/\r?\n\s*\r?\n/).slice(0, count).map((s) => s.trim().replace(/\s+/g, " "));
 };
 
-const parseRunningBalance = Effect.fn("Budgets.parseRunningBalance")(function* (text: string) {
+const parseRunningBalance = Effect.fn("Budgets.parseRunningBalance")(function* (
+  text: string,
+  visualRows?: readonly string[],
+) {
   const lines = splitLines(text);
   const year = /^([A-Z][a-z]+) (\d{4}) Statement$/m.exec(text);
   const start = lines.indexOf("Date Description");
@@ -121,12 +169,17 @@ const parseRunningBalance = Effect.fn("Budgets.parseRunningBalance")(function* (
       sum(amounts.filter((n) => n > 0)) !== deposits || -sum(amounts.filter((n) => n < 0)) !== withdrawals ||
       amounts.some((amount, index) => Math.max(0, amount) !== credits[index]))
     return yield* reconciliation();
-  return yield* validateRows(dateRows.map(({ date, description }, index) =>
-    entry(monthDay(date, Number(year[2]), monthNumber(year[1]), true), description, amounts[index]),
-  ));
+  return yield* validatePdfRows(dateRows.map(({ date, description }, index) => ({
+    label: date,
+    printedAmount: balances[index],
+    row: entry(monthDay(date, Number(year[2]), monthNumber(year[1]), true), description, amounts[index]),
+  })), visualRows);
 });
 
-const parseRunningBalanceColumns = Effect.fn("Budgets.parseRunningBalanceColumns")(function* (lines: readonly string[]) {
+const parseRunningBalanceColumns = Effect.fn("Budgets.parseRunningBalanceColumns")(function* (
+  lines: readonly string[],
+  visualRows?: readonly string[],
+) {
   const activity = lines.indexOf("Activity details");
   const datesAt = lines.findIndex((line, index) => index > activity && /^Date(?: Description)?$/.test(line));
   const joinedDates = lines[datesAt] === "Date Description";
@@ -214,12 +267,15 @@ const parseRunningBalanceColumns = Effect.fn("Budgets.parseRunningBalanceColumns
         (posted === dayAfterEnd && isInterestCredit(amount, index))),
     );
     if (postedDates.length !== 1) return yield* reconciliation();
-    rows.push(entry(postedDates[0], description, amount));
+    rows.push({ label: date, printedAmount: balances[index], row: entry(postedDates[0], description, amount) });
   }
-  return yield* validateRows(rows);
+  return yield* validatePdfRows(rows, visualRows);
 });
 
-const parseBalanceSummaryColumns = Effect.fn("Budgets.parseBalanceSummaryColumns")(function* (text: string) {
+const parseBalanceSummaryColumns = Effect.fn("Budgets.parseBalanceSummaryColumns")(function* (
+  text: string,
+  visualRows?: readonly string[],
+) {
   const end = statementEnd(text, /[A-Z][a-z]{2} \d{1,2}, \d{4} - ([A-Z][a-z]{2}) \d{1,2}, (\d{4})/);
   const [summary, ...sections] = text.split(/^[ \t]*Transactions[ \t]*\r?$/m);
   if (!sections.length || !end || !summary.includes("New Amount Owing")) return yield* reconciliation();
@@ -241,23 +297,28 @@ const parseBalanceSummaryColumns = Effect.fn("Budgets.parseBalanceSummaryColumns
       return yield* reconciliation();
     const dates = lines.slice(dateHeading + 1, descriptionHeading).flatMap((line) => {
       const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2})$/.exec(line);
-      return match ? [match[1]] : [];
+      return match ? [{ label: line, posted: match[1] }] : [];
     });
     const descriptionColumn = body.split(/^[ \t]*Amount[ \t]*\r?$/m, 1)[0];
     const descriptions = descriptionsFrom(descriptionColumn, "\nDescription", dates.length);
     const amounts = readMoneyColumn(lines.slice(amountHeading + 2));
     if (!dates.length || dates.length !== amounts.length || descriptions.length !== dates.length)
       return yield* reconciliation();
-    rows.push(...dates.map((date, index) =>
-      entry(monthDay(date, end.year, end.endMonth), descriptions[index], amounts[index]),
-    ));
+    rows.push(...dates.map(({ label, posted }, index) => ({
+      label,
+      printedAmount: amounts[index],
+      row: entry(monthDay(posted, end.year, end.endMonth), descriptions[index], amounts[index]),
+    })));
   }
-  if (sum(rows.map((row) => row.cents)) !== summaryAmounts[0] - summaryAmounts[8])
+  if (sum(rows.map(({ row }) => row.cents)) !== summaryAmounts[0] - summaryAmounts[8])
     return yield* reconciliation();
-  return yield* validateRows(rows);
+  return yield* validatePdfRows(rows, visualRows);
 });
 
-const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")(function* (text: string) {
+const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")(function* (
+  text: string,
+  visualRows?: readonly string[],
+) {
   const end = statementEnd(text, /[A-Z][a-z]{2} \d{1,2} [—–-] ([A-Z][a-z]{2}) \d{1,2}, (\d{4})/);
   const [summary, body] = text.split(/^\s*Activity\s*$/m);
   if (!body || !end) return yield* reconciliation();
@@ -269,7 +330,7 @@ const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")
     return yield* reconciliation();
   const dates = lines.slice(datesAt + 1, detailsAt).flatMap((line) => {
     const match = /^[A-Z][a-z]{2} \d{1,2} ([A-Z][a-z]{2} \d{1,2}) (.+)$/.exec(line);
-    return match ? [{ date: match[1], kind: match[2] }] : [];
+    return match ? [{ label: line, date: match[1], kind: match[2] }] : [];
   });
   const descriptions = descriptionsFrom(body, "\nDETAILS", dates.length);
   // A page total can follow the amount column without a heading. Pair only
@@ -279,28 +340,35 @@ const parseTypedActivityColumns = Effect.fn("Budgets.parseTypedActivityColumns")
   if (dates.length !== amounts.length || descriptions.length !== dates.length ||
       -sum(amounts.filter((n) => n < 0)) !== totals[0] || -sum(amounts.filter((n) => n > 0)) !== totals[1])
     return yield* reconciliation();
-  return yield* validateRows(dates.map(({ date, kind }, index) => {
+  return yield* validatePdfRows(dates.map(({ label, date, kind }, index) => {
     const amount = amounts[index];
     const type = /^Payment$/i.test(kind) && amount > 0 ? "transfer"
       : /^Refund\b/i.test(kind) && amount > 0 ? "refund"
       : /^(Purchase|Fee|Interest|Refund)\b/i.test(kind) && amount < 0 ? "expense" : "unclassified";
-    return entry(monthDay(date, end.year, end.endMonth), descriptions[index], amount, type);
-  }));
+    return {
+      label,
+      printedAmount: -amount,
+      row: entry(monthDay(date, end.year, end.endMonth), descriptions[index], amount, type),
+    };
+  }), visualRows);
 });
 
 const pdfHeader = /^date\s+description\s+amount$/i;
-export const parseBudgetPdfText = Effect.fn("Budgets.parsePdfText")(function* (text: string) {
+export const parseBudgetPdfText = Effect.fn("Budgets.parsePdfText")(function* (
+  text: string,
+  visualRows?: readonly string[],
+) {
   const lines = splitLines(text);
   if (lines.includes("Date Description") && lines.includes("Deposits Balance"))
-    return yield* parseRunningBalance(text);
+    return yield* parseRunningBalance(text, visualRows);
   if (lines.includes("Activity details") && lines.includes("Balance") &&
       lines.some((line) => /^Opening balance(?: |$)/.test(line)))
-    return yield* parseRunningBalanceColumns(lines);
+    return yield* parseRunningBalanceColumns(lines, visualRows);
   if (lines.includes("Date Posted Date") && text.includes("New Amount Owing"))
-    return yield* parseBalanceSummaryColumns(text);
+    return yield* parseBalanceSummaryColumns(text, visualRows);
   if (lines.includes("TRANS. DATE POSTED DATE TYPE") && lines.includes("AMOUNT ($CAD)"))
-    return yield* parseTypedActivityColumns(text);
-  const [header, ...body] = lines;
+    return yield* parseTypedActivityColumns(text, visualRows);
+  const [header, ...body] = visualRows?.filter(Boolean) ?? lines;
   if (!header || !pdfHeader.test(header))
     return yield* invalid("Unsupported PDF layout. Try a text PDF headed Date Description Amount, or export a CSV.");
   return yield* validateRows(body.filter((line) => !pdfHeader.test(line)).map((line) => {

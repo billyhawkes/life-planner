@@ -18,7 +18,6 @@ COPY public ./public
 RUN bun run build
 
 FROM base AS runtime
-# The Assets service loads Xberg's platform-specific native module at runtime.
 # Keep dependencies in a layer that can be reused when only app code changes.
 COPY --link --from=production-deps /app/node_modules ./node_modules
 COPY --link --from=build /app/dist ./

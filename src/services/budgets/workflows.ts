@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Exit, Option, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { Activity, Workflow } from "effect/workflow";
 import { Budgets } from "./index";
@@ -22,14 +22,19 @@ const ApplyBudgetImportV2 = Workflow.make("ApplyBudgetImportV2", {
   idempotencyKey: ({ confirmation }) => `${confirmation.accountId}:${confirmation.confirmationId}`,
 });
 
-export const executeBudgetImport = Effect.fn("Budgets.executeImport")(function* (
+export const executeBudgetImport = Effect.fn("Budgets.executeImport")(function* <E, R>(
   confirmation: typeof BudgetConfirmation.Type,
-  sourceRows: readonly (typeof BudgetRow.Type)[],
+  readSourceRows: Effect.Effect<readonly (typeof BudgetRow.Type)[], E, R>,
 ) {
   const digest = yield* Digest.Digest;
   const encoded = Schema.encodeSync(BudgetConfirmation)(confirmation);
   const selectionHash = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(JSON.stringify(encoded)));
-  const completed = yield* ApplyBudgetImportV2.execute({ confirmation, sourceRows, selectionHash });
+  // The execution ID only depends on the confirmation, so look up a saved receipt before reading the asset.
+  const executionId = yield* ApplyBudgetImportV2.executionId({ confirmation, sourceRows: [], selectionHash });
+  const previous = yield* ApplyBudgetImportV2.poll(executionId);
+  const completed = Option.isSome(previous) && previous.value._tag === "Complete" && Exit.isSuccess(previous.value.exit)
+    ? previous.value.exit.value
+    : yield* ApplyBudgetImportV2.execute({ confirmation, sourceRows: yield* readSourceRows, selectionHash });
   if (completed.selectionHash !== selectionHash) {
     return yield* new BudgetImportError({
       message: "This confirmation already saved a different selection. Preview the statement again.",

@@ -27,6 +27,19 @@ export const plannerTimeZone = () =>
     timeZone: process.env.TZ ?? defaultPlannerTimeZone,
   }).resolvedOptions().timeZone;
 
+export const plannerDocument = () => ({
+  html: "",
+  state: {},
+  model: undefined,
+  failures: [],
+  head:
+    process.env.NODE_ENV === "production"
+      ? '<script type="module" src="/pwa.js"></script>'
+      : "",
+  htmlAttributes: `data-planner-time-zone="${plannerTimeZone()}"`,
+  bodyAttributes: "",
+});
+
 const ready = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`SELECT 1`;
@@ -41,7 +54,9 @@ const ready = Effect.gen(function* () {
 );
 
 export const apiRoutes = Layer.mergeAll(
-  HttpApiBuilder.layer(LifePlannerApi, { openapiPath: "/api/openapi.json" }).pipe(
+  HttpApiBuilder.layer(LifePlannerApi, {
+    openapiPath: "/api/openapi.json",
+  }).pipe(
     Layer.provide(
       Layer.mergeAll(
         workoutsHandler,

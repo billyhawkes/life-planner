@@ -206,6 +206,12 @@ Page 1 of 1`;
       ["2026-05-25", "Second deposit", 500],
       ["2026-06-01", "Interest received", 200],
     ]);
+    expect(await Effect.runPromise(parseBudgetPdfText(text, [
+      "May 2 Withdrawal - $3.00 $7.00",
+      "May 12 First deposit $20.00 $27.00",
+      "May 25 Second deposit $5.00 $32.00",
+      "Jun 1 Interest received $2.00 $34.00",
+    ]))).toEqual(rows);
     const yearEnd = text.replaceAll("May", "Dec").replace("Jun 1", "Jan 1");
     expect((await Effect.runPromise(parseBudgetPdfText(yearEnd))).at(-1)?.date).toBe("2027-01-01");
     const joinedAmounts = text.replace(

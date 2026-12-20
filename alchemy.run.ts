@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Kubernetes from "@alchemy.run/kubernetes";
 import { HomeLabCluster, HomeLabLocalStage } from "@billyhawkes/homelab-platform";
@@ -9,6 +8,7 @@ import * as Alchemy from "alchemy";
 import * as Command from "alchemy/Command";
 import * as Output from "alchemy/Output";
 import { Config, Effect, Layer, Redacted, Schema } from "effect";
+import { Digest } from "effect/crypto";
 
 const namespace = "life-planner";
 const name = "life-planner-app";
@@ -106,8 +106,12 @@ export default Alchemy.Stack(
         stringData: {
           AWS_ACCESS_KEY_ID: bucketToken.tokenId,
           // R2's S3 secret is the SHA-256 hex digest of the API token.
-          AWS_SECRET_ACCESS_KEY: Output.map(bucketToken.value, (value) =>
-            Redacted.make(createHash("sha256").update(Redacted.value(value)).digest("hex")),
+          AWS_SECRET_ACCESS_KEY: bucketToken.value.pipe(
+            Output.mapEffect((value) =>
+              Digest.Digest.use((digest) =>
+                digest.digestHex(Digest.sha256, new TextEncoder().encode(Redacted.value(value))),
+              ).pipe(Effect.map(Redacted.make), Effect.provide(Digest.layerWebCrypto)),
+            ),
           ),
           AWS_REGION: "auto",
         },

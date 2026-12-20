@@ -57,7 +57,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
           ]).pipe(Effect.orDie),
         );
         const web = HttpRouter.toWebHandler(
-          applicationRoutes.pipe(
+          applicationRoutes(new URL("../dist/client/", import.meta.url)).pipe(
             HttpRouter.provideRequest(
               Layer.mergeAll(
                 Layer.succeed(SqlClient.SqlClient, sql),
@@ -70,8 +70,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
                 Layer.succeed(Budgets, budgets),
               ),
             ),
-            Layer.provide(BunHttpServer.layerHttpServices),
-            Layer.provideMerge(BunServices.layer),
+            Layer.provideMerge(BunHttpServer.layerHttpServices),
           ),
           { disableLogger: true },
         );

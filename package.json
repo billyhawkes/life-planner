@@ -10,26 +10,26 @@
     "dev": "alchemy dev",
     "dev:vite": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
-    "build:css": "bun scripts/build-css.ts",
-    "build": "bun check && bun run build:css && bun scripts/build-browser.ts && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv && bun build dist/server.js --compile --aot --asset ./dist --outfile ./planner",
-    "start": "bun run build:css && NODE_ENV=production bun src/server.ts",
+    "build:client": "bun ./node_modules/vite/bin/vite.js build",
+    "build": "bun check && bun run build:client && bun build src/server.ts --target=bun --packages external --outdir=dist && cp src/services/budgets/merchants.csv dist/merchants.csv && bun build dist/server.js --compile --aot --asset ./dist/client --asset ./dist/merchants.csv --outfile ./planner",
+    "start": "bun run build:client && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
     "deploy:plan": "alchemy plan alchemy.run.ts --stage production",
     "deploy": "alchemy deploy --stage production",
     "lint": "bun --bun effect-tsgo oxlint",
     "test": "bun run test:backend && bun run test:ui",
-    "test:backend": "bun run build:css && bun test src/app.test.ts src/lib src/services",
+    "test:backend": "bun run build:client && bun test src/app.test.ts src/lib src/services",
     "test:ui": "vitest run"
   },
   "dependencies": {
     "@distilled.cloud/s3": "1.0.0-rc.24",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@krak-stack/registry": "0.11.37",
-    "@xberg-io/xberg": "1.0.14",
+    "@krak-stack/registry": "0.11.38",
     "cn": "^0.5.2",
-    "effect": "4.2.1"
+    "effect": "4.2.1",
+    "unpdf": "3.1.0"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",

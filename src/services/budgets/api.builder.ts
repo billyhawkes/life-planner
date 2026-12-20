@@ -56,17 +56,20 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
     .handle("applyImport", ({ payload }) => Effect.gen(function* () {
       const { organizationId } = yield* CurrentActor;
       if (organizationId === null) return yield* unavailable();
-      const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
-      if (statement.hash !== payload.hash)
-        return yield* new BudgetImportError({ message: "The asset changed. Preview it again before importing." });
-      const selected = new Set<number>();
-      for (const row of payload.rows) {
-        const original = statement.rows[row.sourceIndex];
-        if (!original || selected.has(row.sourceIndex) || budgetRowKey(original) !== budgetRowKey(row))
-          return yield* new BudgetImportError({ message: "Selected transactions no longer match the asset. Preview it again." });
-        selected.add(row.sourceIndex);
-      }
-      return yield* executeBudgetImport(payload, statement.rows).pipe(
+      const readSourceRows = Effect.gen(function* () {
+        const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
+        if (statement.hash !== payload.hash)
+          return yield* new BudgetImportError({ message: "The asset changed. Preview it again before importing." });
+        const selected = new Set<number>();
+        for (const row of payload.rows) {
+          const original = statement.rows[row.sourceIndex];
+          if (!original || selected.has(row.sourceIndex) || budgetRowKey(original) !== budgetRowKey(row))
+            return yield* new BudgetImportError({ message: "Selected transactions no longer match the asset. Preview it again." });
+          selected.add(row.sourceIndex);
+        }
+        return statement.rows;
+      });
+      return yield* executeBudgetImport(payload, readSourceRows).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
     })),
