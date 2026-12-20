@@ -14,7 +14,6 @@ const namespace = "life-planner";
 const name = "life-planner-app";
 const databaseName = "life_planner";
 const postgresName = "postgres";
-const postgresPort = 5432;
 const siteUrl = "https://life.billyhawkes.com";
 const port = 3000;
 const runnerPort = 3443;
@@ -27,11 +26,6 @@ const deploymentImage = Config.schema(
   Schema.Union([Schema.Literal(releaseImage), pinnedImage]),
   "LIFE_PLANNER_IMAGE",
 );
-
-const databaseUrl = (address: string, password: Redacted.Redacted<string>) =>
-  Redacted.make(
-    `postgresql://${databaseName}:${encodeURIComponent(Redacted.value(password))}@${address}/${databaseName}`,
-  );
 
 const probe = (path: string, settings: Record<string, number>) => ({
   httpGet: { path: `/api/health/${path}`, port },
@@ -173,7 +167,6 @@ export default Alchemy.Stack(
             }),
       },
     }).pipe(Alchemy.RemovalPolicy.retain(!local));
-    const postgresService = `${postgresName}-rw`;
     const password = yield* Alchemy.makeRandom("DatabasePassword");
     const metadata = { name, namespace: postgresNamespace };
     // Wait for the desired cluster instead of using a cached name from its prior namespace.
@@ -184,75 +177,45 @@ export default Alchemy.Stack(
       type: "kubernetes.io/basic-auth",
       stringData: { username: databaseName, password },
     });
+    const roleSpec = {
+      cluster: databaseCluster,
+      name: databaseName,
+      login: true,
+      passwordSecret: { name: roleSecret.name },
+      databaseRoleReclaimPolicy: "retain" as const,
+    };
     const role = yield* Cnpg.DatabaseRole("DedicatedDatabaseRole", {
       cluster: postgres.connection,
       metadata,
-      spec: {
-        cluster: databaseCluster,
-        name: databaseName,
-        login: true,
-        passwordSecret: { name: roleSecret.name },
-        databaseRoleReclaimPolicy: "retain",
-      },
+      spec: roleSpec,
     });
+    const databaseSpec = {
+      cluster: databaseCluster,
+      name: databaseName,
+      // Wait for the role resource while using its SQL name as the owner.
+      owner: Output.map(role.name, () => databaseName),
+      databaseReclaimPolicy: "retain" as const,
+    };
     const database = yield* Cnpg.Database("DedicatedDatabase", {
       cluster: postgres.connection,
       metadata,
-      spec: {
-        cluster: databaseCluster,
-        name: databaseName,
-        // Wait for the role resource while using its SQL name as the owner.
-        owner: Output.map(role.name, () => databaseName),
-        databaseReclaimPolicy: "retain",
-      },
+      spec: databaseSpec,
+    });
+
+    const connection = yield* Cnpg.ConnectPostgres("Postgres", {
+      database: { resource: database, spec: databaseSpec },
+      role: { resource: role, spec: roleSpec },
+      password,
+      port: 55432,
     });
 
     if (local) {
-      const { appPort, databasePort } = yield* Config.all({
-        appPort: Config.Port("LIFE_PLANNER_LOCAL_PORT").pipe(Config.withDefault(port)),
-        databasePort: Config.Port("LIFE_PLANNER_LOCAL_DB_PORT").pipe(Config.withDefault(55432)),
-      });
-      const kubectlFlags = {
-        context: target.context,
-        kubeconfig: target.kubeconfig,
-        namespace: postgresNamespace,
-      };
-      const clusterReady = yield* Kubectl.Wait("PostgresReady", {
-        args: [`cluster/${postgresName}`],
-        after: database.name,
-        flags: { ...kubectlFlags, for: "condition=Ready", timeout: "300s" },
-        timeout: "6 minutes",
-        memo: false,
-      });
-      const databaseReady = yield* Kubectl.Wait("DatabaseReady", {
-        args: [
-          Output.interpolate`databaserole/${role.name}`,
-          Output.interpolate`database/${database.name}`,
-        ],
-        after: clusterReady.hash,
-        flags: {
-          ...kubectlFlags,
-          for: "jsonpath={.status.applied}=true",
-          timeout: "120s",
-        },
-        timeout: "3 minutes",
-        memo: false,
-      });
-      const forward = yield* Kubectl.PortForward("PostgresPortForward", {
-        target: `service/${postgresService}`,
-        port: databasePort,
-        remotePort: postgresPort,
-        after: databaseReady.hash,
-        flags: { ...kubectlFlags, "pod-running-timeout": "30s" },
-      });
       const app = yield* Command.Dev("Planner", {
         command: "bun run dev:vite --host 127.0.0.1 --bypass-lock",
-        port: appPort,
+        port,
         env: {
-          DATABASE_URL: Output.map(Output.all(forward.url, password), ([, value]) =>
-            databaseUrl(`127.0.0.1:${databasePort}`, value),
-          ),
-          SITE_URL: `http://localhost:${appPort}`,
+          DATABASE_URL: connection.connectionString,
+          SITE_URL: `http://localhost:${port}`,
           ASSETS_ENABLED: "false",
         },
       });
@@ -273,18 +236,6 @@ export default Alchemy.Stack(
         pluginConfiguration: { name: Cnpg.barmanPluginName },
       },
     });
-    const dbSecret = yield* K8s.Secret("DedicatedDatabaseConnection", {
-      cluster: database.connection,
-      metadata: { name: "planner-db-dedicated", namespace: postgresNamespace },
-      stringData: {
-        uri: Output.map(
-          Output.all(postgresNamespace, password),
-          ([namespace, value]) =>
-            databaseUrl(`${postgresService}.${namespace}.svc.cluster.local:${postgresPort}`, value),
-        ),
-      },
-    });
-
     const peers = { matchLabels: { "app.kubernetes.io/name": name } };
     const network = yield* K8s.NetworkPolicy("PlannerNetwork", {
       cluster: appNamespace.connection,
@@ -319,6 +270,7 @@ export default Alchemy.Stack(
       port,
       replicas: 2,
       serviceType: "ClusterIP",
+      env: { DATABASE_URL: connection.connectionString },
       podTemplate: {
         spec: {
           automountServiceAccountToken: false,
@@ -347,7 +299,8 @@ export default Alchemy.Stack(
                 {
                   name: "DATABASE_URL",
                   valueFrom: {
-                    secretKeyRef: { name: dbSecret.name, key: "uri" },
+                    // The custom container replaces the generated env entries.
+                    secretKeyRef: { name: `${name}-env`, key: "DATABASE_URL" },
                   },
                 },
               ],

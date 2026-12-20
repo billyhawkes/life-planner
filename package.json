@@ -26,7 +26,7 @@
     "@distilled.cloud/s3": "1.0.0-rc.24",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@krak-stack/registry": "0.11.36",
+    "@krak-stack/registry": "0.11.37",
     "@tanstack/charts": "1.5.0",
     "@tanstack/highlight": "0.0.10",
     "@xberg-io/xberg": "1.0.14",

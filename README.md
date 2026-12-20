@@ -33,10 +33,9 @@ any data you want to keep before running `bun run dev`. The namespace change
 replaces the old local database with a fresh one.
 
 Press Ctrl+C to stop Vite and the port forward. The cluster and its data stay
-available for the next run. If either port is already in use, set
-`LIFE_PLANNER_LOCAL_PORT` or `LIFE_PLANNER_LOCAL_DB_PORT` before running the
-command. To remove the local cluster **and delete its database data**, replace
-`dev_yourname` with the stage printed when you started Alchemy:
+available for the next run. To remove the local cluster **and delete its
+database data**, replace `dev_yourname` with the stage printed when you started
+Alchemy:
 
 ```sh
 bunx --no-install alchemy destroy --stage dev_yourname
