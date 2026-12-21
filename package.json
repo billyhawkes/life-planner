@@ -26,7 +26,7 @@
     "@distilled.cloud/s3": "1.0.0-rc.24",
     "@effect/platform-bun": "4.2.1",
     "@effect/sql-pg": "4.2.1",
-    "@krak-stack/registry": "0.11.38",
+    "@krak-stack/registry": "0.11.39",
     "cn": "^0.5.2",
     "effect": "4.2.1",
     "unpdf": "3.1.0"
