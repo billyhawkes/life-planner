@@ -653,12 +653,26 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
       expect(yield* Ref.get(notes)).toEqual([
         { id: "note", name: "Tuesday plans", description: "Edited in another tab" },
       ]);
-       yield* router.navigate("/");
-       yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
-       yield* play.click(Locator.inside(editNote, button("Delete note")));
-       yield* play.click(button("Delete permanently"));
-       expect(router.location().url).toBe("/");
-       yield* play.expect(editNote).toBeAbsent();
+        yield* router.navigate("/");
+        yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
+        const deleteNote = Locator.inside(editNote, button("Delete note"));
+        const confirmation = HtmlLocator.role("alertdialog", { name: "Delete this item?" });
+        yield* play.click(deleteNote);
+        yield* play.expect(editNote).toHaveAttribute("data-nested-dialog-open", "");
+        yield* play.expect(confirmation).toHaveAttribute("data-nested", "");
+        yield* play.click(Locator.inside(confirmation, button("Close")));
+        yield* play.expect(confirmation).toBeAbsent();
+        yield* play.expect(editNote).toExist();
+        yield* play.expect(Locator.and(editNote, Locator.attr("data-nested-dialog-open"))).toBeAbsent();
+        play.root.send({ _tag: "ConfirmationExited" });
+
+        yield* play.click(deleteNote);
+        yield* play.click(Locator.inside(confirmation, button("Delete permanently")));
+        expect(router.location().url).toBe("/");
+        // TestHost doesn't run the browser's transition mounts.
+        yield* play.expect(editNote).toExist();
+        play.root.send({ _tag: "ConfirmationExited" });
+        yield* play.expect(editNote).toBeAbsent();
        yield* play.expect(Locator.inside(notesPanel, button("Tuesday plans"))).toBeAbsent();
     }),
   );
@@ -667,15 +681,34 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
 it.layer(TestApp("/tasks"), { buildPerTest: true })("Task and project tables", (it) => {
   it.effect("opens tasks and projects from their tables without separate add buttons", () =>
     Effect.gen(function* () {
+      const { state } = yield* Fixture;
+      yield* Ref.update(state, (data) => ({
+        ...data,
+        days: data.days.map((day) => ({
+          ...day,
+          tasks: day.tasks.map((task) => ({ ...task, projectId: "focus", type: "bug" as const })),
+        })),
+        projects: data.projects.map((project) => project.id === "read-book" ? { ...project, icon: "library-big" } : project),
+      }));
       const play = yield* playApp;
       const router = yield* Router.Router;
       yield* play.expect(button("Add task")).toBeAbsent();
+      const taskCell = HtmlLocator.role("cell", { name: "Plan the week" });
+      const focusCell = HtmlLocator.role("cell", { name: "Focus" });
+      yield* play.expect(Locator.inside(taskCell, Locator.tag("svg"))).toBeAbsent();
+      yield* play.expect(Locator.inside(HtmlLocator.role("cell", { name: "To do" }), Locator.tag("svg"))).toExist();
+      yield* play.expect(Locator.inside(HtmlLocator.role("cell", { name: "Bug" }), Locator.tag("svg"))).toExist();
+      yield* play.expect(Locator.inside(focusCell, Locator.tag("svg"))).toExist();
       yield* play.click(HtmlLocator.role("row", { name: /Plan the week/ }));
       expect(router.location().url).toBe("/tasks/scheduled-task/edit");
       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Tasks" })))
         .toHaveAttribute("href", "/tasks");
       yield* router.navigate("/projects");
       yield* play.expect(button("Add project")).toBeAbsent();
+      yield* play.expect(Locator.inside(focusCell, Locator.tag("svg"))).toExist();
+      const readCell = HtmlLocator.role("cell", { name: "Read a book" });
+      yield* play.expect(Locator.inside(readCell, Locator.attr("d", "M7 3v18"))).toExist();
+      yield* play.expect(Locator.inside(readCell, Locator.tag("img"))).toBeAbsent();
       yield* play.click(HtmlLocator.role("row", { name: /Focus/ }));
       expect(router.location().url).toBe("/projects/focus");
       yield* play.expect(Locator.inside(breadcrumb, HtmlLocator.role("link", { name: "Projects" })))
@@ -1019,11 +1052,14 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
        yield* play.expect(upload).toBeAbsent();
        yield* play.drop(chooseFile, {
          files: [new File(["date,description,amount"], "statement.csv", { type: "text/csv" })],
-       });
-       yield* play.expect(upload).toExist();
-       yield* play.expect(Locator.inside(upload, Locator.text("statement.csv"))).toExist();
-       yield* play.click(Locator.inside(upload, button("Cancel")));
-       yield* play.expect(upload).toBeAbsent();
+        });
+        yield* play.expect(upload).toExist();
+        yield* play.expect(picker).toHaveAttribute("data-nested-dialog-open", "");
+        yield* play.expect(upload).toHaveAttribute("data-nested", "");
+        yield* play.expect(Locator.inside(upload, Locator.text("statement.csv"))).toExist();
+        yield* play.click(Locator.inside(upload, button("Cancel")));
+        yield* play.expect(upload).toBeAbsent();
+        yield* play.expect(Locator.and(picker, Locator.attr("data-nested-dialog-open"))).toBeAbsent();
        yield* play.expect(Locator.inside(picker, budgetAccountPicker)).toHaveText(/Credit card/);
       yield* play.click(Locator.inside(picker, button(/^Close$/)));
       expect(router.location().url).toBe("/budgets?tab=log");
@@ -1145,9 +1181,18 @@ it.layer(TestApp("/budgets"), { buildPerTest: true })("Budgets", (it) => {
       const name = Locator.inside(dialog, HtmlLocator.label("Name"));
       yield* play.expect(name).toHaveValue("Credit card");
       yield* play.type(name, "Travel card");
-      yield* play.type(Locator.inside(dialog, HtmlLocator.label("Notes")), "Foreign purchases");
-      yield* play.type(Locator.inside(dialog, HtmlLocator.label("URL")), "https://example.com/travel");
-      const chooseLogo = HtmlLocator.role("combobox", { name: "Choose logo" });
+       yield* play.type(Locator.inside(dialog, HtmlLocator.label("Notes")), "Foreign purchases");
+       yield* play.type(Locator.inside(dialog, HtmlLocator.label("URL")), "https://example.com/travel");
+       yield* play.drop(Locator.inside(dialog, HtmlLocator.label("Choose file")), {
+         files: [new File(["fixture"], "new-logo.png", { type: "image/png" })],
+       });
+       const upload = HtmlLocator.role("dialog", { name: "Upload asset" });
+       yield* play.expect(dialog).toHaveAttribute("data-nested-dialog-open", "");
+       yield* play.expect(upload).toHaveAttribute("data-nested", "");
+       yield* play.click(Locator.inside(upload, button("Cancel")));
+       yield* play.expect(upload).toBeAbsent();
+       yield* play.expect(Locator.and(dialog, Locator.attr("data-nested-dialog-open"))).toBeAbsent();
+       const chooseLogo = HtmlLocator.role("combobox", { name: "Choose logo" });
       yield* play.click(Locator.inside(dialog, chooseLogo));
       yield* play.expect(HtmlLocator.role("option", { name: /November statement/ })).toBeAbsent();
       const logoOption = HtmlLocator.role("option", { name: /Bank\.png/ });
@@ -1204,20 +1249,31 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
     Effect.gen(function* () {
       const play = yield* playApp;
       yield* play.click(create);
-      yield* play.click(HtmlLocator.role("menuitem", { name: "Workout" }));
-      const editor = HtmlLocator.role("dialog", { name: "Add workout" });
-      const appleHealth = button("Import Apple Health");
-      yield* play.click(Locator.inside(editor, appleHealth));
-      const importer = HtmlLocator.role("dialog", { name: "Import Apple Health" });
-      yield* play.expect(importer).toExist();
+       yield* play.click(HtmlLocator.role("menuitem", { name: "Workout" }));
+       const editor = HtmlLocator.role("dialog", { name: "Add workout" });
+       const appleHealth = button("Import Apple Health");
+       const activity = Locator.inside(editor, HtmlLocator.role("combobox", { name: "Activity" }));
+       yield* play.click(activity);
+       yield* play.click(HtmlLocator.role("option", { name: "Swimming" }));
+       yield* play.click(Locator.inside(editor, appleHealth));
+       const importer = HtmlLocator.role("dialog", { name: "Import Apple Health" });
+       yield* play.expect(editor).toHaveAttribute("data-nested-dialog-open", "");
+       yield* play.expect(importer).toHaveAttribute("data-nested", "");
       yield* play.drop(Locator.inside(importer, HtmlLocator.label("Choose file")), {
         files: [new File(["fixture"], "export.zip", { type: "application/zip" })],
       });
-      yield* play.expect(Locator.inside(importer, appleHealth)).toExist();
-      yield* play.click(button("Back to workout"));
-      yield* play.expect(editor).toExist();
-      yield* play.click(Locator.inside(editor, appleHealth));
-      yield* play.expect(Locator.inside(importer, appleHealth)).toBeAbsent();
+       yield* play.expect(Locator.inside(importer, appleHealth)).toExist();
+       yield* play.click(button("Back to workout"));
+       yield* play.expect(importer).toBeAbsent();
+       yield* play.expect(Locator.and(editor, Locator.attr("data-nested-dialog-open"))).toBeAbsent();
+       yield* play.expect(activity).toHaveText("Swimming");
+       // TestHost doesn't run the browser's transition mounts.
+       play.root.send({ _tag: "WorkoutImportExited" });
+       yield* play.click(Locator.inside(editor, appleHealth));
+       yield* play.expect(Locator.inside(importer, appleHealth)).toBeAbsent();
+       yield* play.click(Locator.inside(importer, button("Close")));
+       yield* play.expect(importer).toBeAbsent();
+       yield* play.expect(activity).toHaveText("Swimming");
     }),
   );
   it.effect(
@@ -1815,6 +1871,26 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
     }),
   );
 
+  it.effect("keeps a focused task title unchanged when autosave trims it", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      const { actions } = yield* Fixture;
+      yield* router.navigate("/tasks/scheduled-task/edit");
+
+      const title = HtmlLocator.label("Title");
+      yield* play.focus(title);
+      yield* play.type(title, "Plan the next ");
+      yield* TestClock.adjust("1 second");
+      expect((yield* Ref.get(actions)).at(-1)).toEqual(
+        Action.UpdateTask({ id: "scheduled-task", payload: { title: "Plan the next" } }),
+      );
+      yield* play.expect(title).toHaveValue("Plan the next ");
+      yield* play.blur(title);
+      yield* play.expect(title).toHaveValue("Plan the next");
+    }),
+  );
+
   it.effect("shows the planner icon in the sidebar home link", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
@@ -2127,6 +2203,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         name: "Delete this item?",
       });
       yield* play.expect(confirmation).toExist();
+      yield* play.expect(Locator.and(confirmation, Locator.attr("data-nested"))).toBeAbsent();
       yield* play.click(Locator.inside(confirmation, button("Close")));
       yield* play.expect(confirmation).toBeAbsent();
       expect(
@@ -2316,11 +2393,14 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
         yield* play.click(button("Close"));
         yield* play.click(create);
         yield* play.click(HtmlLocator.role("menuitem", { name: "Workout" }));
-        yield* play
-          .expect(
-            Locator.inside(dialog("Add workout"), HtmlLocator.label("Start")),
-          )
-          .toHaveValue("2026-08-25T08:00");
+        const workout = dialog("Add workout");
+        const startDate = Locator.inside(workout, HtmlLocator.label("Start date"));
+        const startTime = Locator.inside(workout, HtmlLocator.label("Start time"));
+        yield* play.expect(startDate).toHaveValue("2026-08-25");
+        yield* play.expect(startTime).toHaveValue("08:00");
+        yield* play.type(startTime, "08:30");
+        yield* play.click(Locator.inside(workout, button("Save")));
+        yield* play.expect(workout).toBeAbsent();
       }),
     );
 
@@ -2354,9 +2434,8 @@ it.layer(TestApp("/calendar?month=2026-08"), { buildPerTest: true })(
           yield* play.click(button("Create"));
           yield* play.click(HtmlLocator.role("menuitem", { name: "Time" }));
           yield* play.expect(dialog("Add time block")).toExist();
-          yield* play
-            .expect(HtmlLocator.label("Start"))
-            .toHaveValue("2026-08-01T09:00");
+          yield* play.expect(HtmlLocator.label("Start date")).toHaveValue("2026-08-01");
+          yield* play.expect(HtmlLocator.label("Start time")).toHaveValue("09:00");
         }),
     );
   },
@@ -2412,14 +2491,13 @@ it.layer(TestApp("/day"), { buildPerTest: true })(
     it.effect("prefills habit and workout dates from the viewed day", () =>
       Effect.gen(function* () {
         const play = yield* playDay;
-        for (const [name, field, value] of [
-          ["Add habit", "Start date", monday],
-          ["Add workout", "Start", `${monday}T08:00`],
-        ]) {
+        for (const name of ["Add habit", "Add workout"]) {
           yield* play.click(button(name));
           yield* play
-            .expect(Locator.inside(dialog(name), HtmlLocator.label(field)))
-            .toHaveValue(value);
+            .expect(Locator.inside(dialog(name), HtmlLocator.label("Start date")))
+            .toHaveValue(monday);
+          if (name === "Add workout")
+            yield* play.expect(Locator.inside(dialog(name), HtmlLocator.label("Start time"))).toHaveValue("08:00");
           yield* play.click(Locator.inside(dialog(name), button("Close")));
         }
       }),
@@ -2538,9 +2616,9 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
         yield* play.click(HtmlLocator.role("menuitem", { name: "Time" }));
         yield* play
           .expect(
-            Locator.inside(dialog("Add time block"), HtmlLocator.label("Start")),
+            Locator.inside(dialog("Add time block"), HtmlLocator.label("Start date")),
           )
-          .toHaveValue(`${wednesday}T09:00`);
+          .toHaveValue(wednesday);
       }),
     );
 
@@ -2604,12 +2682,12 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
             yield* play.expect(grid(`2026-08-${date}`)).toExist();
           yield* play.click(button(`Add time at 09:00 on ${monday}`));
           yield* play.expect(dialog("Add time block")).toExist();
-          yield* play
-            .expect(HtmlLocator.label("Start"))
-            .toHaveValue(`${monday}T09:00`);
-          yield* play
-            .expect(HtmlLocator.label("End (empty if running)"))
-            .toHaveValue(`${monday}T10:00`);
+          yield* play.expect(HtmlLocator.label("Start date")).toHaveValue(monday);
+          yield* play.expect(HtmlLocator.label("Start time")).toHaveValue("09:00");
+          yield* play.expect(HtmlLocator.label("End date")).toHaveValue(monday);
+          yield* play.expect(HtmlLocator.label("End time")).toHaveValue("10:00");
+          yield* play.type(HtmlLocator.label("Start time"), "09:15");
+          yield* play.type(HtmlLocator.label("End date"), tuesday);
           yield* play.click(button("Save"));
           const { actions } = yield* Fixture;
           expect((yield* Ref.get(actions)).at(-1)).toMatchObject({
@@ -2617,12 +2695,32 @@ it.layer(TestApp(`/week?week=${monday}`), { buildPerTest: true })(
             editor: {
               kind: "block",
               fields: {
-                startTime: dateTime(monday, "09:00"),
-                endTime: dateTime(monday, "10:00"),
+                startTime: dateTime(monday, "09:15"),
+                endTime: dateTime(tuesday, "10:00"),
               },
             },
           });
         }),
+    );
+
+    it.effect("clears both end fields to leave a time block running", () =>
+      Effect.gen(function* () {
+        const play = yield* playApp;
+        const { actions } = yield* Fixture;
+        yield* play.click(button(/^Edit Writing session:/));
+        yield* play.click(button("Clear end"));
+        yield* play.expect(HtmlLocator.label("End date")).toHaveValue("");
+        yield* play.expect(HtmlLocator.label("End time")).toHaveValue("");
+        yield* play.click(button("Save"));
+        expect((yield* Ref.get(actions)).at(-1)).toMatchObject({
+          _tag: "Save",
+          editor: {
+            kind: "block",
+            id: "block",
+            fields: { startTime: dateTime(monday, "10:00"), endTime: "" },
+          },
+        });
+      }),
     );
 
     it.effect("assigns an existing time block to a task", () =>

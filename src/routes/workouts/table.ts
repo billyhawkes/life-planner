@@ -1,4 +1,5 @@
 import { DataTable } from "@krak-stack/registry/data-table/html";
+import { resourceColumn } from "@/components/resource-column";
 import { workoutActivityIcon } from "@/components/workout-icon";
 import { workoutActivity } from "@/services/workouts/activities";
 import type { View } from "effect/ui";
@@ -33,18 +34,7 @@ export const workoutTable = <Msg>(
             type: "date",
             typeOptions: { timeZone, dateStyle: "medium" },
           },
-          {
-            id: "activity",
-            headerName: "Activity",
-            type: "text",
-            display: "badge",
-            typeOptions: {
-              options: Array.from(
-                new Set(workouts.map(({ activityType }) => workoutActivity(activityType).label)),
-                (value) => ({ value, variant: "secondary", icon: workoutActivityIcon(value) }),
-              ),
-            },
-          },
+          resourceColumn("activity", "Activity", workouts.map(({ id, activityType }) => [id, workoutActivityIcon(activityType)])),
           {
             id: "status",
             headerName: "Status",
@@ -75,7 +65,7 @@ export const workoutTable = <Msg>(
           label: workoutActivity(workout.activityType).label,
           cells: {
             date: workout.startDate,
-            activity: workoutActivity(workout.activityType).label,
+            activity: { label: workoutActivity(workout.activityType).label },
             status: workout.status === "completed" ? "Completed" : "Planned",
             duration: workout.durationMinutes,
             distance: workout.distanceKilometres ?? null,

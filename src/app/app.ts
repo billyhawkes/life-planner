@@ -90,6 +90,7 @@ const Message = UiSchema.TaggedEnum({
   CloseAssetUpload: {},
   ToggleWorkoutImport: { open: Schema.Boolean },
   WorkoutImportBusy: { busy: Schema.Boolean },
+  WorkoutImportExited: {},
   ChangedEditorField: { name: Schema.String, value: Schema.String },
   ChangedTaskPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
   ChangedProjectPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
@@ -356,13 +357,14 @@ export const App = Html.component({
     taskPageOrigin: Schema.NullOr(Schema.Struct({ id: Schema.String, route: PlannerRoute })),
     autosaves: Schema.Record(Schema.String, AutosaveDraft),
     autosaveRevision: Schema.Number,
-    workoutImport: Schema.Boolean,
+    workoutImport: Schema.NullOr(Schema.Literals(["open", "closing"])),
     workoutImportBusy: Schema.Boolean,
     budgetCreate: Schema.NullOr(BudgetCreateRequest),
     budgetBusy: Schema.Boolean,
     deleteTarget: Schema.NullOr(DeleteTarget),
     timerPrompt: Schema.NullOr(TimerPrompt),
     confirmationClosing: Schema.Boolean,
+    confirmationInEditor: Schema.Boolean,
     busy: Schema.Boolean,
     pendingRecords: Schema.Array(Schema.String),
     recordError: Schema.String,
@@ -425,13 +427,14 @@ export const App = Html.component({
     taskPageOrigin: null,
     autosaves: {},
     autosaveRevision: 0,
-    workoutImport: false,
+    workoutImport: null,
     workoutImportBusy: false,
     budgetCreate: null,
     budgetBusy: false,
     deleteTarget: null,
     timerPrompt: null,
     confirmationClosing: false,
+    confirmationInEditor: false,
     busy: false,
     pendingRecords: [],
     recordError: "",
@@ -482,6 +485,7 @@ export const App = Html.component({
           Object.entries(projectEditor.fields).filter(([name]) => !isProjectDetail(name)),
         ),
         editorClosing: editor !== null,
+        workoutImport: $.model.workoutImport === null ? null : "closing",
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         recordError: "",
@@ -504,7 +508,7 @@ export const App = Html.component({
               fields: { ...editor.fields, ...$.model.autosaves[recordKey(editor.kind, editor.id)]?.fields },
             },
             editorClosing: false,
-            workoutImport: false,
+            workoutImport: null,
             workoutImportBusy: false,
             projectSettingsOpen: false,
             openMenu: null,
@@ -562,9 +566,17 @@ export const App = Html.component({
       })).pipe(Command.asNoop));
     },
     BudgetBusyChanged: ($, { busy }) => $.evolve({ budgetBusy: busy }),
-    ToggleWorkoutImport: ($, { open }) =>
-      $.model.workoutImportBusy ? $.model : $.evolve({ workoutImport: open }),
+    ToggleWorkoutImport: ($, { open }) => {
+      const expectedStatus = open ? null : "open";
+      return $.model.workoutImportBusy || $.model.editorClosing || $.model.workoutImport !== expectedStatus
+        ? $.model
+        : $.evolve({ workoutImport: open ? "open" : "closing" });
+    },
     WorkoutImportBusy: ($, { busy }) => $.evolve({ workoutImportBusy: busy }),
+    WorkoutImportExited: ($) =>
+      $.model.workoutImport === "closing"
+        ? $.evolve({ workoutImport: null, workoutImportBusy: false })
+        : $.model,
     ToggledProjectSettings: ($, { open }) => $.evolve({ projectSettingsOpen: open }),
     SaveProjectSettings: ($, { id, fields }) => {
       const { editor, busy, editorClosing, projectSettingsOpen, route } = $.model;
@@ -685,7 +697,7 @@ export const App = Html.component({
     // Closing only changes `open`; keep the dialog's payload until it exits.
     EditorExited: ($) =>
       $.model.editorClosing
-        ? $.evolve({ editor: null, editorClosing: false, workoutImport: false, workoutImportBusy: false })
+        ? $.evolve({ editor: null, editorClosing: false, workoutImport: null, workoutImportBusy: false })
         : $.model,
     CloseConfirmation: ($) =>
       $.model.busy || $.model.confirmationClosing
@@ -697,6 +709,7 @@ export const App = Html.component({
             deleteTarget: null,
             timerPrompt: null,
             confirmationClosing: false,
+            confirmationInEditor: false,
           })
         : $.model,
     Acted: ($, { action }) => {
@@ -747,8 +760,9 @@ export const App = Html.component({
         ? $.model
         : $.evolve({
             deleteTarget: target,
-            timerPrompt: null,
-            confirmationClosing: false,
+             timerPrompt: null,
+             confirmationClosing: false,
+             confirmationInEditor: $.model.editor !== null && !$.model.editorClosing,
             openMenu: null,
             error: "",
           }),
@@ -757,8 +771,9 @@ export const App = Html.component({
         ? $.model
         : $.evolve({
             deleteTarget: null,
-            timerPrompt: TimerPrompt.Discard({ id }),
-            confirmationClosing: false,
+             timerPrompt: TimerPrompt.Discard({ id }),
+             confirmationClosing: false,
+             confirmationInEditor: $.model.editor !== null && !$.model.editorClosing,
             openMenu: null,
             error: "",
           }),
@@ -766,8 +781,9 @@ export const App = Html.component({
       $.evolve({
         busy: false,
         deleteTarget: null,
-        timerPrompt: TimerPrompt.Limit({ target, message }),
-        confirmationClosing: false,
+         timerPrompt: TimerPrompt.Limit({ target, message }),
+         confirmationClosing: false,
+         confirmationInEditor: $.model.editor !== null && !$.model.editorClosing,
       }),
     Confirmed: ($) => {
       const { deleteTarget, timerPrompt } = $.model;
@@ -794,6 +810,7 @@ export const App = Html.component({
     Saved: ($, { notice, deletedRecord }) => {
       const next = $.evolve({
         busy: false,
+        workoutImport: $.model.workoutImport === null ? null : "closing",
         workoutImportBusy: false,
         editorClosing: $.model.editor !== null,
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
@@ -1246,7 +1263,7 @@ export const App = Html.component({
             .attrs({ role: "form", "aria-label": "Edit task form" })
             .children(
               h.div.class("grid min-w-0 gap-3 [--planner-markdown-height:50dvh]").children(
-                markdownEditorFields(h, { kind: "task", fields, busy: model.busy, changeField, nameActions: actions }),
+                markdownEditorFields(h, { kind: "task", recordId: id, fields, busy: model.busy, changeField, nameActions: actions }),
               ),
               h.aside
                 .class("grid min-w-0 gap-3 border-t pt-4 lg:border-s lg:border-t-0 lg:ps-5 lg:pt-0")
@@ -1276,6 +1293,72 @@ export const App = Html.component({
         budgetImport: () => null,
       });
     const edgeToEdge = view === "week" || view === "calendar";
+    const confirmation = AlertDialog(h, {
+      key: "delete-confirmation",
+      props: { open: confirming && !model.confirmationClosing },
+      onEmit: {
+        RequestedOpen: () => undefined,
+        RequestedClose: () => Message.CloseConfirmation(),
+        Settled: ({ open }) => open ? undefined : Message.ConfirmationExited(),
+      },
+      view: (dialog) =>
+        dialog.portal(h.div)?.children(
+          AlertDialogBackdrop(h, dialog),
+          AlertDialogViewport(h, dialog).children(
+            AlertDialogPopup(h, dialog).children(
+              dialog.initialFocus(
+                DialogCloseIcon(h, dialog).attr("disabled", model.busy ? "" : undefined),
+              ),
+              AlertDialogHeader(h, { class: "pr-8" }).children(
+                AlertDialogTitle(h, dialog).children(
+                  timerPrompt?._tag === "Discard"
+                    ? "Cancel this timer?"
+                    : timerPrompt?._tag === "Limit"
+                      ? "Time limit reached"
+                      : model.deleteTarget?.kind === "project"
+                        ? "Delete this project?"
+                        : "Delete this item?",
+                ),
+                AlertDialogDescription(h, dialog).children(
+                  timerPrompt?._tag === "Discard"
+                    ? "The time tracked in this session won’t be saved."
+                    : timerPrompt?._tag === "Limit"
+                      ? timerPrompt.message
+                      : model.deleteTarget?.kind === "project"
+                        ? "This removes the project from active tracking. Its recorded time stays on the timeline."
+                        : "This action cannot be undone.",
+                ),
+              ),
+              confirming &&
+                model.error &&
+                Alert(h, { variant: "destructive" })
+                  .attr("role", "alert")
+                  .children(AlertTitle(h).children(model.error)),
+              AlertDialogFooter(h).children(
+                Button(h, {
+                  variant: timerPrompt?._tag === "Limit" ? "default" : "destructive",
+                  loading: model.busy,
+                  onPress: Message.Confirmed(),
+                }).children(
+                  timerPrompt?._tag === "Discard"
+                    ? model.busy
+                      ? "Discarding…"
+                      : "Discard timer"
+                    : timerPrompt?._tag === "Limit"
+                      ? model.busy
+                        ? "Starting…"
+                        : "Start anyway"
+                      : model.busy
+                        ? "Deleting…"
+                        : model.deleteTarget?.kind === "project"
+                          ? "Delete project"
+                          : "Delete permanently",
+                ),
+              ),
+            ),
+          ),
+        ) ?? h.span.attr("hidden", ""),
+    });
     return SidebarLayout(h, {
       props: {
         currentPath: PlannerRoute.print(model.route),
@@ -1397,9 +1480,29 @@ export const App = Html.component({
              : !ready ? loading("planner", "Loading…", loadError)
               : edgeToEdge ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page())
              : page(),
-          modal(h, {
-             open: editor !== null && !model.editorClosing,
-             title: model.workoutImport ? "Import Apple Health" : editor
+           modal(h, {
+              // Keep the parent mounted until its nested dialog finishes exiting.
+              open: editor !== null && (!model.editorClosing || model.confirmationInEditor || model.workoutImport !== null),
+              nestedDialogs: [
+                model.confirmationInEditor && confirmation,
+                model.workoutImport !== null && modal(h, {
+                  key: "workout-import",
+                  title: "Import Apple Health",
+                  open: model.workoutImport === "open",
+                  close: Message.ToggleWorkoutImport({ open: false }),
+                  exited: Message.WorkoutImportExited(),
+                  busy: model.workoutImportBusy,
+                  body: () => WorkoutsImport(h, {
+                    props: {},
+                    onEmit: {
+                      Back: () => Message.ToggleWorkoutImport({ open: false }),
+                      Imported: () => Message.Saved({ notice: "Workouts imported." }),
+                      BusyChanged: ({ busy }) => Message.WorkoutImportBusy({ busy }),
+                    },
+                  }),
+                }),
+              ],
+              title: editor
               ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}`
               : "",
              close: Message.CloseEditor(),
@@ -1437,16 +1540,7 @@ export const App = Html.component({
                     changeField: (name, value) => Message.ChangedEditorField({ name, value }),
                     submit: (fields) => opts.act(Action.Save({ editor: { ...editor, fields } })),
                   })
-                : model.workoutImport
-               ? WorkoutsImport(h, {
-                   props: {},
-                   onEmit: {
-                     Back: () => Message.ToggleWorkoutImport({ open: false }),
-                     Imported: () => Message.Saved({ notice: "Workouts imported." }),
-                     BusyChanged: ({ busy }) => Message.WorkoutImportBusy({ busy }),
-                   },
-                 })
-                : h.div.class("grid gap-3").children(
+                 : h.div.class("grid gap-3").children(
                     editor.kind === "workout" && editor.id === null && Button(h, {
                       variant: "outline",
                       props: { disabled: model.busy },
@@ -1498,76 +1592,7 @@ export const App = Html.component({
                    )),
                  ),
           }),
-          AlertDialog(h, {
-            key: "delete-confirmation",
-             props: { open: confirming && !model.confirmationClosing },
-             onEmit: {
-               RequestedOpen: () => undefined,
-               RequestedClose: () => Message.CloseConfirmation(),
-               Settled: ({ open }) =>
-                 open ? undefined : Message.ConfirmationExited(),
-             },
-            view: (dialog) =>
-              dialog.portal(h.div)?.children(
-                AlertDialogBackdrop(h, dialog),
-                AlertDialogViewport(h, dialog).children(
-                  AlertDialogPopup(h, dialog).children(
-                     dialog.initialFocus(
-                       DialogCloseIcon(h, dialog).attr("disabled", model.busy ? "" : undefined),
-                     ),
-                     AlertDialogHeader(h, { class: "pr-8" }).children(
-                      AlertDialogTitle(h, dialog).children(
-                        timerPrompt?._tag === "Discard"
-                          ? "Cancel this timer?"
-                          : timerPrompt?._tag === "Limit"
-                            ? "Time limit reached"
-                            : model.deleteTarget?.kind === "project"
-                              ? "Delete this project?"
-                              : "Delete this item?",
-                      ),
-                      AlertDialogDescription(h, dialog).children(
-                        timerPrompt?._tag === "Discard"
-                          ? "The time tracked in this session won’t be saved."
-                          : timerPrompt?._tag === "Limit"
-                            ? timerPrompt.message
-                            : model.deleteTarget?.kind === "project"
-                              ? "This removes the project from active tracking. Its recorded time stays on the timeline."
-                              : "This action cannot be undone.",
-                      ),
-                    ),
-                    confirming &&
-                      model.error &&
-                      Alert(h, { variant: "destructive" })
-                        .attr("role", "alert")
-                        .children(AlertTitle(h).children(model.error)),
-                    AlertDialogFooter(h).children(
-                      Button(h, {
-                        variant:
-                          timerPrompt?._tag === "Limit"
-                            ? "default"
-                            : "destructive",
-                        loading: model.busy,
-                        onPress: Message.Confirmed(),
-                      }).children(
-                        timerPrompt?._tag === "Discard"
-                          ? model.busy
-                            ? "Discarding…"
-                            : "Discard timer"
-                          : timerPrompt?._tag === "Limit"
-                            ? model.busy
-                              ? "Starting…"
-                              : "Start anyway"
-                            : model.busy
-                              ? "Deleting…"
-                              : model.deleteTarget?.kind === "project"
-                                ? "Delete project"
-                                : "Delete permanently",
-                      ),
-                    ),
-                  ),
-                ),
-              ) ?? h.span.attr("hidden", ""),
-          }),
+           !model.confirmationInEditor && confirmation,
         ],
       },
     });

@@ -9,6 +9,7 @@ import type { Html } from "effect/ui/html";
 import { Dialog } from "effect/ui/kit";
 import { Badge } from "@/components/effectcn/badge";
 import { DialogBackdrop, DialogBody, DialogCloseIcon, DialogDescription, DialogPopup, DialogTitle, DialogViewport } from "@/components/effectcn/dialog";
+import { resourceColumn } from "@/components/resource-column";
 import { budgetCategories, budgetMatches, type BudgetMatch, type BudgetPreview, type BudgetTransaction, TransactionType } from "@/services/budgets/schema";
 
 export const transactionLabels: Record<typeof TransactionType.Type, string> = {
@@ -122,10 +123,7 @@ export const budgetTable = <Msg>(h: Html.H<Msg>, rows: readonly BudgetTransactio
       columnDefs: [
         dateColumn,
         { id: "description", headerName: "Description", type: "text" },
-        {
-          id: "account", headerName: "Account", type: "reference",
-          typeOptions: { appearance: "resource", imageVariant: "square" },
-        },
+        resourceColumn("account", "Account", rows.map(({ id }) => [id, Landmark])),
         typeColumn,
         {
           ...categoryColumn(rows),

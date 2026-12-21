@@ -1,8 +1,9 @@
 import { DataTable } from "@krak-stack/registry/data-table/html";
-import { Info, Pencil } from "@krak-stack/registry/lucide-effect";
+import { Info, Landmark, Pencil } from "@krak-stack/registry/lucide-effect";
 import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { resourceColumn } from "@/components/resource-column";
 import { BudgetAccount, BudgetAccountUrl } from "@/services/budgets/schema";
 
 const Events = UiSchema.TaggedEnum({
@@ -35,10 +36,7 @@ export const AccountsTable = Html.component({
         features: { search: true, sorting: true, pagination: { mode: "client", pageSizes: [10, 25, 50] } },
         initialState: { sort: [{ id: "name", direction: "asc" }], pageSize: 10 },
         columnDefs: [
-          {
-            id: "name", headerName: "Name", type: "reference",
-            typeOptions: { appearance: "resource", imageVariant: "square" },
-          },
+          resourceColumn("name", "Name", h.props.rows.map(({ id }) => [id, Landmark])),
           { id: "notes", headerName: "Notes", type: "text", truncate: true },
           {
             id: "url",

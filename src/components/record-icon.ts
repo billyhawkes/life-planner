@@ -28,6 +28,7 @@ import {
   Wrench,
   X,
 } from "@krak-stack/registry/lucide-effect";
+import * as lucide from "@krak-stack/registry/lucide-effect";
 import type { Html } from "effect/ui/html";
 
 export const taskTypeIcons = {
@@ -67,15 +68,19 @@ const icons = {
 export const RecordIcon = <Msg>(h: Html.H<Msg>, icon: keyof typeof icons) =>
   icons[icon](h, { size: 18, strokeWidth: 1.7 });
 
-const isLocalIcon = (icon: string): icon is keyof typeof icons =>
-  Object.hasOwn(icons, icon);
+const { createLucideIcon: _createLucideIcon, ...lucideRenderers } = lucide;
+const lucideIcons = new Map(Object.entries(lucideRenderers).map(([name, icon]) => [name.toLowerCase(), icon]));
 
-export const LucideIconView = <Msg>(h: Html.H<Msg>, icon: string) =>
-  isLocalIcon(icon)
-    ? RecordIcon(h, icon)
+export const localLucideIcon = (icon: string) => lucideIcons.get(icon.replaceAll("-", ""));
+
+export const LucideIconView = <Msg>(h: Html.H<Msg>, icon: string) => {
+  const local = localLucideIcon(icon);
+  return local
+    ? local(h, { size: 18, strokeWidth: 1.7 })
     : h.img.class("size-4.5 shrink-0 dark:invert").attrs({
         src: `https://api.iconify.design/lucide/${encodeURIComponent(icon)}.svg`,
         alt: "",
         "aria-hidden": "true",
         loading: "lazy",
       });
+};

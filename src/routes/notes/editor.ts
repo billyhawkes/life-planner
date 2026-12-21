@@ -82,7 +82,7 @@ export const NoteEditor = Html.component({
     };
     if (note) return h.div.class("max-w-none [--planner-markdown-height:50dvh]")
       .attr("role", "form").attr("aria-label", "Edit note form")
-      .children(markdownEditorFields(h, { ...options, kind: "note" }));
+      .children(markdownEditorFields(h, { ...options, kind: "note", recordId: id }));
 
     return newNoteForm(h, {
       ...options,

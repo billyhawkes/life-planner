@@ -3,6 +3,7 @@ import { Collapsible, Dialog, Field, Form, NumberField, Select } from "effect/ui
 import { ColorInput } from "@krak-stack/registry/color-input/html";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { IconInput } from "@krak-stack/registry/icon-input/html";
+import { TimeInput } from "@krak-stack/registry/time-input/html";
 import { Maximize2, Trash2 } from "@krak-stack/registry/lucide-effect";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import { Button } from "@/components/effectcn/button";
@@ -21,7 +22,7 @@ import {
 } from "@/components/effectcn/dialog";
 import { FieldLabel, FieldRoot } from "@/components/effectcn/field";
 import { FormRoot } from "@/components/effectcn/form";
-import { Input, inputVariants } from "@/components/effectcn/input";
+import { Input } from "@/components/effectcn/input";
 import {
   NumberFieldDecrement,
   NumberFieldGroup,
@@ -42,8 +43,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/effectcn/select";
-import type { Html } from "effect/ui/html";
-import type { View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { UiSchema, type View } from "effect/ui";
 import { blockReferenceValue, defaultProjectIcon } from "@/services/timeline/schema";
 import { TimeReferencePicker } from "./time-reference-picker";
 import { Status } from "@/lib/status";
@@ -136,7 +137,7 @@ const formFields = (
           activityType && value === workoutActivity(activityType).value ? activityType : label,
           label,
         ])),
-        field("startDate", "Start", "datetime-local"),
+        field("startDate", "Start", "datetime"),
         select("status", "Status", [
           ["planned", "Planned"],
           ["completed", "Completed"],
@@ -153,14 +154,14 @@ const formFields = (
     }
     case "block":
       return [
-        field("startTime", "Start", "datetime-local"),
-        field("endTime", "End (empty if running)", "datetime-local"),
+        field("startTime", "Start", "datetime"),
+        field("endTime", "End", "datetime"),
         notes,
       ];
   }
 };
 
-export const modal = <Msg, R = never>(
+export const modal = <Msg, R = never, const Nested extends View.Children<Msg> = []>(
   h: Html.H<Msg>,
   options: {
     key?: string;
@@ -177,6 +178,7 @@ export const modal = <Msg, R = never>(
     autosave?: View.Content<Msg> | undefined;
     timer?: View.Content<Msg> | undefined;
     body: () => View.Content<Msg, R> | null;
+    nestedDialogs?: Nested | undefined;
   },
 ) =>
   Dialog(h, {
@@ -221,6 +223,7 @@ export const modal = <Msg, R = never>(
             DialogCloseIcon(h, dialog).attr("disabled", options.busy ? "" : undefined),
           ),
         ),
+        options.nestedDialogs,
       ) ?? h.span.attr("hidden", ""),
   });
 
@@ -330,37 +333,79 @@ const editorSelect = <Msg>(
   });
 };
 
+const TitleInputMessage = UiSchema.TaggedEnum({
+  Focused: {},
+  Blurred: {},
+  Edited: { value: Schema.String },
+});
+const TitleInputEvent = UiSchema.TaggedEnum({ Changed: { value: Schema.String } });
+
+const EditorTitleInput = Html.component({
+  name: "EditorTitleInput",
+  props: Schema.Struct({
+    kind: Schema.Literals(["task", "note", "project"]),
+    value: Schema.String,
+    busy: Schema.Boolean,
+    inlineActions: Schema.Boolean,
+  }),
+  model: Schema.NullOr(Schema.String),
+  message: TitleInputMessage,
+  events: TitleInputEvent,
+  restore: false,
+}).make({
+  init: () => null,
+  update: {
+    Focused: ($) => $.props.value,
+    Blurred: () => null,
+    Edited: ($, { value }) =>
+      $.set($.model === null ? null : value).emit(TitleInputEvent.Changed({ value })),
+  },
+  view: (h, focusedValue) => {
+    const { kind, value, busy, inlineActions } = h.props;
+    const task = kind === "task";
+    // The server can trim a title on autosave. Keep the live text, including
+    // the space before the next word, until focus leaves the input.
+    return Input(h, {
+      props: { value: focusedValue ?? value, disabled: busy },
+      class: "h-auto min-w-0 border-0 bg-transparent pt-2 pb-0 ps-1 text-lg/tight font-semibold shadow-none focus-visible:ring-0 sm:text-xl/tight" +
+        (inlineActions ? " flex-1" : task ? " pe-[var(--planner-name-action-inset,7rem)]"
+          : " pe-[var(--planner-name-action-inset,4.5rem)]"),
+      onUpdate: TitleInputMessage.Edited,
+    }).attrs({
+      name: task ? "title" : "name",
+      "aria-label": task ? "Title" : "Name",
+      placeholder: task ? "Task title" : kind === "project" ? "Project name" : "Note name",
+      maxlength: "200",
+      required: "",
+    })
+      .on("focus", TitleInputMessage.Focused())
+      .on("blur", TitleInputMessage.Blurred());
+  },
+});
+
 export const markdownEditorFields = <Msg>(
   h: Html.H<Msg>,
-  { kind, fields, busy, changeField, nameActions }: {
+  { kind, recordId, fields, busy, changeField, nameActions }: {
     kind: "task" | "note" | "project";
+    recordId?: string | null | undefined;
     fields: Readonly<Record<string, string>>;
     busy: boolean;
     changeField: (name: string, value: string) => Msg;
     nameActions?: View.Content<Msg> | undefined;
   },
 ) => {
-  const task = kind === "task";
-  const name = task ? "title" : "name";
+  const name = kind === "task" ? "title" : "name";
   const description = kind === "note" ? "description" : "notes";
-  const nameInput = Input(h, {
-    props: { value: fields[name] ?? "", disabled: busy },
-    class: "h-auto min-w-0 border-0 bg-transparent pt-2 pb-0 ps-1 text-lg/tight font-semibold shadow-none focus-visible:ring-0 sm:text-xl/tight" +
-      (nameActions ? " flex-1" : task ? " pe-[var(--planner-name-action-inset,7rem)]"
-        : " pe-[var(--planner-name-action-inset,4.5rem)]"),
-    onUpdate: ({ value }) => changeField(name, value),
-  }).attrs({
-    name,
-    "aria-label": task ? "Title" : "Name",
-     placeholder: task ? "Task title" : kind === "project" ? "Project name" : "Note name",
-    maxlength: "200",
-    required: "",
+  const nameInput = EditorTitleInput(h, {
+    key: `${kind}:${recordId ?? ""}`,
+    props: { kind, value: fields[name] ?? "", busy, inlineActions: nameActions !== undefined },
+    onEmit: { Changed: ({ value }) => changeField(name, value) },
   });
   return h.div.class("grid min-w-0 gap-3").children(
     nameActions ? h.div.class("flex min-w-0 items-center gap-2").children(nameInput, nameActions) : nameInput,
     markdownDescription(h, {
       name: description,
-       label: task ? "Task notes" : kind === "project" ? "Project notes" : "Description",
+       label: kind === "task" ? "Task notes" : kind === "project" ? "Project notes" : "Description",
        placeholder: kind === "note" ? "Add a description…" : "Add notes…",
        ...(kind === "note" ? {} : { maxLength: "2000" }),
       value: fields[description] ?? "",
@@ -413,9 +458,57 @@ export const taskProperties = <Msg>(
 ];
 
 const taskFields = <Msg>(h: Html.H<Msg>, props: EditorFieldProps<Msg>) => [
-  markdownEditorFields(h, { ...props, kind: "task", fields: props.editor.fields }),
+  markdownEditorFields(h, { ...props, kind: "task", recordId: props.editor.id, fields: props.editor.fields }),
   h.div.class("flex flex-wrap items-start gap-2").children(taskProperties(h, props, true)),
 ];
+
+const editorDateTime = <Msg>(
+  h: Html.H<Msg>,
+  props: EditorFieldProps<Msg>,
+  { name, title }: FieldSpec,
+) => {
+  const value = props.editor.fields[name] ?? "";
+  const [date = "", time = ""] = value.split("T");
+  const optionalEnd = name === "endTime";
+  const change = (date: string, time: string) =>
+    props.changeField(name, date || time ? `${date}T${time}` : "");
+  const inputProps = {
+    className: "min-w-0 grid-cols-1 gap-1.5",
+    clearable: false,
+    disabled: props.busy,
+    required: !optionalEnd || value !== "",
+  };
+
+  return h.fieldset.class("grid min-w-0 grid-cols-1 items-start gap-2 sm:grid-cols-2").children(
+    h.legend.class("sr-only").children(title),
+    h.input.attrs({ type: "hidden", name }).value(value),
+    DateInput(h, {
+      key: name,
+      props: { ...inputProps, value: date, label: `${title} date`, timeZone: props.timeZone },
+      onEmit: { ValueChanged: ({ value }) => change(value, time) },
+    }),
+    TimeInput(h, {
+      key: name,
+      props: {
+        ...inputProps,
+        value: time,
+        label: `${title} time`,
+        // Restore the native time control's alignment; the shared Input uses display: block.
+        inputClassName: "inline-flex items-center",
+      },
+      onEmit: { ValueChanged: ({ value }) => change(date, value) },
+    }),
+    optionalEnd && h.div.class("flex flex-wrap items-center justify-between gap-2 sm:col-span-2").children(
+      h.p.class("text-xs text-muted-foreground").children("Leave the end blank if the block is still running."),
+      value !== "" && Button(h, {
+        variant: "ghost",
+        size: "sm",
+        props: { type: "button", disabled: props.busy },
+        onPress: props.changeField(name, ""),
+      }).children("Clear end"),
+    ),
+  );
+};
 
 export const editorForm = <Msg>(
   h: Html.H<Msg>,
@@ -445,7 +538,7 @@ export const editorForm = <Msg>(
       ] : [];
       if (kind === "block" && reference && !referenceOptions.some(({ value }) => value === reference))
         referenceOptions.unshift({ value: reference, label: "Current reference" });
-      const projectDescription = project && markdownEditorFields(h, { ...props, kind, fields: props.editor.fields });
+       const projectDescription = project && markdownEditorFields(h, { ...props, kind, recordId: props.editor.id, fields: props.editor.fields });
       const projectStatus = project && editorStatusSelect(h, props, !props.projectPage);
       const projectDetails = h.div.class("grid min-w-0 gap-3").children(projectDescription, projectStatus);
       const groups: { title?: string; fields: FieldSpec[] }[] = project
@@ -463,10 +556,10 @@ export const editorForm = <Msg>(
              .attr("disabled", props.busy ? "" : undefined)
              .children(
                 project && !editProject && projectDetails,
-                kind === "block" && TimeReferencePicker(h, {
-                  props: { options: referenceOptions, value: reference, disabled: props.busy },
-                  onEmit: { Picked: ({ value }) => props.changeField("reference", value) },
-                }),
+                 kind === "block" && TimeReferencePicker(h, {
+                   props: { options: referenceOptions, value: reference, disabled: props.busy },
+                   onEmit: { Picked: ({ value }) => props.changeField("reference", value) },
+                 }),
                markdown ? taskFields(h, props) : groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
               const controls = fields.map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
@@ -497,13 +590,14 @@ export const editorForm = <Msg>(
                     }),
                   );
                 }
-                if (spec.choices) {
+                 if (spec.choices) {
                   const choiceIcon = spec.name === "activityType"
                     ? (value: string) => workoutActivityIcon(value)(h, { size: 15 })
                      : undefined;
-                  return editorSelect(h, props, spec, choiceIcon);
-                }
-                if (spec.type === "date") {
+                   return editorSelect(h, props, spec, choiceIcon);
+                 }
+                 if (spec.type === "datetime") return editorDateTime(h, props, spec);
+                 if (spec.type === "date") {
                   return DateInput(h, {
                     key: spec.name,
                     props: {
@@ -579,26 +673,17 @@ export const editorForm = <Msg>(
                                   .attr("name", spec.name)
                                   .attr("maxlength", String(spec.limit ?? 2000))
                                   .prop("defaultValue", value)
-                              : spec.type === "datetime-local"
-                                 ? h.input.class(inputVariants({
-                                     class: "max-w-full leading-normal [&::-webkit-datetime-edit]:py-0 " +
-                                       "[&::-webkit-date-and-time-value]:min-h-[1lh] [&::-webkit-date-and-time-value]:text-start",
-                                   })).attrs({
-                                    name: spec.name,
-                                    type: "datetime-local",
-                                    value,
-                                  })
-                                : Input(h, {
-                                    props: { value, disabled: props.busy },
-                                    onUpdate: ({ value }) =>
-                                      props.changeField(spec.name, value),
-                                  }).attrs({
-                                    name: spec.name,
-                                    maxlength:
-                                      spec.limit === undefined
-                                        ? undefined
-                                        : String(spec.limit),
-                                  }),
+                               : Input(h, {
+                                   props: { value, disabled: props.busy },
+                                   onUpdate: ({ value }) =>
+                                     props.changeField(spec.name, value),
+                                 }).attrs({
+                                   name: spec.name,
+                                   maxlength:
+                                     spec.limit === undefined
+                                       ? undefined
+                                       : String(spec.limit),
+                                 }),
                           ),
                     ),
                 });

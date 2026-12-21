@@ -5,7 +5,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { AccountsTable } from "./accounts-table";
 
 it.layer(TestHost.layer())("Accounts table", (it) => {
-  it.effect("shows each account name and its logo when set", () =>
+  it.effect("shows account logos and falls back to an icon when a logo is missing or fails", () =>
     Effect.gen(function* () {
       const logoAssetId = "057160a6-fb9f-4f63-aa50-cf49c0a174a7";
       const play = yield* HtmlPlay.make(AccountsTable, {
@@ -17,9 +17,13 @@ it.layer(TestHost.layer())("Accounts table", (it) => {
       });
       const card = HtmlLocator.role("cell", { name: "Credit card" });
       const savings = HtmlLocator.role("cell", { name: "Savings" });
-      yield* play.expect(Locator.inside(card, Locator.tag("img"))).toHaveAttribute("src", `/api/assets/${logoAssetId}/file`);
-      yield* play.expect(savings).toExist();
+      const cardLogo = Locator.inside(card, Locator.tag("img"));
+      yield* play.expect(cardLogo).toHaveAttribute("src", `/api/assets/${logoAssetId}/file`);
+      yield* play.expect(Locator.inside(savings, Locator.tag("svg"))).toExist();
       yield* play.expect(Locator.inside(savings, Locator.tag("img"))).toBeAbsent();
+      yield* play.fire(cardLogo, "error");
+      yield* play.expect(cardLogo).toBeAbsent();
+      yield* play.expect(Locator.inside(card, Locator.tag("svg"))).toExist();
     }),
   );
 

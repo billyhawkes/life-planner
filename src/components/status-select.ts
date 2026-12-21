@@ -15,7 +15,7 @@ import {
 } from "@/components/effectcn/select";
 import { Status, statusLabels } from "@/lib/status";
 
-const statusStyles = {
+export const statusStyles = {
   todo: { icon: CircleDashed, color: "text-muted-foreground" },
   "in-progress": { icon: CircleDot, color: "text-warning" },
   done: { icon: CircleCheck, color: "text-primary" },
