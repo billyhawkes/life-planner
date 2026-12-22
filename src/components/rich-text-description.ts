@@ -39,7 +39,8 @@ const readDocument = (source: string) => {
   // Tiptap can silently drop unsupported nodes on import. Keep those documents
   // editable as source so an unrelated edit cannot erase their content.
   let unsupported = false;
-  markdown.instance.walkTokens(markdown.instance.lexer(source), (token) => {
+  // This synchronous visitor never returns a promise.
+  void markdown.instance.walkTokens(markdown.instance.lexer(source), (token) => {
     unsupported ||= token.type === "image" || token.type === "table" ||
       (token.type === "heading" && token.depth > 3) ||
       (token.type === "html" && !/^<\/?u>$/i.test(token.raw));
