@@ -35,6 +35,14 @@ export default defineConfig({
       "effect/ui/html",
       "effect/ui/kit",
       "@effect/ui-devtools",
+      // The excluded registry and the app's Markdown adapter share Tiptap.
+      // Prebundle the editor's imports together so ProseMirror has one instance.
+      "@krak-stack/registry > @tiptap/core",
+      "@krak-stack/registry > @tiptap/extension-mention",
+      "@krak-stack/registry > @tiptap/pm/history",
+      "@krak-stack/registry > @tiptap/pm/model",
+      "@krak-stack/registry > @tiptap/pm/state",
+      "@krak-stack/registry > @tiptap/pm/view",
     ],
   },
   build: {

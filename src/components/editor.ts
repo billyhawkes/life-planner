@@ -54,7 +54,7 @@ import type { TimelineData } from "@/services/timeline/schema";
 import type { Editor } from "@/app/editor-state";
 import { workoutActivity, workoutActivityChoices } from "@/services/workouts/activities";
 import { workoutActivityIcon } from "./workout-icon";
-import { markdownDescription } from "./markdown-description";
+import { RichTextDescription } from "./rich-text-description";
 import { LucideIconView, taskTypeIcons } from "./record-icon";
 import { StatusSelect } from "./status-select";
 
@@ -403,14 +403,17 @@ export const markdownEditorFields = <Msg>(
   });
   return h.div.class("grid min-w-0 gap-3").children(
     nameActions ? h.div.class("flex min-w-0 items-center gap-2").children(nameInput, nameActions) : nameInput,
-    markdownDescription(h, {
-      name: description,
-       label: kind === "task" ? "Task notes" : kind === "project" ? "Project notes" : "Description",
-       placeholder: kind === "note" ? "Add a description…" : "Add notes…",
-       ...(kind === "note" ? {} : { maxLength: "2000" }),
-      value: fields[description] ?? "",
-      disabled: busy,
-      change: (value) => changeField(description, value),
+    RichTextDescription(h, {
+      key: `${kind}:${recordId ?? ""}`,
+      props: {
+        name: description,
+        label: kind === "task" ? "Task notes" : kind === "project" ? "Project notes" : "Description",
+        placeholder: kind === "note" ? "Add a description…" : "Add notes…",
+        maxLength: kind === "note" ? undefined : 2000,
+        value: fields[description] ?? "",
+        disabled: busy,
+      },
+      onEmit: { Changed: ({ value }) => changeField(description, value) },
     }),
   );
 };

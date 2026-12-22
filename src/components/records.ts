@@ -495,8 +495,7 @@ const recordItem = <Msg>(
           mainContent,
           detail,
           hasTrailingBadges && h.span.class(
-            "flex min-w-0 max-w-full flex-wrap items-center gap-1",
-            small ? "justify-start" : "ms-auto justify-end",
+            "flex min-w-0 max-w-full flex-wrap items-center justify-start gap-1",
           ).children(
             taskDate && Badge(h, { variant: "outline", size: badgeSize }).children(
               h.span.class("contents").attr("aria-hidden", "true").children(RecordIcon(h, "calendar")),

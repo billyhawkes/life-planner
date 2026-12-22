@@ -1,4 +1,4 @@
-import { Router } from "effect/ui";
+import { Mount, Router } from "effect/ui";
 import { Sortable } from "effect/ui/kit";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -6,6 +6,7 @@ import { expect, it } from "@effect/vitest";
 import { RunAssetUpload } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetsClient } from "@krak-stack/registry/assets/client";
 import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
+import type { RichTextDocument } from "@krak-stack/registry/rich-text/schema";
 import { Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -35,6 +36,18 @@ import { decodeTaskChanges } from "./autosave";
 import { Action, DeleteTarget, PlannerMutationError, recordKey } from "./editor-state";
 
 const monday = "2026-08-17";
+// The browser mount normally sends Tiptap's document changes.
+const richTextMount = Mount.makeStream(
+  "RichTextEditor.editor", {},
+  (): Stream.Stream<{ _tag: "Changed"; value: RichTextDocument }> => Stream.empty,
+);
+const richTextEditor = Locator.attr("data-slot", "rich-text-editor");
+const richTextSurface = Locator.make("rich text mount element", (root) =>
+  richTextEditor.all(root).flatMap((editor) =>
+    Locator.elements(editor).filter((node) =>
+      node !== editor && node.tag === "div" && !node.attrs?.class && !node.children?.length)),
+);
+const storedField = (name: string) => Locator.and(Locator.tag("input"), Locator.attr("type", "hidden"), Locator.attr("name", name));
 const mondayNoon = Date.parse(`${monday}T12:00:00Z`);
 const tuesday = adjacentDay(monday, 1);
 const wednesday = adjacentDay(monday, 2);
@@ -633,10 +646,12 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
        const edit = Locator.inside(editNote, HtmlLocator.role("form", { name: "Edit note form" }));
       const name = Locator.inside(edit, HtmlLocator.label("Name"));
       yield* play.expect(name).toHaveValue("Monday plans");
-      yield* play.expect(Locator.inside(edit, HtmlLocator.role("heading", { name: "Agenda" }))).toExist();
+       yield* play.expect(Locator.inside(edit, richTextEditor)).toExist();
+       yield* play.expect(Locator.inside(edit, storedField("description"))).toHaveValue(description);
       yield* play.expect(Locator.inside(edit, button("Save"))).toBeAbsent();
       const { notes } = yield* Fixture;
-      yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: "Edited in another tab" })));
+       const legacyDescription = "Edited in another tab\n\n![Agenda](/agenda.png)";
+       yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: legacyDescription })));
        yield* play.type(name, "Draft plans");
        yield* play.type(name, "Tuesday plans");
        yield* play.expect(Locator.inside(editNote, HtmlLocator.role("status"))).toHaveText("Changes pending…");
@@ -651,10 +666,12 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
       yield* play.expect(HtmlLocator.role("cell", { name: "Monday plans" })).toExist();
       yield* TestClock.adjust("1 second");
       expect(yield* Ref.get(notes)).toEqual([
-        { id: "note", name: "Tuesday plans", description: "Edited in another tab" },
+         { id: "note", name: "Tuesday plans", description: legacyDescription },
       ]);
-        yield* router.navigate("/");
-        yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
+         yield* router.navigate("/");
+         yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
+         yield* play.expect(Locator.inside(editNote, HtmlLocator.label("Description (Markdown source)")))
+           .toHaveValue(legacyDescription);
         const deleteNote = Locator.inside(editNote, button("Delete note"));
         const confirmation = HtmlLocator.role("alertdialog", { name: "Delete this item?" });
         yield* play.click(deleteNote);
@@ -1981,7 +1998,10 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         yield* play.expect(Locator.inside(projectActions, button("Start timer for Read a book"))).toExist();
         yield* play.expect(HtmlLocator.label("Name")).toHaveValue("Read a book");
         yield* play.type(HtmlLocator.label("Name"), "Read a novel");
-        yield* play.type(HtmlLocator.label("Project notes (plain text)"), "Read two chapters.");
+         yield* play.mounted(richTextMount, {
+           _tag: "Changed",
+           value: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Read two chapters." }] }] },
+         });
         yield* TestClock.adjust("1 second");
         expect((yield* Ref.get(actions)).at(-1)).toEqual(savedForm("project", "read-book", {
           name: "Read a novel", notes: "Read two chapters.",
@@ -2162,7 +2182,20 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(projectSelect).toHaveText(/No project/);
       const task = dialog("Edit task");
        yield* play.expect(Locator.inside(task, button("Save"))).toBeAbsent();
-       yield* play.type(Locator.inside(task, HtmlLocator.label("Task notes (plain text)")), notes);
+        yield* play.mounted(Locator.inside(task, richTextSurface), richTextMount, {
+          _tag: "Changed",
+          value: { type: "doc", content: [
+            { type: "paragraph", content: [
+              { type: "text", text: "Prepare", marks: [{ type: "bold" }] },
+              { type: "text", text: " the agenda." },
+            ] },
+            { type: "taskList", content: [
+              { type: "taskItem", attrs: { checked: false }, content: [
+                { type: "paragraph", content: [{ type: "text", text: "Invite the team" }] },
+              ] },
+            ] },
+          ] },
+        });
         yield* play.expect(Locator.inside(task, HtmlLocator.role("status"))).toHaveText("Changes pending…");
        yield* play.click(Locator.inside(task, button("Close")));
       yield* TestClock.adjust("1 second");
@@ -2171,7 +2204,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.expect(edit).toExist();
       yield* play.click(edit);
       yield* play.expect(progress).toHaveText("To do");
-      yield* play.expect(Locator.inside(dialog("Edit task"), Locator.text("Prepare"))).toExist();
+       yield* play.expect(Locator.inside(dialog("Edit task"), storedField("notes"))).toHaveValue(notes);
       yield* play.expect(Locator.inside(dialog("Edit task"), button("Delete task"))).toExist();
       yield* play.type(Locator.inside(dialog("Edit task"), HtmlLocator.label("Title")), "Agenda draft");
       yield* play.click(Locator.inside(dialog("Edit task"), button("Expand editor")));
@@ -2183,7 +2216,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
          .toHaveAttribute("href", "/tasks");
       yield* play.expect(Locator.inside(properties, progress)).toHaveText("To do");
       yield* play.expect(Locator.inside(properties, projectSelect)).toHaveText(/No project/);
-      yield* play.expect(Locator.inside(taskPage, Locator.text("Prepare"))).toExist();
+       yield* play.expect(Locator.inside(taskPage, storedField("notes"))).toHaveValue(notes);
       const pageTitle = Locator.inside(taskPage, HtmlLocator.label("Title"));
        yield* play.expect(pageTitle).toHaveValue("Agenda draft");
        yield* play.type(pageTitle, "Updated agenda");
