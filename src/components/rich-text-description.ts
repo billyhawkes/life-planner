@@ -52,6 +52,7 @@ const readDocument = (source: string) => {
 };
 
 const Message = UiSchema.TaggedEnum({
+  ValueChanged: {},
   DocumentChanged: { document: RichTextDocument },
   SourceChanged: { value: Schema.String },
   SourceFocused: {},
@@ -70,28 +71,33 @@ export const RichTextDescription = Html.component({
     maxLength: Schema.optional(Schema.Number),
   }),
   model: Schema.Struct({
-    draft: Schema.NullOr(Schema.Struct({ value: Schema.String, document: RichTextDocument })),
+    value: Schema.String,
+    document: Schema.NullOr(RichTextDocument),
     sourceFocused: Schema.Boolean,
   }),
   message: Message,
   events: Events,
   restore: false,
 }).make({
-  init: () => ({ draft: null, sourceFocused: false }),
+  init: ({ props: { value } }) => ({ value, document: readDocument(value), sourceFocused: false }),
+  onPropsChange: (props, previous) => props.value !== previous.value ? Message.ValueChanged() : undefined,
   update: {
+    ValueChanged: ($) => {
+      const { value } = $.props;
+      return value === $.model.value ? $.model : $.evolve({ value, document: readDocument(value) });
+    },
     DocumentChanged: ($, { document }) => {
       const value = markdown.serialize(document);
-      // Echo the exact document while the parent holds its serialized value.
-      // Parsing it back on each keystroke can lose selection and undo history.
-      return $.evolve({ draft: { value, document } }).emit(Events.Changed({ value }));
+      // Keep the exact document before and after the parent echoes its Markdown.
+      // Replacing it with parsed Markdown can reset selection and undo history.
+      return $.evolve({ value, document }).emit(Events.Changed({ value }));
     },
     SourceChanged: ($, { value }) => $.emit(Events.Changed({ value })),
     SourceFocused: ($) => $.evolve({ sourceFocused: true }),
     SourceBlurred: ($) => $.evolve({ sourceFocused: false }),
   },
-  view: (h, { draft, sourceFocused }) => {
-    const { name, label, placeholder, value, disabled, maxLength } = h.props;
-    const document = draft?.value === value ? draft.document : readDocument(value);
+  view: (h, { value, document, sourceFocused }) => {
+    const { name, label, placeholder, disabled, maxLength } = h.props;
     return h.div.class("group/description relative grid min-w-0").children(
       document && !sourceFocused && !value &&
         h.span.attr("aria-hidden", "true")
