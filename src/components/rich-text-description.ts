@@ -73,24 +73,28 @@ export const RichTextDescription = Html.component({
   model: Schema.Struct({
     value: Schema.String,
     document: Schema.NullOr(RichTextDocument),
+    pendingValues: Schema.Array(Schema.String),
     sourceFocused: Schema.Boolean,
   }),
   message: Message,
   events: Events,
   restore: false,
 }).make({
-  init: ({ props: { value } }) => ({ value, document: readDocument(value), sourceFocused: false }),
+  init: ({ props: { value } }) => ({ value, document: readDocument(value), pendingValues: [], sourceFocused: false }),
   onPropsChange: (props, previous) => props.value !== previous.value ? Message.ValueChanged() : undefined,
   update: {
     ValueChanged: ($) => {
       const { value } = $.props;
-      return value === $.model.value ? $.model : $.evolve({ value, document: readDocument(value) });
+      const acknowledged = $.model.pendingValues.lastIndexOf(value);
+      if (acknowledged >= 0) return $.evolve({ pendingValues: $.model.pendingValues.slice(acknowledged + 1) });
+      return $.evolve({ value, document: readDocument(value), pendingValues: [] });
     },
     DocumentChanged: ($, { document }) => {
       const value = markdown.serialize(document);
-      // Keep the exact document before and after the parent echoes its Markdown.
-      // Replacing it with parsed Markdown can reset selection and undo history.
-      return $.evolve({ value, document }).emit(Events.Changed({ value }));
+      if (value === $.model.value) return $.model;
+      // Tiptap owns the live document. A single keystroke can emit intermediate
+      // documents that would reset the caret if passed back as replacements.
+      return $.evolve({ value, pendingValues: [...$.model.pendingValues, value] }).emit(Events.Changed({ value }));
     },
     SourceChanged: ($, { value }) => $.emit(Events.Changed({ value })),
     SourceFocused: ($) => $.evolve({ sourceFocused: true }),

@@ -11,25 +11,36 @@ const richTextMount = Mount.makeStream(
   (): Stream.Stream<{ _tag: "Changed"; value: RichTextDocument }> => Stream.empty,
 );
 
-it.effect("keeps the opening list item while the parent catches up with its Markdown", () =>
+it.effect("does not replace the editor document when the parent echoes both updates from starting a list", () =>
   Effect.gen(function* () {
     const props = { name: "description", label: "Description", placeholder: "Add a description", value: "1\\.", disabled: false };
     const play = yield* HtmlPlay.make(RichTextDescription, props);
     const field = Locator.attr("name", "description");
-    const document = {
-      type: "doc",
-      content: [{ type: "orderedList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] }],
-    };
+    const initialDocument = play.root.model()?.document;
 
-    yield* play.mounted(richTextMount, { _tag: "Changed", value: document });
+    yield* play.mounted(richTextMount, {
+      _tag: "Changed",
+      value: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "1. " }] }] },
+    });
+    yield* play.mounted(richTextMount, {
+      _tag: "Changed",
+      value: { type: "doc", content: [{ type: "orderedList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] }] },
+    });
     yield* play.expect(field).toHaveValue("1. ");
-    expect(play.root.emitted).toEqual([{ _tag: "Changed", value: "1. " }]);
+    expect(play.root.emitted).toEqual([
+      { _tag: "Changed", value: "1\\. " },
+      { _tag: "Changed", value: "1. " },
+    ]);
 
+    play.root.setProps({ ...props, value: "1\\. " });
+    yield* play.expect(field).toHaveValue("1. ");
+    expect(play.root.model()?.document).toEqual(initialDocument);
     play.root.setProps({ ...props, value: "1. " });
     yield* play.expect(field).toHaveValue("1. ");
-    expect(play.root.model()?.document).toEqual(document);
+    expect(play.root.model()?.document).toEqual(initialDocument);
 
     play.root.setProps({ ...props, value: "Changed elsewhere" });
     yield* play.expect(field).toHaveValue("Changed elsewhere");
+    expect(play.root.model()?.document).not.toEqual(initialDocument);
   }).pipe(Effect.provide(TestHost.layer())),
 );
