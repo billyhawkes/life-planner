@@ -8,7 +8,6 @@
   },
   "scripts": {
     "dev": "bash workerd/run.sh",
-    "dev:bun": "alchemy dev alchemy.bun.ts",
     "dev:vite": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
     "build:client": "bun ./node_modules/vite/bin/vite.js build",
@@ -18,8 +17,6 @@
     "db:migrate": "bun scripts/migrate.ts",
     "deploy:plan": "bash workerd/run.sh plan",
     "deploy": "bash workerd/run.sh deploy",
-    "deploy:bun:plan": "alchemy plan alchemy.bun.ts --stage production",
-    "deploy:bun": "alchemy deploy alchemy.bun.ts --stage production",
     "lint": "bun --bun effect-tsgo oxlint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:client && bun test src/app.test.ts src/lib src/services",
@@ -40,10 +37,10 @@
     "unpdf": "3.1.0"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",
     "@alchemy.run/kubernetes": "2.0.0-beta.88",
-    "@billyhawkes/homelab-platform": "file:vendor/homelab-platform",
     "@effect/platform-node": "4.2.1",
+    "@effect/sql-d1": "4.2.1",
     "@effect/tsgo": "0.78.0",
     "@effect/ui-devtools": "4.2.1",
     "@effect/vitest": "4.2.1",

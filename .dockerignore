@@ -4,7 +4,6 @@
 !bunfig.toml
 !tsconfig.json
 !vite.config.ts
-!alchemy.bun.ts
 !index.html
 !src/
 !src/**
@@ -12,6 +11,3 @@
 !public/**
 !scripts/
 !scripts/*.ts
-!vendor/
-!vendor/homelab-platform/
-!vendor/homelab-platform/**

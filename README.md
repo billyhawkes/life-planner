@@ -21,44 +21,7 @@ deploys and smoke-tests the preview, then exits. Run it again after edits.
 `bun run deploy:plan` previews changes; `bun run deploy` applies them locally.
 `bash workerd/run.sh destroy` deletes the preview cluster **and its data**.
 
-### Full app with Bun and local PostgreSQL
-
-Install [Bun](https://bun.sh/) 1.5 or later, [kind](https://kind.sigs.k8s.io/),
-[kubectl](https://kubernetes.io/docs/tasks/tools/), and [Helm](https://helm.sh/).
-Start Docker, then run from Life Planner:
-
-```sh
-bun install --frozen-lockfile
-bun run dev:bun
-```
-
-Open [localhost:3000](http://localhost:3000). The first run can take a few
-minutes: Alchemy creates a dedicated kind cluster, installs CloudNativePG, and
-starts PostgreSQL. It forwards the database to `127.0.0.1:55432` and starts
-Vite with hot reload. The app runs migrations automatically. This command
-doesn't need a `.env` file or Cloudflare credentials. Document intake is off.
-The full app uses `alchemy.bun.ts` for local dev and production. The bundled
-[`@billyhawkes/homelab-platform`](vendor/homelab-platform) package supplies
-the Kubernetes target and installs the CNPG operator on kind. Life Planner
-declares the `life-planner/postgres` CNPG cluster, database, and role in each
-environment. Alchemy defaults to
-`dev_$USER` for development. Stages starting with `dev_` and the explicit
-`local` stage use kind and local Alchemy state.
-
-If you have an existing local `postgres-system/postgres-local` cluster, export
-any data you want to keep before running `bun run dev:bun`. The namespace change
-replaces the old local database with a fresh one.
-
-Press Ctrl+C to stop Vite and the port forward. The cluster and its data stay
-available for the next run. To remove the local cluster **and delete its
-database data**, replace `dev_yourname` with the stage printed when you started
-Alchemy:
-
-```sh
-bunx --no-install alchemy destroy alchemy.bun.ts --stage dev_yourname
-```
-
-### With an existing database
+### Full app with an existing database
 
 Install [Bun](https://bun.sh/) 1.5 or later and have a PostgreSQL database ready.
 
@@ -146,13 +109,6 @@ layout cannot be read or reconciled, use a UTF-8 CSV with
 `date,description,amount` headers, ISO dates (`YYYY-MM-DD`), and signed CAD
 amounts. `type` and `category` are optional. The original stays in Assets.
 
-## Deployment
-
-[`alchemy.bun.ts`](alchemy.bun.ts) manages production Life Planner on Kubernetes,
-including its dedicated CloudNativePG cluster and a private R2 bucket for Assets
-and Barman backups.
-See the [deployment guide](docs/deployment.md) for setup and migration from shared Postgres.
-
 ## Where to make changes
 
 | To change                       | Start here                                                                                                                                    |
@@ -168,7 +124,6 @@ See the [deployment guide](docs/deployment.md) for setup and migration from shar
 | Command                                                     | Purpose                                                                                                           |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `bun run dev`                                               | Deploy and verify the local workerd Notes preview. |
-| `bun run dev:bun`                                           | Start local CloudNativePG and the full app with Alchemy. |
 | `bun run dev:vite`                                          | Start the app and API with your configured database.                                                              |
 | `bun run test`                                              | Run backend and UI tests. Use a separate `TEST_DATABASE_URL` for database tests.                                  |
 | `bun run test:ui`                                           | Run the Effect UI tests with Bun. No browser or database required.                                                 |

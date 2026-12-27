@@ -64,8 +64,8 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Deployment image
+      - name: Published image
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           DIGEST: ${{ steps.image.outputs.digest }}
-        run: echo "LIFE_PLANNER_IMAGE=ghcr.io/billyhawkes/life-planner@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "ghcr.io/billyhawkes/life-planner@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
