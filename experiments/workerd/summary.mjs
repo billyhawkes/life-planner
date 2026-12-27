@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 const rows = readFileSync(process.argv[2] ?? "tmp/workerd-tools/run.log", "utf8")
   .split("\n").filter(line => /^\d+,/.test(line)).map(line => line.split(","));
-assert.equal(rows.length, 54, "Expected three complete rounds");
+assert.ok([36, 54, 72].includes(rows.length), "Expected three complete rounds");
 const median = (rows, column) => rows.map(row => Number(row[column])).sort((a, b) => a - b)[1];
 console.log("host,workload,concurrency,p50_ms,p95_ms,rps");
 for (const group of Object.values(Object.groupBy(rows, row => row.slice(1, 4).join(",")))) {

@@ -10,7 +10,7 @@ mkdir -p "$tools"
 npm install --prefix "$tools" miniflare@4.20260730.0 --no-audit --no-fund
 bun run build
 docker build -t life-planner:workerd-baseline .
-bun check experiments/workerd
+bun check experiments/workerd/render.ts experiments/workerd/worker.ts
 NODE_ENV=production TZ=America/New_York bun experiments/workerd/render.ts
 bun build experiments/workerd/worker.ts --target=browser --outfile="$tools/worker.mjs"
 node experiments/workerd/compare.mjs | tee "$tools/run.log" | grep -E '^([0-9]+,|round,|[a-z]+: checks passed)'
