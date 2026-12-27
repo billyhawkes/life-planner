@@ -31,11 +31,6 @@ export const PlannerNavigation = Route.union(plannerPages);
 export const PlannerRoute = Route.union({ ...plannerPages, assets: AssetsRoute });
 export type PlannerRoute = typeof PlannerRoute.Type;
 
-// The optional intake layer registers /assets separately.
-export const plannerPaths = Object.values(PlannerNavigation.routes).map(
-  ({ path }) => path,
-);
-
 export const dayLinks = (
   day: string,
   search: typeof PlannerRoute.cases.day.Type.search,

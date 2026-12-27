@@ -99,8 +99,7 @@ const assetRequest = Effect.gen(function* () {
   return empty(405);
 }).pipe(Effect.catch((error) => Effect.succeed(empty(Schema.isSchemaError(error) ? 400 : 500))));
 
-export const intakeRoutes = (page: Response.HttpServerResponse, origin: string) => Layer.mergeAll(
-  HttpRouter.add("GET", "/assets", page),
+export const intakeRoutes = (origin: string) => Layer.mergeAll(
   HttpRouter.add("*", "/api/assets", assetRequest),
   HttpRouter.add("*", "/api/assets/*", assetRequest),
   budgetIntakeRoutes,

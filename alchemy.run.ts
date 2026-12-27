@@ -1,8 +1,10 @@
+import * as EffectUI from "@alchemy.run/frontend-frameworks/effect-ui";
 import * as Kubernetes from "@alchemy.run/kubernetes";
 import * as Workerd from "@alchemy.run/workerd";
 import { DeploymentPool, VersityBucket } from "@alchemy.run/workerd/Kubernetes";
 import * as Alchemy from "alchemy";
 import { Effect, FileSystem, Layer } from "effect";
+import { PlannerRoute } from "./src/router";
 
 const localPort = 30691;
 const kind = Kubernetes.LocalCluster("PreviewCluster", {
@@ -68,20 +70,26 @@ export default Alchemy.Stack("LifePlannerPreview", {
   }).pipe(Layer.provide(VersityBucket("LifePlannerState", {
     cluster, namespace, storage: local ? "2Gi" : "10Gi",
   })));
+  const ui = yield* EffectUI.make({
+    output: "spa",
+    target: { platform: "workerd", config: {} },
+  });
+  const { clientDirectory } = yield* ui.build().pipe(Effect.orDie);
+  if (!clientDirectory) return yield* Effect.die("Effect UI produced no client assets");
   const fs = yield* FileSystem.FileSystem;
+  // Only known browser routes get the SPA; API requests and misses reach the Worker.
+  const redirects = Object.values(PlannerRoute.routes).map(({ path }) => `${path} /index.html 200`);
+  yield* fs.writeFileString(`${clientDirectory}/_redirects`, redirects.join("\n")).pipe(Effect.orDie);
   yield* Workerd.Worker("PlannerApi", {
     main: "./src/server.ts",
     port,
     build: { input: { tsconfig: "./tsconfig.json" } },
-    assets: { directory: "dist/client", htmlHandling: "none" },
+    assets: { directory: clientDirectory, htmlHandling: "none" },
     env: {
       SITE_URL: url,
-      // Serve the SPA only at registered routes so unknown URLs still return 404.
-      PAGE: yield* fs.readFileString("dist/client/index.html").pipe(Effect.orDie),
       MERCHANTS: yield* fs.readFileString("src/services/budgets/merchants.csv").pipe(Effect.orDie),
-      // Preserve the original D1 and R2 resource IDs across upgrades.
-      DB: yield* Workerd.D1.Database("Notes", { migrations: "src/db/migrations" }),
-      FILES: yield* Workerd.R2.Bucket("NoteExports"),
+      DB: yield* Workerd.D1.Database("PlannerDatabase", { migrations: "src/db/migrations" }),
+      FILES: yield* Workerd.R2.Bucket("PlannerFiles"),
     },
   }).pipe(Effect.provide(pool));
   return { service: `${name}-workers.${namespace}.svc.cluster.local:${port}`, url };

@@ -23,10 +23,9 @@ fi
 action=${1:-deploy}
 stage=${2:-local}
 case "$action" in
-  deploy|plan|build)
+  deploy|plan|check)
     bun check -p tsconfig.alchemy.json --no-follow-imports alchemy.run.ts
-    bun run build:client
-    if [[ $action == build ]]; then exit 0; fi
+    if [[ $action == check ]]; then exit 0; fi
     ;;
   destroy) ;;
   *) exit 2 ;;

@@ -8,7 +8,7 @@ COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts
-RUN bun check && bun run test:backend
+RUN bun check && bun run test:backend && bun run build:client
 
 FROM scratch AS client
 COPY --from=build /app/dist/client /

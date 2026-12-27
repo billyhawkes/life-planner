@@ -1,0 +1,4 @@
+/assets
+  Cache-Control: private, no-store, no-transform
+  Referrer-Policy: no-referrer
+  X-Frame-Options: DENY

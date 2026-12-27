@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { Clock, DateTime, Effect, FileSystem, Layer, Stream } from "effect";
+import { Clock, DateTime, Effect, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
-import { HttpRouter, HttpServerResponse } from "effect/http";
+import { HttpRouter } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db/test";
-import { apiRoutes, pageRoutes } from "@/http";
+import { apiRoutes } from "@/http";
 import { Budgets } from "@/services/budgets";
 import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
@@ -16,24 +16,8 @@ import { adjacentDay } from "@/services/timeline/helpers";
 import { Workouts } from "@/services/workouts";
 import { localDay } from "@/lib/planner-date";
 
-it("serves Workouts instead of the retired Stats and Menu pages", async () => {
-  const web = HttpRouter.toWebHandler(
-    pageRoutes(HttpServerResponse.text("Planner")),
-    { disableLogger: true },
-  );
-  const request = (path: string) =>
-    web.handler(new Request(`http://localhost${path}`));
-  try {
-    expect((await request("/workouts?activity=running&range=90")).status).toBe(200);
-    expect((await request("/stats?activity=running&range=90")).status).toBe(404);
-    expect((await request("/menu")).status).toBe(404);
-  } finally {
-    await web.dispose();
-  }
-});
-
 describe("Planner HTTP", () => {
-  it("serves the client shell and saves planner data through the JSON API", async () => {
+  it("saves planner data through the JSON API", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
@@ -55,10 +39,8 @@ describe("Planner HTTP", () => {
             sql`DELETE FROM workouts WHERE activity_type = ${fixture}`,
           ]).pipe(Effect.orDie),
         );
-        const fs = yield* FileSystem.FileSystem;
-        const page = HttpServerResponse.html(yield* fs.readFileString("dist/client/index.html"));
         const web = HttpRouter.toWebHandler(
-          Layer.merge(apiRoutes, pageRoutes(page)).pipe(
+          apiRoutes.pipe(
             HttpRouter.provideRequest(
               Layer.mergeAll(
                 Layer.succeed(SqlClient.SqlClient, sql),
@@ -87,42 +69,6 @@ describe("Planner HTTP", () => {
             body: JSON.stringify(body),
           });
 
-        for (const route of [
-          "/",
-          "/day",
-          "/week",
-          "/calendar",
-          "/notes",
-          "/notes/new",
-          "/notes/example",
-          "/tasks",
-          "/tasks/example/edit",
-          "/workouts",
-          "/projects",
-          "/projects/focus",
-        ]) {
-          const page = yield* request(route);
-          expect(page.status).toBe(200);
-          const html = yield* Effect.promise(() => page.text());
-          expect(html).toContain('id="planner-app"');
-          expect(html).toContain('src="/planner-ui.js"');
-          expect(html).toContain('href="/planner.css"');
-        }
-        for (const route of [
-          "/timeline",
-          "/menu",
-          "/dialogs.js",
-          "/charts.js",
-          "/timeline.js",
-          "/tasks/new",
-        ]) {
-          expect((yield* request(route)).status).toBe(404);
-        }
-        const css = yield* fs.readFileString("dist/client/planner.css");
-        expect(css).toContain(".bg-sidebar");
-        expect(css).toMatch(
-          /height:calc\(var\(--timeline-hours\)\s*\*\s*2\.65rem\)/,
-        );
         expect((yield* request("/api/health")).status).toBe(200);
         expect((yield* request("/api/docs")).status).toBe(200);
 

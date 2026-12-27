@@ -18,5 +18,14 @@ jobs:
       - run: bun run build
       - run: bun run test
       - run: bun run deploy
+      - name: Check deployed page and API routing
+        run: |
+          base=http://127.0.0.1:30691
+          for path in / /notes/example /tasks/example/edit /assets '/workouts?range=90'; do
+            curl -fsS "$base$path" | grep -q 'id="planner-app"'
+          done
+          for path in /stats /menu /tasks/new /api/missing; do
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "$base$path")" = 404
+          done
       - if: always()
         run: bun run destroy

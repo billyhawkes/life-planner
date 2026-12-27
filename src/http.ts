@@ -3,7 +3,6 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { LifePlannerApi } from "@/api";
-import { plannerPaths } from "@/router";
 import { Goals } from "@/services/goals";
 import { goalsHandler } from "@/services/goals/api.builder";
 import { Habits } from "@/services/habits";
@@ -62,13 +61,6 @@ export const apiRoutes = Layer.mergeAll(
     HttpServerResponse.jsonUnsafe({ status: "up" }),
   ),
 );
-
-export const pageRoutes = (page: HttpServerResponse.HttpServerResponse) =>
-  HttpRouter.use((router) =>
-    Effect.forEach(plannerPaths, (path) => router.add("GET", path, page), {
-      discard: true,
-    }),
-  );
 
 export const plannerServices = Layer.mergeAll(
   Workouts.baseLayer,
