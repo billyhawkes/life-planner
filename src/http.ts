@@ -3,10 +3,7 @@ import { HttpRouter, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder, HttpApiScalar } from "effect/http-api";
 import { SqlClient } from "effect/sql";
 import { LifePlannerApi } from "@/api";
-import { DatabaseLive } from "@/db";
-import { mcpLayer } from "@/lib/mcp-handler";
 import { plannerPaths } from "@/router";
-import { defaultPlannerTimeZone } from "@/lib/planner-date";
 import { Goals } from "@/services/goals";
 import { goalsHandler } from "@/services/goals/api.builder";
 import { Habits } from "@/services/habits";
@@ -21,24 +18,6 @@ import { Workouts } from "@/services/workouts";
 import { workoutsHandler } from "@/services/workouts/api.builder";
 import { Budgets } from "@/services/budgets";
 import { budgetsHandler } from "@/services/budgets/api.builder";
-
-export const plannerTimeZone = () =>
-  new Intl.DateTimeFormat("en", {
-    timeZone: process.env.TZ ?? defaultPlannerTimeZone,
-  }).resolvedOptions().timeZone;
-
-export const plannerDocument = () => ({
-  html: "",
-  state: {},
-  model: undefined,
-  failures: [],
-  head:
-    process.env.NODE_ENV === "production"
-      ? '<script type="module" src="/pwa.js"></script>'
-      : "",
-  htmlAttributes: `data-planner-time-zone="${plannerTimeZone()}"`,
-  bodyAttributes: "",
-});
 
 const ready = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -70,7 +49,6 @@ export const apiRoutes = Layer.mergeAll(
     ),
   ),
   HttpApiScalar.layer(LifePlannerApi, { path: "/api/docs" }),
-  mcpLayer,
   HttpRouter.add("GET", "/api/health", ready),
   HttpRouter.add("GET", "/api/health/ready", ready),
   HttpRouter.add(
@@ -100,4 +78,4 @@ export const plannerServices = Layer.mergeAll(
   Goals.baseLayer,
   Timeline.baseLayer,
   Budgets.baseLayer,
-).pipe(Layer.provideMerge(DatabaseLive));
+);

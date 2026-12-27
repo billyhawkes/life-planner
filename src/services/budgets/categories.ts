@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Context, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { Csv } from "effect/encoding";
 import { MerchantCatalog, typesForAmount, type BudgetRow } from "./schema";
 
@@ -30,7 +30,10 @@ export const merchantMatcher = Effect.fnUntraced(function* (csv: string) {
   };
 });
 
+export const MerchantCsv = Context.Reference<string>("MerchantCsv", { defaultValue: () => "" });
 export const loadMerchantMatcher = Effect.gen(function* () {
+  const bundled = yield* MerchantCsv;
+  if (bundled) return yield* merchantMatcher(bundled);
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const catalogPath = yield* path.fromFileUrl(new URL("./merchants.csv", import.meta.url));

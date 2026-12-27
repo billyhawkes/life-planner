@@ -3,7 +3,7 @@ import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";
-import { DatabaseTest } from "@/db";
+import { DatabaseTest } from "@/db/test";
 import { localTimestampMillis } from "@/lib/planner-date";
 import { Tasks } from "./index";
 import { decodeTaskForm } from "./schema";
@@ -51,8 +51,8 @@ describe("Task validation", () => {
   });
 });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)(
-  "tasks PostgreSQL integration",
+describe(
+  "tasks SQLite integration",
   () => {
     it(
       "persists inbox tasks, schedules, completes idempotently, reopens, and deletes",

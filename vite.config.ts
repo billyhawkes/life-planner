@@ -2,14 +2,11 @@ import { NodePath } from "@effect/platform-node";
 import { DevToolsVite } from "@effect/ui-devtools/node";
 import tailwindcss from "@tailwindcss/vite";
 import { Effect, Path } from "effect";
-import { plugin as effectUi } from "effect/ui/html/HtmlServerVite";
 import { defineConfig } from "vite";
 
 // Keep the plugin's HMR hooks, but reuse the shared DevTools server.
 const { configureServer: _configureDevTools, ...hotReload } =
   DevToolsVite.plugin({ overlay: false });
-
-process.env.TZ ??= "America/New_York";
 
 const sourceDirectory = Effect.runSync(
   Path.Path.use((path) =>
@@ -21,7 +18,6 @@ export default defineConfig({
   plugins: [
     hotReload,
     tailwindcss(),
-    effectUi({ entry: "/src/server.vite.ts" }),
   ],
   resolve: {
     alias: { "@": sourceDirectory },

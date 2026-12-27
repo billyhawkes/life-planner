@@ -1,56 +1,27 @@
-import { Assets, S3Credentials, S3Endpoint } from "@krak-stack/registry/assets";
-import { assetWorkflowsLayer } from "@krak-stack/registry/assets/workflows";
-import { Config, Effect, Layer, Option, String } from "effect";
-import { FetchHttpClient } from "effect/http";
-import { postgresLayer } from "@/db";
-import { workflowEngine } from "@/services/workflow";
+import { Context, Effect, type Stream } from "effect";
+import { SqlClient } from "effect/sql";
 
-const s3Credentials = Config.all({
-  accessKeyId: Config.Redacted("AWS_ACCESS_KEY_ID"),
-  secretAccessKey: Config.Redacted("AWS_SECRET_ACCESS_KEY"),
-  sessionToken: Config.option(Config.Redacted("AWS_SESSION_TOKEN")).pipe(
-    Config.map(Option.getOrUndefined),
-  ),
-  region: Config.NonEmptyString("AWS_REGION").pipe(
-    Config.orElse(() => Config.NonEmptyString("AWS_DEFAULT_REGION")),
-  ),
-  expiration: Config.option(Config.Date("AWS_CREDENTIAL_EXPIRATION")).pipe(
-    Config.map(Option.map((date) => date.getTime())),
-  ),
+export class AssetStore extends Context.Service<AssetStore, {
+  get: (id: string) => Effect.Effect<Stream.Stream<Uint8Array, unknown> | null, unknown>;
+  put: (id: string, data: ArrayBuffer) => Effect.Effect<void, unknown>;
+  remove: (id: string) => Effect.Effect<void, unknown>;
+}>()("AssetStore") {}
+
+export interface Asset {
+  id: string;
+  name: string;
+  mimeType: string;
+  byteSize: number;
+  checksum: string;
+  createdAt: string;
+  updatedAt: string;
+  published: number;
+}
+
+export const getAsset = Effect.fn("Assets.get")(function* (id: string, pending = false) {
+  const sql = yield* SqlClient.SqlClient;
+  const [row] = yield* sql<Asset>`SELECT id, name, mime_type AS mimeType, byte_size AS byteSize,
+    checksum, created_at AS createdAt, updated_at AS updatedAt, published
+    FROM assets WHERE id = ${id} AND (published OR ${Number(pending)})`;
+  return row;
 });
-
-const assetsS3 = Layer.mergeAll(
-  Layer.effect(
-    S3Credentials,
-    s3Credentials.pipe(
-      Config.map(({ expiration, ...credentials }) =>
-        Effect.succeed({
-          ...credentials,
-          ...(Option.isSome(expiration) ? { expiration: expiration.value } : {}),
-        }),
-      ),
-    ),
-  ),
-  Layer.effect(
-    S3Endpoint,
-    Config.option(Config.String("AWS_ENDPOINT_URL")).pipe(
-      Config.map((endpoint) => Effect.succeed(Option.getOrUndefined(endpoint))),
-    ),
-  ),
-  FetchHttpClient.layer,
-);
-
-export const assetsDatabase = (variable: "DATABASE_URL" | "TEST_DATABASE_URL") =>
-  postgresLayer(variable, {
-    transformQueryNames: String.camelToSnake,
-    transformResultNames: String.snakeToCamel,
-    transformJson: false,
-  });
-
-export const assetsRuntime = (database: "DATABASE_URL" | "TEST_DATABASE_URL") =>
-  assetWorkflowsLayer.pipe(
-    // Keep workflow handlers registered so indexing jobs queued before the upgrade can settle.
-    Layer.provideMerge(Assets.layer.pipe(Layer.provide(assetsS3))),
-    Layer.provideMerge(workflowEngine(database)),
-    Layer.provide(assetsDatabase(database)),
-  );

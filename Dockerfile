@@ -1,29 +1,14 @@
-# syntax=docker/dockerfile:1
-FROM oven/bun:1.5.0 AS base
+# Alchemy builds the runtime image. This target verifies the application and
+# exports the client assets without requiring a Kubernetes cluster.
+FROM oven/bun:1.5.0 AS build
 WORKDIR /app
-
-FROM base AS manifests
 COPY package.json bun.lock bunfig.toml ./
-
-FROM manifests AS production-deps
-RUN bun install --frozen-lockfile --production --omit peer
-
-FROM manifests AS build
 RUN bun install --frozen-lockfile
 COPY tsconfig.json vite.config.ts index.html ./
 COPY src ./src
-COPY scripts/*.ts ./scripts/
 COPY public ./public
-RUN bun run build
+COPY scripts ./scripts
+RUN bun check && bun run test:backend
 
-FROM base AS runtime
-# Keep dependencies in a layer that can be reused when only app code changes.
-COPY --link --from=production-deps /app/node_modules ./node_modules
-COPY --link --from=build /app/dist ./
-COPY --link --from=build /app/planner ./planner
-USER bun
-ENV PORT=3000
-ENV NODE_ENV=production
-ENV TZ=America/New_York
-EXPOSE 3000
-CMD ["./planner"]
+FROM scratch AS client
+COPY --from=build /app/dist/client /

@@ -14,9 +14,10 @@ export const PlannerMonth = Schema.String.check(
 ).annotate({ identifier: "PlannerMonth" });
 
 export const defaultPlannerTimeZone = "America/New_York";
+export const plannerZone = DateTime.zoneMakeNamedUnsafe(defaultPlannerTimeZone);
 
 export const inLocalZone = (instant: DateTime.DateTime.Input) =>
-  DateTime.setZone(DateTime.makeUnsafe(instant), DateTime.zoneMakeLocal());
+  DateTime.setZone(DateTime.makeUnsafe(instant), plannerZone);
 
 export const localDay = (instant: DateTime.DateTime.Input) =>
   DateTime.formatIsoDate(inLocalZone(instant));
@@ -38,7 +39,7 @@ export const formatCalendarDay = (day: string, options: Intl.DateTimeFormatOptio
 export const parseLocalTimestamp = (value: string): Option.Option<DateTime.DateTime> =>
   /^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value)
     ? DateTime.makeZoned(value, {
-        timeZone: DateTime.zoneMakeLocal(),
+        timeZone: plannerZone,
         adjustForTimeZone: true,
       })
     : DateTime.make(value);

@@ -1,7 +1,6 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { DatabaseLive, DatabaseTest } from "@/db";
 import { Goal, GoalDataError, GoalId, GoalPayload } from "./schema";
 
 const databaseError = (cause: unknown) =>
@@ -91,6 +90,4 @@ export class Goals extends Context.Service<Goals>()("Goals", {
   }),
 }) {
   static readonly baseLayer = Layer.effect(this, this.make);
-  static readonly layer = this.baseLayer.pipe(Layer.provide(DatabaseLive));
-  static readonly testLayer = this.baseLayer.pipe(Layer.provide(DatabaseTest));
 }

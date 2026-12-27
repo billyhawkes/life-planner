@@ -3,7 +3,7 @@ import { Clock, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";
-import { DatabaseTest } from "@/db";
+import { DatabaseTest } from "@/db/test";
 import { Timeline } from "./index";
 import {
   blockMinutes,
@@ -17,7 +17,7 @@ import { decodeBlockForm, decodeProjectForm } from "./schema";
 
 describe("Time validation", () => {
   it("warns at daily and weekly maximums, but not minimums or unset targets", () => {
-    const now = new Date("2026-01-08T12:00:00").getTime();
+    const now = instantMillis("2026-01-08T17:00:00Z");
     const label = {
       id: "work",
       name: "Work",
@@ -31,7 +31,7 @@ describe("Time validation", () => {
         id: "today",
         referenceId: "work",
         referenceType: "project" as const,
-        startTime: new Date("2026-01-08T11:00:00").toISOString(),
+        startTime: "2026-01-08T16:00:00.000Z",
         endTime: null,
         notes: "",
       },
@@ -41,8 +41,8 @@ describe("Time validation", () => {
     const previous = {
       ...blocks[0]!,
       id: "previous",
-      startTime: new Date("2026-01-07T11:00:00").toISOString(),
-      endTime: new Date("2026-01-07T12:00:00").toISOString(),
+      startTime: "2026-01-07T16:00:00.000Z",
+      endTime: "2026-01-07T17:00:00.000Z",
     };
     expect(maximumWarning(label, [...blocks, previous], now)).toContain(
       "daily and weekly maximum",
@@ -143,8 +143,8 @@ describe("Time validation", () => {
       id: "one",
       referenceId: "work",
       referenceType: "project" as const,
-      startTime: new Date("2026-01-01T23:00").toISOString(),
-      endTime: new Date("2026-01-02T01:00").toISOString(),
+      startTime: "2026-01-01T23:00:00-05:00",
+      endTime: "2026-01-02T01:00:00-05:00",
       notes: "",
     };
     const now = instantMillis(block.endTime);
@@ -155,7 +155,7 @@ describe("Time validation", () => {
       blockMinutes(
         { ...block, endTime: null },
         "2026-01-02",
-        new Date("2026-01-02T02:00").getTime(),
+        instantMillis("2026-01-02T02:00:00-05:00"),
       ),
     ).toBe(120);
     expect(dayRange("2026-01-01").end).toBe(dayRange("2026-01-02").start);
@@ -224,8 +224,8 @@ describe("Time validation", () => {
       id: "crossing",
       referenceId: "work",
       referenceType: "project" as const,
-      startTime: new Date("2026-01-04T23:00").toISOString(),
-      endTime: new Date("2026-01-05T01:00").toISOString(),
+      startTime: "2026-01-04T23:00:00-05:00",
+      endTime: "2026-01-05T01:00:00-05:00",
       notes: "",
     };
     const now = instantMillis(crossing.endTime);
@@ -235,14 +235,14 @@ describe("Time validation", () => {
       weeklyMinutes(
         [{ ...crossing, endTime: null }],
         "2026-01-05",
-        new Date("2026-01-05T02:00").getTime(),
+        instantMillis("2026-01-05T02:00:00-05:00"),
       ),
     ).toBe(120);
   });
 });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)(
-  "timeline PostgreSQL integration",
+describe(
+  "timeline SQLite integration",
   () => {
     it(
       "persists edits, rejects overlaps, and starts, stops, or cancels timers",
@@ -278,7 +278,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             };
             yield* sql.withTransaction(
               Effect.gen(function* () {
-                yield* sql`SET LOCAL TIME ZONE 'Pacific/Honolulu'`;
                 yield* timeline.saveBlock({ payload: localPayload });
               }),
             );
@@ -286,15 +285,14 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
               (row) => row.referenceId === label.id,
             )!;
             expect(localBlock.startTime).toBe(
-              new Date(localPayload.startTime).toISOString(),
+              instantIso(instantMillis(`${localPayload.startTime}-05:00`)),
             );
             expect(localBlock.endTime).toBe(
-              new Date(localPayload.endTime).toISOString(),
+              instantIso(instantMillis(`${localPayload.endTime}-05:00`)),
             );
 
             yield* sql.withTransaction(
               Effect.gen(function* () {
-                yield* sql`SET LOCAL TIME ZONE 'Pacific/Honolulu'`;
                 yield* timeline.saveBlock({
                   id: localBlock.id,
                   payload: {

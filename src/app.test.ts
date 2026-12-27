@@ -1,12 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { Clock, DateTime, Effect, Layer, Stream } from "effect";
+import { Clock, DateTime, Effect, FileSystem, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
-import { applicationRoutes } from "@/app";
-import { DatabaseTest } from "@/db";
-import { pageRoutes } from "@/http";
+import { DatabaseTest } from "@/db/test";
+import { apiRoutes, pageRoutes } from "@/http";
 import { Budgets } from "@/services/budgets";
 import { Goals } from "@/services/goals";
 import { Habits } from "@/services/habits";
@@ -33,7 +32,7 @@ it("serves Workouts instead of the retired Stats and Menu pages", async () => {
   }
 });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
+describe("Planner HTTP", () => {
   it("serves the client shell and saves planner data through the JSON API", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
@@ -56,8 +55,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
             sql`DELETE FROM workouts WHERE activity_type = ${fixture}`,
           ]).pipe(Effect.orDie),
         );
+        const fs = yield* FileSystem.FileSystem;
+        const page = HttpServerResponse.html(yield* fs.readFileString("dist/client/index.html"));
         const web = HttpRouter.toWebHandler(
-          applicationRoutes(new URL("../dist/client/", import.meta.url)).pipe(
+          Layer.merge(apiRoutes, pageRoutes(page)).pipe(
             HttpRouter.provideRequest(
               Layer.mergeAll(
                 Layer.succeed(SqlClient.SqlClient, sql),
@@ -117,21 +118,11 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)("Planner HTTP", () => {
         ]) {
           expect((yield* request(route)).status).toBe(404);
         }
-        expect(
-          (yield* request("/planner-ui.js")).headers.get("content-type"),
-        ).toContain("text/javascript");
-        const plannerStyles = yield* request("/planner.css");
-        expect(plannerStyles.status).toBe(200);
-        expect(plannerStyles.headers.get("content-type")).toContain("text/css");
-        const css = yield* Effect.promise(() => plannerStyles.text());
+        const css = yield* fs.readFileString("dist/client/planner.css");
         expect(css).toContain(".bg-sidebar");
         expect(css).toMatch(
           /height:calc\(var\(--timeline-hours\)\s*\*\s*2\.65rem\)/,
         );
-        expect((yield* request("/manifest.webmanifest")).status).toBe(200);
-        expect(
-          (yield* request("/service-worker.js")).headers.get("cache-control"),
-        ).toBe("no-cache");
         expect((yield* request("/api/health")).status).toBe(200);
         expect((yield* request("/api/docs")).status).toBe(200);
 

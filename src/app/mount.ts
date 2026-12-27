@@ -29,9 +29,7 @@ export const mountPlanner = (devTools: Layer.Layer<never> = Layer.empty) => {
         Effect.map(Clock.currentTimeMillis, (now) => ({
           ...props,
           now,
-          timeZone:
-            document.documentElement.dataset.plannerTimeZone ??
-            defaultPlannerTimeZone,
+          timeZone: defaultPlannerTimeZone,
           theme: readTheme(window),
         })),
       ),

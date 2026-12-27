@@ -1,107 +1,114 @@
-import { CurrentActor } from "@krak-stack/registry/access";
-import { Assets, AssetsAccess } from "@krak-stack/registry/assets";
-import { Config, Effect, Layer, Schema } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { assetsRuntime } from "./index";
-import { assetsPath } from "@/routes/assets/route";
+import { AssetIdsPayloadSchema, AssetRenamePayloadSchema, AssetUploadPayloadSchema, AssetUploadSizeSchema } from "@krak-stack/registry/assets/schema";
+import { Effect, Layer, Schema } from "effect";
+import { Digest } from "effect/crypto";
+import { HttpRouter, HttpServerRequest, HttpServerResponse as Response } from "effect/http";
+import { SqlClient } from "effect/sql";
 import { budgetIntakeRoutes } from "@/services/budgets/api.builder";
-import { Budgets } from "@/services/budgets";
-import { budgetImportWorkflowLayer } from "@/services/budgets/workflows";
-import { DatabaseLive, DatabaseTest } from "@/db";
+import { AssetStore, getAsset, type Asset } from "./index";
 
-const browserHeaders = {
-  "cache-control": "private, no-store",
-  "referrer-policy": "no-referrer",
-  "x-frame-options": "DENY",
-};
-const permissions = AssetsAccess.permissionsForRoles(["owner"]);
-const actor: CurrentActor = {
-  actor: {
-    type: "user",
-    userId: "planner-owner",
-    organizationId: "life-planner",
-    roles: ["owner"],
-  },
-  organizationId: "life-planner",
-  permissions: new Set(
-    [...permissions].filter(
-      (permission) => permission !== AssetsAccess.qualify("asset:update"),
-    ),
-  ),
-};
-const renameActor: CurrentActor = { ...actor, permissions };
+const upload = Schema.Struct({
+  ...AssetUploadPayloadSchema.fields,
+  ...AssetRenamePayloadSchema.fields,
+  checksum: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
+  byteSize: AssetUploadSizeSchema,
+  mimeType: Schema.String.check(Schema.isPattern(/^[\w.+-]+\/[\w.+-]+$/)),
+});
+const empty = (status: number) => Response.empty({ status });
+const assetRequest = Effect.gen(function* () {
+  const req = yield* HttpServerRequest.HttpServerRequest;
+  const { pathname, searchParams } = new URL(req.url, "http://localhost");
+  const [, id, action] = /^\/api\/assets\/([a-f0-9-]+)(?:\/(file|upload|complete))?$/.exec(pathname) ?? [];
+  const sql = yield* SqlClient.SqlClient;
+  const store = yield* AssetStore;
+  const now = new Date().toISOString();
+  if (pathname === "/api/assets") {
+    if (req.method === "GET") {
+      const rows = yield* sql<Pick<Asset, "id" | "name" | "mimeType" | "byteSize" | "createdAt" | "updatedAt">>`
+        SELECT id, name, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt, updated_at AS updatedAt
+        FROM assets WHERE published ORDER BY created_at DESC`;
+      const search = searchParams.get("search")?.toLowerCase() ?? "";
+      const kind = searchParams.get("kind");
+      const items = rows.filter((row) => {
+        const category = row.mimeType.startsWith("image/") ? "image" : row.mimeType.startsWith("video/") ? "video"
+          : row.mimeType === "text/vtt" ? "caption" : "document";
+        return (!kind || category === kind) && row.name.toLowerCase().includes(search);
+      }).map((row) => ({ ...row, url: `/api/assets/${row.id}/file` }));
+      return Response.jsonUnsafe({ items, stats: { assetCount: rows.length,
+        storageUsedBytes: rows.reduce((sum, row) => sum + row.byteSize, 0) } });
+    }
+    if (req.method === "POST") {
+      const input = yield* Schema.decodeUnknownEffect(upload)(yield* req.json);
+      if (input.assetId) return empty(403);
+      const assetId = crypto.randomUUID();
+      yield* sql`INSERT INTO assets(id,name,mime_type,byte_size,checksum,created_at,updated_at)
+        VALUES (${assetId},${input.name},${input.mimeType},${input.byteSize},${input.checksum},${now},${now})`;
+      return Response.jsonUnsafe({ assetId, uploadUrl: `/api/assets/${assetId}/upload`, contentType: input.mimeType });
+    }
+    if (req.method === "DELETE") {
+      const { ids } = yield* Schema.decodeUnknownEffect(AssetIdsPayloadSchema)(yield* req.json);
+      const deletedIds = [];
+      const failures = [];
+      for (const key of ids) {
+        const [deleted] = yield* sql`DELETE FROM assets WHERE id = ${key}
+          AND NOT EXISTS (SELECT 1 FROM budget_accounts WHERE logo_asset_id = ${key}) RETURNING id`;
+        if (!deleted) failures.push({ id: key, reason: (yield* getAsset(key)) ? "in_use" : "not_found" });
+        else {
+          yield* store.remove(key);
+          deletedIds.push(key);
+        }
+      }
+      return Response.jsonUnsafe({ deletedIds, failures });
+    }
+    return empty(405);
+  }
+  if (!id) return empty(404);
+  const asset = yield* getAsset(id, true);
+  if (!asset) return empty(404);
+  if (action === "upload" && req.method === "PUT") {
+    if (asset.published) return empty(403);
+    if (Number(req.headers["content-length"]) !== asset.byteSize) return empty(400);
+    const bytes = yield* req.arrayBuffer;
+    const hash = yield* Digest.Digest.use((d) => d.digestHex(Digest.sha256, new Uint8Array(bytes)))
+      .pipe(Effect.provide(Digest.layerWebCrypto));
+    if (hash !== asset.checksum || bytes.byteLength !== asset.byteSize) return empty(400);
+    yield* store.put(id, bytes);
+    yield* sql`UPDATE assets SET published = 1 WHERE id = ${id}`;
+    return empty(204);
+  }
+  const state = { assetId: id, uploadStatus: asset.published ? "published" : "pending" };
+  if (!action && req.method === "GET") return Response.jsonUnsafe(state);
+  if (!asset.published) return empty(404);
+  if (action === "complete" && req.method === "POST")
+    return Response.text(`event: message\ndata: ${JSON.stringify(state)}\n\n`, { contentType: "text/event-stream" });
+  if (!action && req.method === "PATCH") {
+    const { name } = yield* Schema.decodeUnknownEffect(AssetRenamePayloadSchema)(yield* req.json);
+    yield* sql`UPDATE assets SET name = ${name}, updated_at = ${now} WHERE id = ${id}`;
+    return empty(204);
+  }
+  if (action === "file" && req.method === "GET") {
+    const body = yield* store.get(id);
+    if (!body) return empty(404);
+    const inline = /^(image\/(png|jpeg|gif|webp)|video\/(mp4|webm)|application\/pdf)$/.test(asset.mimeType)
+      && !searchParams.has("download");
+    return Response.stream(body, { contentType: asset.mimeType, contentLength: asset.byteSize, headers: {
+      "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(asset.name)}`,
+      "content-security-policy": "default-src 'none'; sandbox",
+      "x-content-type-options": "nosniff",
+    } });
+  }
+  return empty(405);
+}).pipe(Effect.catch((error) => Effect.succeed(empty(Schema.isSchemaError(error) ? 400 : 500))));
 
-// The private origin relies on Cloudflare Access for authentication.
-const protectIntake = (origin: string) =>
-  HttpRouter.middleware<{ provides: CurrentActor }>()((next) =>
-    Effect.gen(function* () {
-      const request = yield* HttpServerRequest.HttpServerRequest;
-      if (
-        request.method !== "GET" &&
-        request.method !== "HEAD" &&
-        request.headers.origin !== origin
-      )
-        return HttpServerResponse.empty({ status: 403, headers: browserHeaders });
-      const { route } = yield* HttpRouter.RouteContext;
-      // KrakStack shares update access between rename and replacement.
-      // Grant it only to the metadata endpoint; original files stay immutable.
-      const canRename = route.method === "PATCH" && route.path === "/api/assets/:assetId";
-      return yield* next.pipe(
-        Effect.provideService(CurrentActor, canRename ? renameActor : actor),
-        Effect.map(
-          HttpServerResponse.setHeaders({
-            ...browserHeaders,
-            "cache-control": "private, no-store, no-transform",
-          }),
-        ),
-      );
-    }),
-  ).layer;
-
-const site = Schema.URLFromString.check(
-  Schema.makeFilter((url) =>
-    url.protocol === "https:" ||
-    (url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)),
-  ),
-).annotate({ identifier: "IntakeSiteUrl" });
-
-export const intakeRoutes = (
-  page: HttpServerResponse.HttpServerResponse,
-  database: "DATABASE_URL" | "TEST_DATABASE_URL" = "DATABASE_URL",
-) =>
-  Layer.unwrap(
-    Config.Boolean("ASSETS_ENABLED").pipe(
-      Config.withDefault(false),
-      Effect.flatMap((enabled) =>
-        enabled
-          ? Effect.gen(function* () {
-              const url = yield* Config.schema(site, "SITE_URL");
-              return Layer.mergeAll(
-                HttpRouter.add("GET", assetsPath, page),
-                Assets.apiLayer(),
-                budgetIntakeRoutes,
-              ).pipe(
-                Layer.provide(protectIntake(url.origin)),
-                // Build the runner outside the browser middleware's context.
-                 HttpRouter.provideRequest(budgetImportWorkflowLayer.pipe(
-                   Layer.provide(Budgets.baseLayer.pipe(Layer.provide(
-                     database === "TEST_DATABASE_URL" ? DatabaseTest : DatabaseLive,
-                   ))),
-                   Layer.provideMerge(assetsRuntime(database)),
-                 )),
-              );
-            })
-          : Effect.succeed(
-              HttpRouter.add(
-                "GET",
-                assetsPath,
-                HttpServerResponse.text(
-                  "Document intake is disabled. See the planner README to enable it.",
-                  { status: 503, headers: browserHeaders },
-                ),
-              ),
-            ),
-      ),
-    ),
-  );
+export const intakeRoutes = (page: Response.HttpServerResponse, origin: string) => Layer.mergeAll(
+  HttpRouter.add("GET", "/assets", page),
+  HttpRouter.add("*", "/api/assets", assetRequest),
+  HttpRouter.add("*", "/api/assets/*", assetRequest),
+  budgetIntakeRoutes,
+).pipe(Layer.provide(HttpRouter.middleware()((next) => Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  if (request.method !== "GET" && request.method !== "HEAD" && request.headers.origin !== origin)
+    return empty(403);
+  return Response.setHeaders(yield* next, {
+    "cache-control": "private, no-store, no-transform", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+  });
+})).layer));

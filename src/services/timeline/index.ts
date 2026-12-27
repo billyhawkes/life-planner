@@ -2,7 +2,7 @@ import { SecureRandom } from "effect/crypto";
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { instantIso, instantMillis, localTimestampMillis } from "@/lib/planner-date";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { DatabaseLive, DatabaseTest } from "@/db";
+import { beginBatch } from "@/db/batch";
 import { maximumWarning } from "./helpers";
 import {
   BlockPayload,
@@ -41,15 +41,15 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       );
     const projectColumns = sql`id, title AS name, status, notes, goal_type AS "goalType",
       goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, icon, archived`;
+    const storedProject = Schema.Struct({ ...Project.fields, archived: Schema.BooleanFromBit });
     const projectList = SqlSchema.findAll({
       Request: TimelineListRequest,
-      Result: Project,
+      Result: storedProject,
       execute: () =>
         sql`SELECT ${projectColumns} FROM projects ORDER BY created_at, id`,
     });
     const blockTimes = sql`
-      to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime",
-      to_char(end_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "endTime"`;
+      start_time AS "startTime", end_time AS "endTime"`;
     const blockList = SqlSchema.findAll({
       Request: TimeBlockListRequest,
       Result: TimeBlock,
@@ -57,16 +57,16 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         sql`SELECT id, coalesce(task_id, label_id) AS "referenceId",
           CASE WHEN task_id IS NOT NULL THEN 'task' WHEN label_id IS NOT NULL THEN 'project' END AS "referenceType",
           ${blockTimes}, notes FROM time_blocks
-          WHERE NOT ${runningOnly ?? false} OR end_time IS NULL ORDER BY start_time`,
+          WHERE NOT ${Number(runningOnly ?? false)} OR end_time IS NULL ORDER BY start_time`,
     });
     const taskById = SqlSchema.findOneOption({
       Request: TimeId,
       Result: TimeId,
-      execute: ({ id }) => sql`SELECT id FROM tasks WHERE id = ${id} FOR KEY SHARE`,
+      execute: ({ id }) => sql`SELECT id FROM tasks WHERE id = ${id}`,
     });
     const labelById = SqlSchema.findOneOption({
       Request: TimeId,
-      Result: Project,
+      Result: storedProject,
       execute: ({ id }) =>
         sql`SELECT ${projectColumns} FROM projects WHERE id = ${id}`,
     });
@@ -92,27 +92,23 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       Result: TimeId,
       execute: ({ id, payload }) =>
         sql`SELECT id FROM time_blocks WHERE id <> ${id}
-          AND start_time < coalesce(${payload.endTime}::timestamptz, 'infinity'::timestamptz)
-          AND coalesce(end_time, 'infinity'::timestamptz) > ${payload.startTime}::timestamptz
+          AND start_time < coalesce(${payload.endTime}, 'infinity')
+          AND coalesce(end_time, 'infinity') > ${payload.startTime}
           AND NOT EXISTS (
-            SELECT 1 FROM time_blocks WHERE id = ${id} AND start_time = ${payload.startTime}::timestamptz
-              AND end_time IS NOT DISTINCT FROM ${payload.endTime}::timestamptz
+            SELECT 1 FROM time_blocks WHERE id = ${id} AND start_time = ${payload.startTime}
+              AND end_time IS NOT DISTINCT FROM ${payload.endTime}
           ) LIMIT 1`,
     });
-    const updateBlock = SqlSchema.findOneOption({
-      Request: TimelineBlockWrite,
-      Result: TimeId,
-      execute: ({ id, payload }) =>
+    const updateBlock = ({ id, payload }: typeof TimelineBlockWrite.Type) =>
         sql`UPDATE time_blocks SET label_id = ${payload.referenceType === "project" ? payload.referenceId : null},
           task_id = ${payload.referenceType === "task" ? payload.referenceId : null},
-          start_time = ${payload.startTime}::timestamptz, end_time = ${payload.endTime}::timestamptz,
-          notes = ${payload.notes} WHERE id = ${id} RETURNING id`,
-    });
+          start_time = ${payload.startTime}, end_time = ${payload.endTime},
+          notes = ${payload.notes} WHERE id = ${id}`;
     const runningBlockStart = SqlSchema.findOneOption({
       Request: TimelineListRequest,
       Result: RunningBlockStart,
       execute: () =>
-        sql`SELECT to_char(start_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startTime" FROM time_blocks WHERE end_time IS NULL`,
+        sql`SELECT start_time AS "startTime" FROM time_blocks WHERE end_time IS NULL`,
     });
     const deleteBlock = SqlSchema.findOneOption({
       Request: TimeId,
@@ -151,25 +147,21 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
     }, protect);
     const saveLabel = ({ id, payload }: { id?: string; payload: LabelPayload }) =>
       saveProject({ id, payload: { ...payload, goalType: payload.goalType ?? "minimum" } });
-    const lock = sql`SELECT pg_advisory_xact_lock(7319042)`;
     const removeLabel = Effect.fn("Timeline.removeLabel")(
       (input: { id: string }) =>
         protect(
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* lock;
+          Effect.gen(function* () {
               const removed = yield* archiveLabel(input);
               if (Option.isNone(removed))
                 return yield* fail("Project not found.");
             }),
-          ),
         ),
     );
     const saveBlock = Effect.fn("Timeline.saveBlock")(
       (input: { id?: string; payload: BlockPayload }) =>
         protect(
-          sql.withTransaction(
-            Effect.gen(function* () {
+          Effect.gen(function* () {
+              const commit = yield* beginBatch("timeline");
               const decoded = yield* Schema.decodeUnknownEffect(BlockPayload)(
                 input.payload,
               );
@@ -183,7 +175,6 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                     ? null
                     : instantIso(localTimestampMillis(decoded.endTime)),
               };
-              yield* lock;
               const { referenceId, referenceType } = payload;
               if (!input.id && referenceId === null)
                 return yield* fail("Choose a project or a task.");
@@ -205,26 +196,25 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                   "This block overlaps another block. Adjust its start or end time.",
                 );
               if (input.id) {
-                const updated = yield* updateBlock({ id: input.id, payload });
-                if (Option.isNone(updated))
+                const [existing] = yield* sql`SELECT id FROM time_blocks WHERE id = ${input.id}`;
+                if (!existing)
                   return yield* fail("Time block not found.");
+                yield* commit([updateBlock({ id: input.id, payload })]);
               } else {
-                yield* sql`INSERT INTO time_blocks (id, label_id, task_id, start_time, end_time, notes)
+                yield* commit([sql`INSERT INTO time_blocks (id, label_id, task_id, start_time, end_time, notes)
                   VALUES (${yield* random.uuidV7()},
                     ${referenceType === "project" ? referenceId : null},
                     ${referenceType === "task" ? referenceId : null},
-                    ${payload.startTime}::timestamptz, ${payload.endTime}::timestamptz, ${payload.notes})`;
+                    ${payload.startTime}, ${payload.endTime}, ${payload.notes})`]);
               }
             }),
-          ),
         ),
     );
     const start = Effect.fn("Timeline.start")(
       (input: typeof StartTimerPayload.Type) =>
         protect(
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* lock;
+          Effect.gen(function* () {
+              const commit = yield* beginBatch("timeline");
               const { referenceId, referenceType } = input;
               const clockTime = yield* Clock.currentTimeMillis;
               if (referenceType === "project") {
@@ -244,46 +234,36 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
                   ? Math.max(clockTime, instantMillis(running.value.startTime) + 1)
                   : clockTime,
               );
-              yield* sql`UPDATE time_blocks SET end_time = ${now}::timestamptz WHERE end_time IS NULL`;
-              yield* sql`INSERT INTO time_blocks (id, label_id, task_id, start_time)
+              yield* commit([sql`UPDATE time_blocks SET end_time = ${now} WHERE end_time IS NULL`,
+              sql`INSERT INTO time_blocks (id, label_id, task_id, start_time)
                 VALUES (${yield* random.uuidV7()}, ${referenceType === "project" ? referenceId : null},
-                  ${referenceType === "task" ? referenceId : null}, ${now}::timestamptz)`;
+                  ${referenceType === "task" ? referenceId : null}, ${now})`]);
             }),
-          ),
         ),
     );
     const stop = Effect.fn("Timeline.stop")((input: { id: string }) =>
       protect(
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* lock;
+        Effect.gen(function* () {
             const now = DateTime.formatIso(yield* DateTime.now);
-            yield* sql`UPDATE time_blocks SET end_time = greatest(${now}::timestamptz, start_time + interval '1 millisecond') WHERE id = ${input.id} AND end_time IS NULL`;
+            yield* sql`UPDATE time_blocks SET end_time = max(${now}, strftime('%Y-%m-%dT%H:%M:%fZ', start_time, '+0.001 seconds')) WHERE id = ${input.id} AND end_time IS NULL`;
           }),
-        ),
       ),
     );
     const removeBlock = Effect.fn("Timeline.removeBlock")(
       (input: { id: string }) =>
         protect(
-          sql.withTransaction(
-            Effect.gen(function* () {
-              yield* lock;
+          Effect.gen(function* () {
               const removed = yield* deleteBlock(input);
               if (Option.isNone(removed))
                 return yield* fail("Time block not found.");
             }),
-          ),
         ),
     );
     const cancel = Effect.fn("Timeline.cancel")((input: { id: string }) =>
       protect(
-        sql.withTransaction(
-          Effect.gen(function* () {
-            yield* lock;
+        Effect.gen(function* () {
             yield* sql`DELETE FROM time_blocks WHERE id = ${input.id} AND end_time IS NULL`;
           }),
-        ),
       ),
     );
     return {
@@ -303,6 +283,4 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
   }),
 }) {
   static readonly baseLayer = Layer.effect(this, this.make);
-  static readonly layer = this.baseLayer.pipe(Layer.provide(DatabaseLive));
-  static readonly testLayer = this.baseLayer.pipe(Layer.provide(DatabaseTest));
 }

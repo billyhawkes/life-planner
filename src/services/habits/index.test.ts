@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";
-import { DatabaseTest } from "@/db";
+import { DatabaseTest } from "@/db/test";
 import { Habits } from "./index";
 import { decodeCompletionForm, decodeHabitForm } from "./schema";
 
@@ -43,8 +43,8 @@ describe("habit form validation", () => {
   });
 });
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)(
-  "habits PostgreSQL integration",
+describe(
+  "habits SQLite integration",
   () => {
     it(
       "schedules daily from the start date and keeps idempotent completion isolated by habit and day",
@@ -130,7 +130,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toBe(true);
             const counts = yield* sql<{
               count: number;
-            }>`SELECT count(*)::integer AS count FROM habit_completions WHERE habit_id = ${first.id}`;
+            }>`SELECT count(*) AS count FROM habit_completions WHERE habit_id = ${first.id}`;
             expect(counts[0].count).toBe(1);
             expect(yield* habits.remove({ id: first.id })).toBe(true);
             expect(yield* habits.remove({ id: first.id })).toBe(false);
@@ -144,7 +144,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             ).toBe(true);
             const remainingCompletions = yield* sql<{
               count: number;
-            }>`SELECT count(*)::integer AS count FROM habit_completions WHERE habit_id = ${first.id}`;
+            }>`SELECT count(*) AS count FROM habit_completions WHERE habit_id = ${first.id}`;
             expect(remainingCompletions[0].count).toBe(0);
             const invalid = yield* habits
               .create({

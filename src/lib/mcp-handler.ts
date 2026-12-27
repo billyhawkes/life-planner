@@ -1,6 +1,5 @@
 import { Effect, Layer } from "effect";
 import { McpProtocol, McpServer } from "effect/ai";
-import { FetchHttpClient } from "effect/http";
 import { HttpApiAdapter } from "@krak-stack/registry/httpapi/adapter";
 import { makeHttpApiToolkit } from "@krak-stack/registry/httpapi/toolkit";
 
@@ -35,12 +34,11 @@ const exposedOperations = new Set([
 
 const adapterLayer = HttpApiAdapter.layer({
   api: LifePlannerApi,
-  baseUrl:
-    process.env.SITE_URL ?? `http://localhost:${process.env.PORT ?? 3000}`,
+  baseUrl: "http://planner",
   include: ({ operation }) =>
     operation.operationId !== undefined &&
     exposedOperations.has(operation.operationId),
-}).pipe(Layer.provide(FetchHttpClient.layer));
+});
 
 export const mcpLayer = Layer.effectDiscard(
   Effect.gen(function* () {

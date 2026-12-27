@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Effect } from "effect";
 import { McpServer } from "effect/ai";
-import { HttpRouter } from "effect/http";
+import { FetchHttpClient, HttpRouter } from "effect/http";
 
 import { mcpLayer } from "./mcp-handler";
 
@@ -11,7 +11,7 @@ describe("application MCP access", () => {
       Effect.gen(function* () {
         const server = yield* McpServer.McpServer;
         return server.tools.map(({ tool }) => tool);
-      }).pipe(Effect.provide(mcpLayer), Effect.provide(HttpRouter.layer)),
+      }).pipe(Effect.provide(mcpLayer), Effect.provide(HttpRouter.layer), Effect.provide(FetchHttpClient.layer)),
     );
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "habits_completeHabit",

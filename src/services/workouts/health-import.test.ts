@@ -28,7 +28,7 @@ const read = (blob: Blob) =>
       const path = `${directory}/export.zip`;
       const bytes = yield* Effect.promise(() => blob.bytes());
       yield* fs.writeFile(path, bytes);
-      return yield* readHealthArchive({ path });
+      return yield* readHealthArchive(fs.stream(path));
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
   );
 

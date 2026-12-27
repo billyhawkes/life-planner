@@ -41,7 +41,7 @@ export const WorkoutsApiGroup = HttpApiGroup.make("workouts")
   .add(
     HttpApiEndpoint.post("importArchive", "/api/workouts/archive", {
       payload: HealthImportPayload.pipe(
-        HttpApiSchema.asMultipart({ maxFileSize: 2 * 1024 ** 3 }),
+        HttpApiSchema.asMultipartStream({ maxFileSize: 2 * 1024 ** 3 }),
       ),
       success: WorkoutImportResult,
       error: [HttpApiError.BadRequest, HttpApiError.InternalServerError],

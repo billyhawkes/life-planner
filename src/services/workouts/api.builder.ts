@@ -1,4 +1,4 @@
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Option, Stream } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
 import { instantIso } from "@/lib/planner-date";
@@ -38,11 +38,15 @@ export const workoutsHandler = HttpApiBuilder.group(
       )
       .handle("importArchive", ({ payload }) =>
         Effect.gen(function* () {
-          if (!payload.archive?.name.toLowerCase().endsWith(".zip"))
-            return yield* new HttpApiError.BadRequest({});
-          const workouts = yield* readHealthArchive(payload.archive).pipe(
+          const parsed = yield* payload.pipe(
+            Stream.mapEffect((part) => part._tag === "File" && part.key === "archive" && part.name.toLowerCase().endsWith(".zip")
+              ? readHealthArchive(part.content).pipe(Effect.mapError(() => new HttpApiError.BadRequest({})))
+              : Effect.fail(new HttpApiError.BadRequest({}))),
+            Stream.runHead,
             Effect.mapError(() => new HttpApiError.BadRequest({})),
           );
+          if (Option.isNone(parsed)) return yield* new HttpApiError.BadRequest({});
+          const workouts = parsed.value;
           const service = yield* Workouts;
           return yield* service
             .import(workouts)

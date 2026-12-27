@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Schema, Stream } from "effect";
+import { Effect, Option, Schema, Stream } from "effect";
 import { Zip } from "effect/encoding";
 import { parseWorkout, workoutBlocks } from "./health-xml";
 import { WorkoutDataError, WorkoutIndex, type Workout } from "./schema";
@@ -6,8 +6,7 @@ import { WorkoutDataError, WorkoutIndex, type Workout } from "./schema";
 const maxUncompressedBytes = 4 * 1024 ** 3;
 
 export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
-  function* ({ path }: { readonly path: string }) {
-    const fs = yield* FileSystem.FileSystem;
+  function* (archive: Stream.Stream<Uint8Array, unknown>) {
     let uncompressedBytes = 0;
     const sizeError = () =>
       new WorkoutDataError({
@@ -29,7 +28,7 @@ export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
       });
       for (const xml of extracted) workouts.push(yield* parseWorkout(xml));
     });
-    const found = yield* fs.stream(path).pipe(
+    const found = yield* archive.pipe(
       Stream.pipeThroughChannel(Zip.decode()),
       Stream.mapEffect(
         Effect.fnUntraced(function* ({ header, body }) {

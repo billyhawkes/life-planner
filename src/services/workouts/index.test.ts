@@ -2,8 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Clock, DateTime, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";
-import { DatabaseTest } from "@/db";
-import { migrate } from "@/db/migrations";
+import { DatabaseTest } from "@/db/test";
 import { Workouts } from "./index";
 
 const TestLive = Workouts.baseLayer.pipe(
@@ -11,8 +10,8 @@ const TestLive = Workouts.baseLayer.pipe(
   Layer.provideMerge(BunServices.layer),
 );
 
-describe.skipIf(!process.env.TEST_DATABASE_URL)(
-  "workouts PostgreSQL integration",
+describe(
+  "workouts SQLite integration",
   () => {
     it("loads all training history and optionally filters by time", () =>
       Effect.runPromise(
@@ -48,55 +47,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
           expect(filtered).toEqual(all.slice(-8));
         }).pipe(Effect.scoped, Effect.provide(TestLive)),
       ));
-
-    it(
-      "adopts a legacy text-date table without deleting existing workouts",
-      () =>
-        Effect.runPromise(
-          Effect.gen(function* () {
-            const sql = yield* SqlClient.SqlClient;
-            const schema = `migration_test_${crypto.randomUUID().replaceAll("-", "")}`;
-            yield* sql`CREATE SCHEMA ${sql(schema)}`;
-            yield* Effect.addFinalizer(() =>
-              sql`DROP SCHEMA ${sql(schema)} CASCADE`.pipe(Effect.orDie),
-            );
-            yield* sql.withTransaction(
-              Effect.gen(function* () {
-                yield* sql`SET LOCAL search_path TO ${sql(schema)}`;
-                // The fixture's outer transaction isolates search_path. Avoid the
-                // migrator's missing-table probe aborting that enclosing transaction.
-                yield* sql`CREATE TABLE effect_sql_migrations (
-            migration_id INTEGER PRIMARY KEY, name TEXT NOT NULL,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-          )`;
-                yield* sql`CREATE TABLE workouts (LIKE public.workouts INCLUDING ALL)`;
-                yield* sql`ALTER TABLE workouts ALTER COLUMN start_date TYPE TEXT, ALTER COLUMN end_date TYPE TEXT`;
-                yield* sql`INSERT INTO workouts (id, activity_type, status, start_date, end_date, duration_minutes, source_name, notes)
-        VALUES ('legacy', 'Running', 'completed', '2026-07-22T09:00:00-04:00', '2026-07-22T09:30:00-04:00', 30, 'Apple Watch', 'Preserve me')`;
-                yield* migrate;
-                yield* migrate;
-                const rows = yield* sql<{
-                  id: string;
-                  notes: string;
-                  date_type: string;
-                }>`SELECT id, notes, pg_typeof(start_date)::text AS date_type FROM workouts`;
-                expect(rows).toEqual([
-                  {
-                    id: "legacy",
-                    notes: "Preserve me",
-                    date_type: "timestamp with time zone",
-                  },
-                ]);
-              }),
-            );
-          }).pipe(
-            Effect.scoped,
-            Effect.provide(DatabaseTest),
-            Effect.provide(BunServices.layer),
-          ),
-        ),
-      15000,
-    );
 
     it("matches a planned activity to its Apple Health name", () =>
       Effect.runPromise(
@@ -199,7 +149,6 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)(
             expect(selectedWeek.days[0]?.date).toBe("2025-12-29");
             expect(selectedWeek.days[6]?.date).toBe("2026-01-04");
             expect(selectedWeek.total).toBe(0);
-            yield* migrate;
             expect(
               (yield* service.list({ activityType })).map((row) => row.id),
             ).toContain(plan.id);

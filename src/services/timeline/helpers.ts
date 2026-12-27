@@ -1,11 +1,11 @@
-import { inLocalZone, localDay, localTimestampMillis, mondayOf, PlannerDay } from "@/lib/planner-date";
+import { inLocalZone, localDay, localTimestampMillis, mondayOf, PlannerDay, plannerZone } from "@/lib/planner-date";
 import { DateTime, Schema } from "effect";
 import type { TimeBlock, TimeLabel } from "./schema";
 
 export const selectedDay = (value: string | undefined, today: string) =>
   Schema.is(PlannerDay)(value) ? value : today;
 export const dayRange = (day: string, timeZone?: string) => {
-  const zone = timeZone ?? DateTime.zoneMakeLocal();
+  const zone = timeZone ?? plannerZone;
   const midnight = (date: string) =>
     DateTime.makeZonedUnsafe(`${date}T00:00`, {
       timeZone: zone,

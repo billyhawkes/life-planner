@@ -1,5 +1,7 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { SqlClient, SqlSchema } from "effect/sql";
+import { beginBatch } from "@/db/batch";
+import { BudgetImportResult } from "./schema";
 import { BudgetAccount, BudgetAccountId, type BudgetConfirmation, BudgetImportError, type BudgetMatch, type BudgetPreview, BudgetRow, BudgetTransaction, NewBudgetAccount, UpdateBudgetAccountRequest } from "./schema";
 import { loadMerchantMatcher, suggestBudgetDefaults } from "./categories";
 
@@ -43,7 +45,7 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
       Request: NewBudgetAccount,
       Result: BudgetAccount,
       execute: ({ name, notes, url, logoAssetId }) => sql`
-        INSERT INTO budget_accounts (name, notes, url, logo_asset_id) VALUES (${name}, ${notes}, ${url}, ${logoAssetId})
+        INSERT INTO budget_accounts (id, name, notes, url, logo_asset_id) VALUES (${crypto.randomUUID()}, ${name}, ${notes}, ${url}, ${logoAssetId})
         ON CONFLICT (lower(name)) DO NOTHING
         RETURNING id, name, notes, url, logo_asset_id AS "logoAssetId"
       `,
@@ -70,49 +72,51 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
       return account.value;
     });
     const transactions = sql`
-      SELECT t.id, t.posted_date::text AS date, t.description, t.amount_cents AS cents,
+      SELECT t.id, t.posted_date AS date, t.description, t.amount_cents AS cents,
         t.type, t.categories, a.name AS account, a.logo_asset_id AS "accountLogoAssetId"
       FROM budget_transactions t
       JOIN budget_accounts a ON a.id = t.account_id
     `;
+    const storedTransaction = Schema.Struct({ ...BudgetTransaction.fields,
+      categories: Schema.fromJsonString(BudgetTransaction.fields.categories) });
     const list = SqlSchema.findAll({
       Request: Empty,
-      Result: BudgetTransaction,
+      Result: storedTransaction,
       execute: () => sql`${transactions} ORDER BY t.posted_date DESC, t.id`,
     });
     const listAccount = SqlSchema.findAll({
       Request: AccountRequest,
-      Result: BudgetTransaction,
+      Result: storedTransaction,
       execute: ({ accountId }) => sql`${transactions} WHERE t.account_id = ${accountId} ORDER BY t.id`,
+    });
+    const receipt = Effect.fn("Budgets.receipt")(function* (input: typeof BudgetConfirmation.Type) {
+      const id = `${input.accountId}:${input.confirmationId}`;
+      const [row] = yield* sql<{result: string}>`SELECT result FROM budget_receipts WHERE id = ${id}`;
+      if (!row) return;
+      const saved = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
+        selection: Schema.String, result: BudgetImportResult,
+      })))(row.result);
+      if (saved.selection !== JSON.stringify(input)) return yield* new BudgetImportError({
+        message: "This confirmation already saved a different selection. Preview the statement again.",
+      });
+      return saved.result;
     });
     const applyImport = Effect.fn("Budgets.applyImport")((
       input: typeof BudgetConfirmation.Type,
       sourceRows: readonly (typeof BudgetRow.Type)[],
     ) =>
-      sql.withTransaction(Effect.gen(function* () {
-        // Confirmations for one account must check for matches after earlier writes commit.
-        const [account] = yield* sql`SELECT id FROM budget_accounts WHERE id = ${input.accountId} FOR UPDATE`;
-        if (!account) return yield* new BudgetImportError({ message: "Choose an existing budget account." });
-        const { accountId, confirmationId, rows } = input;
+      Effect.gen(function* () {
+        const { accountId, confirmationId } = input;
+        const commit = yield* beginBatch(`budget:${accountId}`);
+        const previous = yield* receipt(input);
+        if (previous) return previous;
+        yield* requireAccount(accountId);
         const saved = yield* listAccount({ accountId });
         const matches = matchesByKey(saved);
-        const savedIds = new Set(saved.map(({ id }) => id));
-        // The workflow can replay after the SQL commit but before recording the
-        // activity result. Stable IDs protect even forced duplicate inserts.
-        const insertIds = new Map((yield* sql<{ sourceIndex: number; id: string }>`
-          SELECT source_index AS "sourceIndex",
-            (substr(hash, 1, 12) || '8' || substr(hash, 14, 3) || '8' || substr(hash, 18, 15))::uuid AS id
-          FROM unnest(${rows.filter((row) => !row.updateMatch && !row.updateMatches).map(({ sourceIndex }) => sourceIndex)}::int[])
-            AS source(source_index)
-          CROSS JOIN LATERAL (SELECT encode(sha256(convert_to(
-            ${`${accountId}:${confirmationId}:`} || source_index::text, 'UTF8'
-          )), 'hex') AS hash) AS digest
-        `).map(({ sourceIndex, id }) => [sourceIndex, id] as const));
         const occurrences = rowOccurrences(sourceRows);
         const updates = new Map<string, { id: string; type: typeof BudgetRow.Type.type; categories: string[] }>();
         const inserts = [];
         let skipped = 0;
-        let alreadyInserted = 0;
         for (const row of input.rows) {
           const candidates = matches.get(budgetRowKey(row)) ?? [];
           const categories = [...new Set(row.categories)];
@@ -132,29 +136,26 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
                updates.set(expected.id, { id: expected.id, type: row.type, categories });
              }
            } else {
-             const id = insertIds.get(row.sourceIndex);
-             if (!id) return yield* new BudgetImportError({ message: "Selected transactions no longer match the asset. Preview it again." });
-             if (savedIds.has(id)) alreadyInserted++;
-             else if (candidates.length >= occurrences[row.sourceIndex] && !row.allowDuplicate) skipped++;
+              const id = crypto.randomUUID();
+              if (candidates.length >= occurrences[row.sourceIndex] && !row.allowDuplicate) skipped++;
              else inserts.push({
                id, posted_date: row.date, description: row.description, amount_cents: row.cents, type: row.type, categories,
              });
           }
         }
-        if (updates.size > 0) yield* sql`
-          UPDATE budget_transactions t SET type = row.type, categories = row.categories
-          FROM jsonb_to_recordset(${JSON.stringify([...updates.values()])}::jsonb)
-            AS row(id uuid, type text, categories text[])
-          WHERE t.account_id = ${input.accountId} AND t.id = row.id
-        `;
-        if (inserts.length > 0) yield* sql`
+        const result = { imported: inserts.length, updated: updates.size, skipped };
+        yield* commit([sql`
+          UPDATE budget_transactions AS t SET type = row.value ->> 'type', categories = row.value -> 'categories'
+          FROM json_each(${JSON.stringify([...updates.values()])}) AS row
+          WHERE t.account_id = ${accountId} AND t.id = row.value ->> 'id'
+        `, sql`
           INSERT INTO budget_transactions (id, account_id, posted_date, description, amount_cents, type, categories)
-          SELECT row.id, ${accountId}::uuid, row.posted_date, row.description, row.amount_cents, row.type, row.categories
-          FROM jsonb_to_recordset(${JSON.stringify(inserts)}::jsonb)
-            AS row(id uuid, posted_date date, description text, amount_cents integer, type text, categories text[])
-        `;
-        return { imported: inserts.length + alreadyInserted, updated: updates.size, skipped };
-      })),
+          SELECT value ->> 'id', ${accountId}, value ->> 'posted_date', value ->> 'description',
+            value ->> 'amount_cents', value ->> 'type', value -> 'categories' FROM json_each(${JSON.stringify(inserts)})
+        `, sql`INSERT INTO budget_receipts VALUES (${`${accountId}:${confirmationId}`},
+          ${JSON.stringify({ selection: JSON.stringify(input), result })})`]);
+        return result;
+      }).pipe(Effect.retry({ times: 2, while: (e) => e._tag === "SqlError" })),
     );
     const preview = Effect.fn("Budgets.preview")(function* (input: Pick<BudgetPreview, "accountId" | "hash"> & {
       rows: readonly typeof BudgetRow.Type[];
@@ -187,7 +188,7 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
         rows,
       };
     });
-    return { list, listAccounts, createAccount, updateAccount, preview, applyImport };
+    return { list, listAccounts, createAccount, updateAccount, preview, receipt, applyImport };
   }),
 }) {
   static readonly baseLayer = Layer.effect(this, this.make);

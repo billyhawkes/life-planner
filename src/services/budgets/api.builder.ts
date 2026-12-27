@@ -1,4 +1,3 @@
-import { CurrentActor } from "@krak-stack/registry/access";
 import { Effect, Layer, Option } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
@@ -7,7 +6,6 @@ import { BudgetIntakeApi } from "./api.group";
 import { readBudgetAsset } from "./asset";
 import { budgetRowKey, Budgets } from "./index";
 import { BudgetImportError } from "./schema";
-import { executeBudgetImport } from "./workflows";
 
 const unavailable = () => new HttpApiError.InternalServerError({});
 const duplicateAccount = () => new BudgetImportError({ message: "An account with that name already exists." });
@@ -41,9 +39,7 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
   handlers
     .handle("previewStatement", ({ payload }) => Effect.gen(function* () {
       const service = yield* Budgets;
-      const { organizationId } = yield* CurrentActor;
-      if (organizationId === null) return yield* unavailable();
-      const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
+      const statement = yield* readBudgetAsset(payload.assetId);
       const preview = yield* service.preview({ ...statement, accountId: payload.accountId }).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
@@ -54,10 +50,13 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
       return { ...preview, confirmationId, assetId: payload.assetId };
     }))
     .handle("applyImport", ({ payload }) => Effect.gen(function* () {
-      const { organizationId } = yield* CurrentActor;
-      if (organizationId === null) return yield* unavailable();
+      const service = yield* Budgets;
+      const previous = yield* service.receipt(payload).pipe(
+        Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
+      );
+      if (previous) return previous;
       const readSourceRows = Effect.gen(function* () {
-        const statement = yield* readBudgetAsset({ organizationId, assetId: payload.assetId });
+        const statement = yield* readBudgetAsset(payload.assetId);
         if (statement.hash !== payload.hash)
           return yield* new BudgetImportError({ message: "The asset changed. Preview it again before importing." });
         const selected = new Set<number>();
@@ -69,7 +68,7 @@ const intakeHandler = HttpApiBuilder.group(BudgetIntakeApi, "budgetIntake", (han
         }
         return statement.rows;
       });
-      return yield* executeBudgetImport(payload, readSourceRows).pipe(
+      return yield* service.applyImport(payload, yield* readSourceRows).pipe(
         Effect.mapError((error) => error._tag === "BudgetImportError" ? error : unavailable()),
       );
     })),

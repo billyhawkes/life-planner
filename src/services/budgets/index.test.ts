@@ -2,7 +2,7 @@ import { expect, it } from "bun:test";
 import { Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";
-import { DatabaseTest } from "@/db";
+import { DatabaseTest } from "@/db/test";
 import { Budgets } from "./index";
 import type { BudgetConfirmation, BudgetRow } from "./schema";
 
@@ -14,14 +14,10 @@ const confirm = (
   sourceRows: readonly (typeof BudgetRow.Type)[] = input.rows,
 ) => budgets.applyImport({ ...input, rows: input.rows.map((row, sourceIndex) => ({ ...row, sourceIndex })) }, sourceRows);
 
-it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates copied assets and flags overlap without merging repeated purchases", () =>
+it("deduplicates copied assets and flags overlap without merging repeated purchases", () =>
   Effect.runPromise(Effect.gen(function* () {
     const budgets = yield* Budgets;
     const sql = yield* SqlClient.SqlClient;
-    const [migration] = yield* sql<{ removed: boolean }>`
-      SELECT to_regclass('budget_import_confirmations') IS NULL AS removed
-    `;
-    expect(migration?.removed).toBe(true);
     const account = `budgets-test-${crypto.randomUUID()}`;
     yield* Effect.addFinalizer(() =>
       sql`DELETE FROM budget_accounts WHERE name IN (${account}, ${`${account}-renamed`})`.pipe(Effect.orDie),
@@ -71,7 +67,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)("deduplicates copied assets and flags 
   )),
 );
 
-it.skipIf(!process.env.TEST_DATABASE_URL)("updates only an explicitly chosen match and adds new rows atomically", () =>
+it("updates only an explicitly chosen match and adds new rows atomically", () =>
   Effect.runPromise(Effect.gen(function* () {
     const budgets = yield* Budgets;
     const sql = yield* SqlClient.SqlClient;

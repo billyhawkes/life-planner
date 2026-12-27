@@ -1,7 +1,6 @@
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { SqlClient, SqlSchema } from "effect/sql";
-import { DatabaseLive, DatabaseTest } from "@/db";
 import { localDay } from "@/lib/planner-date";
 import {
   ListTasksRequest,
@@ -21,7 +20,7 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
     const random = yield* SecureRandom.SecureRandom.pipe(
       Effect.provide(SecureRandom.layerWebCrypto),
     );
-    const columns = sql`id, title, date::text, notes, status, type, project_id AS "projectId"`;
+    const columns = sql`id, title, date, notes, status, type, project_id AS "projectId"`;
     const listQuery = SqlSchema.findAll({
       Request: ListTasksRequest,
       Result: Task,
@@ -47,7 +46,7 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         const date = payload.date ?? (status === "done" ? localDay(yield* Clock.currentTimeMillis) : null);
         return yield* sql`
         INSERT INTO tasks (id, title, date, notes, project_id, status, type)
-        VALUES (${id}, ${payload.title}, ${date}::date, ${payload.notes},
+        VALUES (${id}, ${payload.title}, ${date}, ${payload.notes},
           ${payload.projectId ?? null}, ${status}, ${payload.type ?? null})
         RETURNING ${columns}`;
       }),
@@ -62,12 +61,12 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
         UPDATE tasks SET title = COALESCE(${payload.title ?? null}, title),
           notes = COALESCE(${payload.notes ?? null}, notes),
           status = ${status},
-          type = CASE WHEN ${payload.type !== undefined} THEN ${payload.type ?? null}::text ELSE type END,
-          project_id = CASE WHEN ${payload.projectId !== undefined}
-            THEN ${payload.projectId ?? null}::text ELSE project_id END,
+          type = CASE WHEN ${Number(payload.type !== undefined)} THEN ${payload.type ?? null} ELSE type END,
+          project_id = CASE WHEN ${Number(payload.projectId !== undefined)}
+            THEN ${payload.projectId ?? null} ELSE project_id END,
           date = CASE WHEN (${status}) = 'done'
-            THEN COALESCE(${payload.date ?? null}::date, date, ${today}::date)
-            WHEN ${payload.date !== undefined} THEN ${payload.date ?? null}::date
+            THEN COALESCE(${payload.date ?? null}, date, ${today})
+            WHEN ${Number(payload.date !== undefined)} THEN ${payload.date ?? null}
             ELSE date END
         WHERE id = ${id}
         RETURNING ${columns}`;
@@ -108,6 +107,4 @@ export class Tasks extends Context.Service<Tasks>()("Tasks", {
   }),
 }) {
   static readonly baseLayer = Layer.effect(this, this.make);
-  static readonly layer = this.baseLayer.pipe(Layer.provide(DatabaseLive));
-  static readonly testLayer = this.baseLayer.pipe(Layer.provide(DatabaseTest));
 }

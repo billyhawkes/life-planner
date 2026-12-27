@@ -1,4 +1,4 @@
-import { Assets } from "@krak-stack/registry/assets";
+import { AssetStore, getAsset } from "@/services/assets";
 import { boundFileBytes, collectFileBytes } from "@krak-stack/registry/file-content";
 import { Effect, Schema, Stream } from "effect";
 import { HttpApiError } from "effect/http-api";
@@ -9,19 +9,19 @@ import { BudgetImportError, BudgetStatementMime, maxBudgetBytes } from "./schema
 const unavailable = () => new HttpApiError.InternalServerError({});
 const reject = (message: string) => new BudgetImportError({ message });
 export const readBudgetAsset = Effect.fn("Budgets.readAsset")(function* (
-  input: { organizationId: string; assetId: string },
+  assetId: string,
 ) {
-  const assets = yield* Assets;
-  const items = yield* assets.list({ organizationId: input.organizationId }).pipe(Effect.mapError(unavailable));
-  const asset = items.find(({ id }) => id === input.assetId);
+  const assets = yield* AssetStore;
+  const asset = yield* getAsset(assetId).pipe(Effect.mapError(unavailable));
   if (!asset || !Schema.is(BudgetStatementMime)(asset.mimeType))
     return yield* reject("Choose a PDF or CSV from Assets.");
   if (asset.byteSize > maxBudgetBytes)
     return yield* reject("Choose a statement no larger than 5 MB.");
   const hash = asset.checksum.toLowerCase();
-  const { body } = yield* assets.downloadAttachment(input).pipe(Effect.mapError(unavailable));
+  const file = yield* assets.get(assetId).pipe(Effect.mapError(unavailable));
+  if (!file) return yield* unavailable();
   const bytes = yield* collectFileBytes(boundFileBytes(
-    Stream.fromReadableStream({ evaluate: () => body, onError: unavailable }),
+    file.pipe(Stream.mapError(unavailable)),
     maxBudgetBytes,
     () => reject("Choose a statement no larger than 5 MB."),
   ));
