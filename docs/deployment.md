@@ -1,6 +1,6 @@
 # Deploy Life Planner
 
-[`alchemy.run.ts`](../alchemy.run.ts) manages the app, its `life-planner/postgres`
+[`alchemy.bun.ts`](../alchemy.bun.ts) manages the production app, its `life-planner/postgres`
 CloudNativePG cluster, and a private project bucket for Assets and Postgres
 backups. The `nixconf` repository manages the shared CloudNativePG operator,
 Barman plugin, Keel controller, and Cloudflare tunnel, DNS, and Access policy.
@@ -33,8 +33,8 @@ state. If the app is still on shared Postgres, follow the
 [migration procedure](#migrate-from-shared-postgres) before a full deploy.
 
 ```sh
-bunx --no-install alchemy plan --stage production
-bunx --no-install alchemy deploy --stage production
+bun run deploy:bun:plan
+bun run deploy:bun
 ```
 
 The Deployment runs two replicas. On a fresh install, wait for the database and
@@ -61,9 +61,9 @@ the cutover is verified. Use a maintenance window for the final dump and restore
    provision the dedicated database and schedule without updating the app:
 
    ```sh
-   bunx --no-install alchemy deploy --stage production --dry-run \
+   bunx --no-install alchemy deploy alchemy.bun.ts --stage production --dry-run \
      --include DedicatedDatabaseConnection --include PostgresDailyBackup
-   bunx --no-install alchemy deploy --stage production \
+   bunx --no-install alchemy deploy alchemy.bun.ts --stage production \
      --include DedicatedDatabaseConnection --include PostgresDailyBackup
    ```
 
@@ -128,9 +128,9 @@ the cutover is verified. Use a maintenance window for the final dump and restore
 5. Plan and deploy the app cutover without cleaning up the shared resources:
 
    ```sh
-   bunx --no-install alchemy deploy --stage production --dry-run \
+   bunx --no-install alchemy deploy alchemy.bun.ts --stage production --dry-run \
      --include Planner --include KeelAnnotations
-   bunx --no-install alchemy deploy --stage production \
+   bunx --no-install alchemy deploy alchemy.bun.ts --stage production \
      --include Planner --include KeelAnnotations
    ```
 

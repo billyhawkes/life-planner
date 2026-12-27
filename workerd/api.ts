@@ -3,13 +3,13 @@ import * as D1Client from "@effect/sql-d1/D1Client";
 import { WorkerEnvironment } from "alchemy/Workers/WorkerEnvironment";
 import { Effect, Layer, Schema } from "effect";
 import { HttpServerResponse as Response } from "effect/http";
-import { makeHandler } from "../experiments/workerd/worker";
+import { makeHandler } from "./handler.ts";
 import { NotePayload } from "../src/services/notes/schema";
 import NoteExport from "./export.ts";
 import { nodes } from "./pool.ts";
 
 const database = Workerd.D1.Database("Notes", {
-  migrations: "../experiments/workerd/kind/migrations",
+  migrations: "./migrations",
 });
 const bucket = Workerd.R2.Bucket("NoteExports");
 

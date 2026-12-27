@@ -7,7 +7,8 @@
     "@/*": "./src/*"
   },
   "scripts": {
-    "dev": "alchemy dev",
+    "dev": "bash workerd/run.sh",
+    "dev:bun": "alchemy dev alchemy.bun.ts",
     "dev:vite": "bun ./node_modules/vite/bin/vite.js dev",
     "dev:fixture": "bun scripts/health-fixture.ts",
     "build:client": "bun ./node_modules/vite/bin/vite.js build",
@@ -15,8 +16,10 @@
     "start": "bun run build:client && NODE_ENV=production bun src/server.ts",
     "preview": "NODE_ENV=production bun dist/server.js",
     "db:migrate": "bun scripts/migrate.ts",
-    "deploy:plan": "alchemy plan alchemy.run.ts --stage production",
-    "deploy": "alchemy deploy --stage production",
+    "deploy:plan": "bash workerd/run.sh plan",
+    "deploy": "bash workerd/run.sh deploy",
+    "deploy:bun:plan": "alchemy plan alchemy.bun.ts --stage production",
+    "deploy:bun": "alchemy deploy alchemy.bun.ts --stage production",
     "lint": "bun --bun effect-tsgo oxlint",
     "test": "bun run test:backend && bun run test:ui",
     "test:backend": "bun run build:client && bun test src/app.test.ts src/lib src/services",

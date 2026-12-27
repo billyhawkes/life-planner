@@ -30,6 +30,6 @@
     "src/**/*.tsx",
     "scripts/**/*.ts",
     "vite.config.ts",
-    "alchemy.run.ts"
+    "alchemy.bun.ts"
   ]
 }

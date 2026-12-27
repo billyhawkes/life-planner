@@ -4,7 +4,7 @@
 !bunfig.toml
 !tsconfig.json
 !vite.config.ts
-!alchemy.run.ts
+!alchemy.bun.ts
 !index.html
 !src/
 !src/**

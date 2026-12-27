@@ -11,7 +11,7 @@ RUN bun install --frozen-lockfile --production --omit peer
 
 FROM manifests AS build
 RUN bun install --frozen-lockfile
-COPY tsconfig.json vite.config.ts alchemy.run.ts index.html ./
+COPY tsconfig.json vite.config.ts alchemy.bun.ts index.html ./
 COPY src ./src
 COPY scripts/*.ts ./scripts/
 COPY public ./public

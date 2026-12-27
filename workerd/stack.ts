@@ -11,7 +11,7 @@ export default Alchemy.Stack("LifePlannerPreview", {
 }, Effect.gen(function* () {
   const api = yield* Api;
   const fs = yield* FileSystem.FileSystem;
-  const PAGE = yield* fs.readFileString("../tmp/workerd-tools/page.html").pipe(Effect.orDie);
+  const PAGE = yield* fs.readFileString(".alchemy/page.html").pipe(Effect.orDie);
   yield* api.bind`Document`({ env: { PAGE } });
   return { notes: "http://127.0.0.1:30691/notes" };
 }));

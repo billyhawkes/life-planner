@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bash experiments/workerd/kind/source.sh workerd
+bash workerd/source.sh
 action=${1:-deploy}
 case "$action" in
   deploy|plan)
-    mkdir -p tmp/workerd-tools
-    bun check -p workerd/tsconfig.json --no-follow-imports workerd/*.ts
+    bun check -p workerd/tsconfig.json --no-follow-imports alchemy.run.ts workerd/*.ts
     bun run build:client
-    TZ=America/New_York NODE_ENV=production bun experiments/workerd/render.ts
+    TZ=America/New_York NODE_ENV=production bun workerd/render.ts
     ;;
   destroy) ;;
   *) exit 2 ;;
@@ -16,7 +15,7 @@ esac
 cd workerd
 export KUBECONFIG="$PWD/.alchemy/preview.yaml"
 if [[ $action == plan ]]; then
-  exec bun node_modules/alchemy/bin/cli.js plan --stage local
+  exec bun node_modules/alchemy/bin/cli.js plan ../alchemy.run.ts --stage local
 fi
 if [[ $action == deploy ]]; then
   # The migration client runs outside kind. Forward only the admin socket,
@@ -32,7 +31,7 @@ if [[ $action == deploy ]]; then
   forward=$!
   trap 'kill "$forward" 2>/dev/null || true' EXIT
 fi
-bun node_modules/alchemy/bin/cli.js "$action" --stage local --yes
+bun node_modules/alchemy/bin/cli.js "$action" ../alchemy.run.ts --stage local --yes
 if [[ $action == deploy ]]; then
   kubectl rollout status deployment/planner-preview-nodes --timeout=120s
   cd ..

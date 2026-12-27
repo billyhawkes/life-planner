@@ -24,7 +24,7 @@ for (let i = 0; i < 30; i++) {
     await delay(1000);
   }
 }
-assert.equal(await request("/notes"), readFileSync("tmp/workerd-tools/page.html", "utf8"));
+assert.equal(await request("/notes"), readFileSync("workerd/.alchemy/page.html", "utf8"));
 assert.equal(await request("/planner-ui.js"), readFileSync("dist/client/planner-ui.js", "utf8"));
 const payload = { name: `Preview ${crypto.randomUUID()}`, description: "One **note**." };
 const note = JSON.parse(await request("/api/notes", "POST", payload));

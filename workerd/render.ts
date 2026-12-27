@@ -7,5 +7,5 @@ import { plannerDocument } from "@/http";
 await Effect.runPromise(Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const template = yield* fs.readFileString("dist/client/index.html");
-  yield* fs.writeFileString("tmp/workerd-tools/page.html", HtmlServer.document(template, plannerDocument()));
+  yield* fs.writeFileString("workerd/.alchemy/page.html", HtmlServer.document(template, plannerDocument()));
 }).pipe(Effect.provide(BunServices.layer)));
