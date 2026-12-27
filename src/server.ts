@@ -1,6 +1,6 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { D1Client } from "@effect/sql-d1";
-import { Effect, Layer, Stream } from "effect";
+import { Cause, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 import { apiRoutes, plannerServices } from "@/http";
 import { mcpLayer } from "@/lib/mcp-handler";
@@ -22,7 +22,7 @@ const makeApp = (env: Env) => {
   );
   const files = Layer.succeed(AssetStore, {
     get: (id) => Effect.tryPromise(() => env.FILES.get(`assets/${id}`)).pipe(
-      Effect.map((file) => file ? Stream.fromAsyncIterable(file.body, (error) => error) : null),
+      Effect.map((file) => file ? Stream.fromAsyncIterable(file.body, (error) => new Cause.UnknownError(error)) : null),
     ),
     put: (id, data) => Effect.tryPromise(() => env.FILES.put(`assets/${id}`, data)).pipe(Effect.asVoid),
     remove: (id) => Effect.tryPromise(() => env.FILES.delete(`assets/${id}`)),

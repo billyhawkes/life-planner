@@ -1,6 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
+    "composite": true,
+    "noEmit": false,
+    "emitDeclarationOnly": true,
+    "outDir": "./dist/infra",
     "paths": {
       "alchemy": ["./.alchemy/node_modules/alchemy/src/index.ts"],
       "@/*": ["./src/*"],
@@ -9,5 +13,5 @@
       "@alchemy.run/kubernetes": ["./.alchemy/node_modules/@alchemy.run/kubernetes/src/index.ts"]
     }
   },
-  "include": ["alchemy.run.ts"]
+  "include": ["alchemy.run.ts", "src/**/*.ts"]
 }

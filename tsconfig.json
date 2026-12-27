@@ -25,6 +25,7 @@
       "@/*": ["./src/*"]
     }
   },
+  "references": [{ "path": "./tsconfig.alchemy.json" }],
   "include": [
     "src/**/*.ts",
     "src/**/*.tsx",

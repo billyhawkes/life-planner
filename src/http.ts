@@ -24,10 +24,8 @@ const ready = Effect.gen(function* () {
   return HttpServerResponse.jsonUnsafe({ status: "up" });
 }).pipe(
   Effect.timeout("2 seconds"),
-  Effect.catch(() =>
-    Effect.succeed(
-      HttpServerResponse.jsonUnsafe({ status: "down" }, { status: 503 }),
-    ),
+  Effect.orElseSucceed(() =>
+    HttpServerResponse.jsonUnsafe({ status: "down" }, { status: 503 }),
   ),
 );
 

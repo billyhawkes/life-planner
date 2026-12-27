@@ -4,7 +4,7 @@ FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 RUN bun install --frozen-lockfile
-COPY tsconfig.json vite.config.ts index.html ./
+COPY tsconfig*.json vite.config.ts index.html ./
 COPY src ./src
 COPY public ./public
 COPY scripts ./scripts

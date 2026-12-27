@@ -1,5 +1,5 @@
-import { AssetIdsPayloadSchema, AssetRenamePayloadSchema, AssetUploadPayloadSchema, AssetUploadSizeSchema } from "@krak-stack/registry/assets/schema";
-import { Effect, Layer, Schema } from "effect";
+import { AssetIdsPayloadSchema, AssetListQuerySchema, AssetRenamePayloadSchema, AssetUploadPayloadSchema, AssetUploadSizeSchema } from "@krak-stack/registry/assets/schema";
+import { DateTime, Effect, Layer, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpRouter, HttpServerRequest, HttpServerResponse as Response } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -11,8 +11,16 @@ const upload = Schema.Struct({
   ...AssetRenamePayloadSchema.fields,
   checksum: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/)),
   byteSize: AssetUploadSizeSchema,
-  mimeType: Schema.String.check(Schema.isPattern(/^[\w.+-]+\/[\w.+-]+$/)),
-});
+  // Match the file types accepted by the Assets client at the API boundary.
+  mimeType: Schema.Literals([
+    "image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml",
+    "video/mp4", "video/webm", "text/csv", "text/markdown", "text/plain", "text/rtf", "text/vtt",
+    "application/json", "application/pdf", "application/rtf", "application/zip",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ]),
+}).annotate({ identifier: "PlannerAssetUpload" });
 const empty = (status: number) => Response.empty({ status });
 const assetRequest = Effect.gen(function* () {
   const req = yield* HttpServerRequest.HttpServerRequest;
@@ -20,14 +28,15 @@ const assetRequest = Effect.gen(function* () {
   const [, id, action] = /^\/api\/assets\/([a-f0-9-]+)(?:\/(file|upload|complete))?$/.exec(pathname) ?? [];
   const sql = yield* SqlClient.SqlClient;
   const store = yield* AssetStore;
-  const now = new Date().toISOString();
+  const now = DateTime.formatIso(yield* DateTime.now);
   if (pathname === "/api/assets") {
     if (req.method === "GET") {
+      const query = yield* Schema.decodeEffect(AssetListQuerySchema)(Object.fromEntries(searchParams));
       const rows = yield* sql<Pick<Asset, "id" | "name" | "mimeType" | "byteSize" | "createdAt" | "updatedAt">>`
         SELECT id, name, mime_type AS mimeType, byte_size AS byteSize, created_at AS createdAt, updated_at AS updatedAt
         FROM assets WHERE published ORDER BY created_at DESC`;
-      const search = searchParams.get("search")?.toLowerCase() ?? "";
-      const kind = searchParams.get("kind");
+      const search = query.search?.toLowerCase() ?? "";
+      const kind = query.kind;
       const items = rows.filter((row) => {
         const category = row.mimeType.startsWith("image/") ? "image" : row.mimeType.startsWith("video/") ? "video"
           : row.mimeType === "text/vtt" ? "caption" : "document";
@@ -97,7 +106,9 @@ const assetRequest = Effect.gen(function* () {
     } });
   }
   return empty(405);
-}).pipe(Effect.catch((error) => Effect.succeed(empty(Schema.isSchemaError(error) ? 400 : 500))));
+}).pipe(Effect.catch((error) => Effect.succeed(empty(
+  Schema.isSchemaError(error) || error._tag === "HttpServerError" ? 400 : 500,
+))));
 
 export const intakeRoutes = (origin: string) => Layer.mergeAll(
   HttpRouter.add("*", "/api/assets", assetRequest),

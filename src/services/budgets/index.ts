@@ -93,7 +93,7 @@ export class Budgets extends Context.Service<Budgets>()("Budgets", {
       const id = `${input.accountId}:${input.confirmationId}`;
       const [row] = yield* sql<{result: string}>`SELECT result FROM budget_receipts WHERE id = ${id}`;
       if (!row) return;
-      const saved = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Struct({
+      const saved = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({
         selection: Schema.String, result: BudgetImportResult,
       })))(row.result);
       if (saved.selection !== JSON.stringify(input)) return yield* new BudgetImportError({

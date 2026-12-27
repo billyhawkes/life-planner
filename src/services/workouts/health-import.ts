@@ -6,7 +6,7 @@ import { WorkoutDataError, WorkoutIndex, type Workout } from "./schema";
 const maxUncompressedBytes = 4 * 1024 ** 3;
 
 export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
-  function* (archive: Stream.Stream<Uint8Array, unknown>) {
+  function* <E>(archive: Stream.Stream<Uint8Array, E>) {
     let uncompressedBytes = 0;
     const sizeError = () =>
       new WorkoutDataError({
@@ -66,7 +66,7 @@ export const readHealthArchive = Effect.fn("Workouts.readHealthArchive")(
         message:
           "Choose an Apple Health ZIP containing apple_health_export/export.xml.",
       });
-    return yield* Schema.decodeUnknownEffect(WorkoutIndex)(workouts);
+    return yield* Schema.decodeEffect(WorkoutIndex)(workouts);
   },
   Effect.mapError(
     (cause) =>

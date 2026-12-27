@@ -1,58 +1,26 @@
 import { describe, expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { Clock, DateTime, Effect, Layer, Stream } from "effect";
+import { Clock, Context, DateTime, Effect, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
 import { HttpRouter } from "effect/http";
-import { SqlClient } from "effect/sql";
 import { DatabaseTest } from "@/db/test";
-import { apiRoutes } from "@/http";
-import { Budgets } from "@/services/budgets";
-import { Goals } from "@/services/goals";
-import { Habits } from "@/services/habits";
-import { Notes } from "@/services/notes";
+import { apiRoutes, plannerServices } from "@/http";
 import { Tasks } from "@/services/tasks";
 import { Timeline } from "@/services/timeline";
 import { adjacentDay } from "@/services/timeline/helpers";
-import { Workouts } from "@/services/workouts";
 import { localDay } from "@/lib/planner-date";
 
 describe("Planner HTTP", () => {
   it("saves planner data through the JSON API", async () => {
     await Effect.runPromise(
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const tasks = yield* Tasks;
-        const habits = yield* Habits;
-        const notes = yield* Notes;
-        const goals = yield* Goals;
-        const timeline = yield* Timeline;
-        const workouts = yield* Workouts;
-        const budgets = yield* Budgets;
+        const services = yield* Layer.build(plannerServices.pipe(Layer.provideMerge(DatabaseTest)));
+        const tasks = Context.get(services, Tasks);
+        const timeline = Context.get(services, Timeline);
         const fixture = `http-${crypto.randomUUID()}`;
-        yield* Effect.addFinalizer(() =>
-          Effect.all([
-            sql`DELETE FROM tasks WHERE title = ${fixture}`,
-            sql`DELETE FROM habits WHERE name = ${fixture}`,
-            sql`DELETE FROM notes WHERE name = ${fixture}`,
-            sql`DELETE FROM time_blocks WHERE label_id IN (SELECT id FROM projects WHERE title = ${fixture})`
-              .pipe(Effect.andThen(sql`DELETE FROM projects WHERE title = ${fixture}`)),
-            sql`DELETE FROM workouts WHERE activity_type = ${fixture}`,
-          ]).pipe(Effect.orDie),
-        );
         const web = HttpRouter.toWebHandler(
           apiRoutes.pipe(
-            HttpRouter.provideRequest(
-              Layer.mergeAll(
-                Layer.succeed(SqlClient.SqlClient, sql),
-                Layer.succeed(Tasks, tasks),
-                Layer.succeed(Habits, habits),
-                Layer.succeed(Notes, notes),
-                Layer.succeed(Goals, goals),
-                Layer.succeed(Timeline, timeline),
-                Layer.succeed(Workouts, workouts),
-                Layer.succeed(Budgets, budgets),
-              ),
-            ),
+            HttpRouter.provideRequest(Layer.succeedContext(services)),
             Layer.provideMerge(BunHttpServer.layerHttpServices),
           ),
           { disableLogger: true },
@@ -187,7 +155,6 @@ describe("Planner HTTP", () => {
         expect(yield* Effect.promise(() => changedType.json())).toMatchObject({
           type: null, projectId, date: expect.any(String), title: fixture, notes: "", status: "done",
         });
-        yield* Effect.addFinalizer(() => sql`DELETE FROM time_blocks WHERE task_id = ${taskId}`.pipe(Effect.orDie));
         const taskReference = { referenceType: "task", referenceId: taskId };
         expect((yield* json("/api/timeline/timer", "POST", taskReference)).status).toBe(204);
         const running = (yield* timeline.listBlocks({ runningOnly: true })).find((block) => block.referenceId === taskId)!;
@@ -199,7 +166,6 @@ describe("Planner HTTP", () => {
         expect(yield* Effect.promise(() => taskList.json())).toContainEqual(
           expect.objectContaining({ id: taskId, status: "done", type: null, projectId }),
         );
-        yield* Effect.addFinalizer(() => sql`DELETE FROM time_blocks WHERE notes = ${fixture}`.pipe(Effect.orDie));
         const blocksPath = "/api/timeline/blocks";
         const blockPayload = {
           referenceType: "project", referenceId: projectId, notes: fixture,
@@ -277,17 +243,6 @@ describe("Planner HTTP", () => {
         expect((yield* upload(new Blob(["not a zip"]))).status).toBe(400);
       }).pipe(
         Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            Goals.baseLayer,
-            Habits.baseLayer,
-            Tasks.baseLayer,
-            Notes.baseLayer,
-            Timeline.baseLayer,
-            Budgets.baseLayer,
-            Workouts.baseLayer,
-          ).pipe(Layer.provideMerge(DatabaseTest)),
-        ),
         Effect.provide(BunServices.layer),
       ),
     );

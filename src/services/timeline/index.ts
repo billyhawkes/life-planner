@@ -162,7 +162,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         protect(
           Effect.gen(function* () {
               const commit = yield* beginBatch("timeline");
-              const decoded = yield* Schema.decodeUnknownEffect(BlockPayload)(
+              const decoded = yield* Schema.decodeEffect(BlockPayload)(
                 input.payload,
               );
               // Interpret datetime-local values exactly as the rendered calendar
@@ -260,11 +260,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         ),
     );
     const cancel = Effect.fn("Timeline.cancel")((input: { id: string }) =>
-      protect(
-        Effect.gen(function* () {
-            yield* sql`DELETE FROM time_blocks WHERE id = ${input.id} AND end_time IS NULL`;
-          }),
-      ),
+      protect(sql`DELETE FROM time_blocks WHERE id = ${input.id} AND end_time IS NULL`.pipe(Effect.asVoid)),
     );
     return {
       listProjects,

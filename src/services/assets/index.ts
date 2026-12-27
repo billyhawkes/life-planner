@@ -1,10 +1,10 @@
-import { Context, Effect, type Stream } from "effect";
+import { type Cause, Context, Effect, type Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 export class AssetStore extends Context.Service<AssetStore, {
-  get: (id: string) => Effect.Effect<Stream.Stream<Uint8Array, unknown> | null, unknown>;
-  put: (id: string, data: ArrayBuffer) => Effect.Effect<void, unknown>;
-  remove: (id: string) => Effect.Effect<void, unknown>;
+  get: (id: string) => Effect.Effect<Stream.Stream<Uint8Array, Cause.UnknownError> | null, Cause.UnknownError>;
+  put: (id: string, data: ArrayBuffer) => Effect.Effect<void, Cause.UnknownError>;
+  remove: (id: string) => Effect.Effect<void, Cause.UnknownError>;
 }>()("AssetStore") {}
 
 export interface Asset {
