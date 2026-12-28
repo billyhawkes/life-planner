@@ -36,13 +36,11 @@ case "$stage" in
     export KUBECONFIG="$PWD/.alchemy/preview.yaml"
     target=(kubectl --context kind-life-planner-preview)
     pool=planner-preview-nodes
-    admin=36955
     ;;
   production)
     [[ $action == deploy || $action == plan ]] || exit 2
     target=(kubectl --context desktop-02 -n life-planner)
     pool=life-planner
-    admin=24311
     ;;
   *) exit 2 ;;
 esac
@@ -51,11 +49,16 @@ if [[ $action == plan ]]; then
   exec "${cli[@]}" plan --stage "$stage"
 fi
 if [[ $action == deploy ]]; then
-  # The migration client runs outside kind. Forward only the admin socket,
-  # whose port is derived by Alchemy from the explicit pool name.
+  # Use the same port calculation as the pinned workerd provider.
+  admin=$(bun --tsconfig-override ./tsconfig.alchemy.json -e '
+    import { Effect } from "effect";
+    import { portOf } from "./.alchemy/node_modules/@alchemy.run/workerd/src/internal/Naming.ts";
+    console.log(Effect.runSync(portOf(process.argv[1] + "-alchemy-admin")));
+  ' "$pool")
   (
     if [[ $stage == local ]]; then
       until kubectl config get-contexts kind-life-planner-preview -o name 2>/dev/null | grep -qx kind-life-planner-preview; do
+        if (( SECONDS > 180 )); then exit 1; fi
         sleep 1
       done
     fi
@@ -69,14 +72,33 @@ fi
 "${cli[@]}" "$action" --stage "$stage" --yes
 if [[ $action == deploy ]]; then
   "${target[@]}" rollout status "deployment/$pool" --timeout=120s
-  if [[ $stage == local ]]; then
-    curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health/ready
+  # DeploymentPool has no probe option. Check each replica before declaring success.
+  pods=$("${target[@]}" get pods -l "app.kubernetes.io/name=$pool" \
+    -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}')
+  [[ -n $pods ]]
+  for pod in $pods; do
+    log=$(mktemp)
+    "${target[@]}" port-forward --address 127.0.0.1 "pod/$pod" :3000 >"$log" &
+    probe=$!
+    trap 'kill "$forward" "$probe" 2>/dev/null || true; rm -f "$log"' EXIT
+    deadline=$((SECONDS + 15))
+    until grep -q 'Forwarding from' "$log"; do
+      kill -0 "$probe" && (( SECONDS < deadline )) || exit 1
+      sleep 0.1
+    done
+    base="http://$(awk '/Forwarding from/{print $3;exit}' "$log")"
+    curl --max-time 5 --retry 5 --retry-delay 1 -fsS "$base/api/health/ready"
     # A router that captured the readiness GET will reject JSON POSTs with 415.
-    status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
-      -d '{' http://127.0.0.1:3000/api/notes)
+    status=$(curl --max-time 5 -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+      -d '{' "$base/api/notes")
     if [[ $status != 400 ]]; then
       echo "Expected 400 for malformed note JSON, got $status" >&2
       exit 1
     fi
-  fi
+    kill "$probe"
+    wait "$probe" || true
+    rm -f "$log"
+    echo " $pod ready"
+    trap 'kill "$forward" 2>/dev/null || true' EXIT
+  done
 fi

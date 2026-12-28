@@ -92,6 +92,26 @@ export default Alchemy.Stack(
       });
     }
 
+    // Pre-provision the StatefulSet's first claim so the default local-path
+    // class cannot take ownership of production state.
+    const volume = local ? undefined : yield* K8s.PersistentVolumeClaim("PlannerStateVolume", {
+      cluster: homelab,
+      metadata: {
+        name: "data-lifeplannerstate-store-0",
+        namespace,
+        labels: {
+          "app.kubernetes.io/name": "lifeplannerstate-store",
+          "recurring-job.longhorn.io/source": "enabled",
+          "recurring-job-group.longhorn.io/app-config": "enabled",
+        },
+      },
+      spec: {
+        accessModes: ["ReadWriteOnce"],
+        storageClassName: "longhorn-apps",
+        resources: { requests: { storage: "20Gi" } },
+      },
+    }).pipe(Alchemy.RemovalPolicy.retain(true));
+
     const pool = WorkerdKubernetes.DeploymentPool("Nodes", {
       cluster,
       namespace,
@@ -106,9 +126,9 @@ export default Alchemy.Stack(
     }).pipe(
       Layer.provide(
         WorkerdKubernetes.VersityBucket("LifePlannerState", {
-          cluster,
+          cluster: volume ? Effect.succeed(volume.connection) : cluster,
           namespace,
-          storage: local ? "2Gi" : "10Gi",
+          storage: local ? "2Gi" : "20Gi",
         }),
       ),
     );
