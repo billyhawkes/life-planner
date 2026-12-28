@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.2.1",
-    "@krak-stack/registry": "0.11.43",
+    "@krak-stack/registry": "0.11.44",
     "@tiptap/extension-code-block": "3.35.2",
     "@tiptap/extension-list": "3.35.2",
     "@tiptap/extension-paragraph": "3.35.2",
@@ -54,6 +54,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "tailwindcss": "4.3.5",
     "vite": "8.4.0",
+    "vite-plugin-pwa": "2.0.0",
     "vitest": "5.1.1"
   },
   "engines": {

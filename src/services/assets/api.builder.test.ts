@@ -1,16 +1,40 @@
 import { expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { Effect, Layer, Schedule, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpRouter } from "effect/http";
 import { AssetUploadOptions, AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
+import { ExpireAssetUploadV1 } from "@krak-stack/registry/assets/workflow";
 import { FileStorage } from "@krak-stack/registry/file-storage";
 import { SqlClient } from "effect/sql";
+import { WorkflowEngine } from "effect/workflow";
 import { databaseTest } from "@/db/test";
 import { apiRoutes, plannerServices } from "@/http";
 import { BudgetAccount, BudgetPreview } from "@/services/budgets/schema";
 import { intakeRoutes } from "./api.builder";
-import { assetServices, assetSqlNames } from "./index";
+import { assetServices, assetSqlNames, backfillUploadExpiry, owner } from "./index";
+
+it("starts one expiry workflow per legacy planner upload across replica starts", async () => {
+  const seen: string[] = [];
+  const workflows = ExpireAssetUploadV1.toLayer(({ uploadToken }) =>
+    Effect.sync(() => { seen.push(uploadToken); }),
+  ).pipe(Layer.provideMerge(WorkflowEngine.layerMemory));
+  const token = crypto.randomUUID();
+  await Effect.runPromise(Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TABLE asset_upload_intents (
+      organization_id TEXT, actor_id TEXT, upload_token TEXT, expires_at INTEGER
+    )`;
+    yield* sql`INSERT INTO asset_upload_intents VALUES
+      (${owner.organizationId}, ${owner.actorId}, ${token}, unixepoch() + 60),
+      ('another', ${owner.actorId}, ${crypto.randomUUID()}, unixepoch() + 60),
+      (${owner.organizationId}, ${owner.actorId}, ${crypto.randomUUID()}, unixepoch() + 100000)`;
+    yield* backfillUploadExpiry;
+    yield* backfillUploadExpiry;
+    yield* Effect.yieldNow;
+  }).pipe(Effect.provide(Layer.merge(workflows, databaseTest()))));
+  expect(seen).toEqual([token]);
+});
 
 it("protects original files and replays a confirmed statement after deletion", async () => {
   const origin = "http://localhost";
@@ -31,6 +55,7 @@ it("protects original files and replays a confirmed statement after deletion", a
   });
   const db = databaseTest(assetSqlNames);
   const files = assetServices.pipe(
+    Layer.provideMerge(WorkflowEngine.layerMemory),
     Layer.provide(Layer.effectDiscard(Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       yield* sql`INSERT INTO legacy_assets VALUES (${original}, 'old.txt', 'text/plain', 3,
@@ -101,7 +126,11 @@ it("protects original files and replays a confirmed statement after deletion", a
     const receipt = { imported: 1, updated: 0, skipped: 0 };
     expect(await (await confirm("Groceries")).json()).toEqual(receipt);
     expect((await json(path, { ids: [assetId] }, "DELETE")).status).toBe(200);
-    expect(objects.size).toBe(0);
+    // The detached cleanup workflow can finish after the HTTP response.
+    expect(await Effect.runPromise(Effect.sync(() => objects.size).pipe(
+      Effect.repeat({ schedule: Schedule.spaced("20 millis"), until: (size) => size === 0 }),
+      Effect.timeout("3 seconds"),
+    ))).toBe(0);
     expect((await request(file)).status).toBe(404);
     expect(await (await confirm("Groceries")).json()).toEqual(receipt);
     expect((await confirm("Dining")).status).toBe(400);

@@ -4,7 +4,7 @@ import * as K8s from "@krak-stack/registry/providers/kubernetes";
 import * as Alchemy from "alchemy";
 import { Effect, FileSystem, Layer } from "effect";
 import * as Workerd from "./infra/workerd";
-import { PlannerRoute } from "./src/router";
+import { planner } from "./infra/workerd/planner";
 
 const port = 3000;
 const nodePort = 30691;
@@ -112,12 +112,9 @@ export default Alchemy.Stack(
     );
 
     const fs = yield* FileSystem.FileSystem;
-    yield* Workerd.Websites.EffectUI("PlannerApi", {
-      routes: PlannerRoute.routes,
-      main: "./src/server.ts",
+    yield* Workerd.Website.EffectUI("PlannerApi", {
+      main: "./infra/workerd/planner.ts",
       port,
-      crons: ["*/15 * * * *"],
-      build: { input: { tsconfig: "./tsconfig.json" } },
       env: {
         SITE_URL: url,
         MERCHANTS: yield* fs
@@ -128,7 +125,7 @@ export default Alchemy.Stack(
         }),
         FILES: yield* Workerd.R2.Bucket("PlannerFiles"),
       },
-    }).pipe(Effect.provide(pool));
+    }, planner).pipe(Effect.provide(pool));
 
     return {
       service: `${name}-workers.${namespace}.svc.cluster.local:${port}`,

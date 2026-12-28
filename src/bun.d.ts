@@ -13,14 +13,6 @@ declare module "*.html-template" {
   const content: string;
   export default content;
 }
-declare module "*pwa.js" {
-  const content: string;
-  export default content;
-}
-declare module "*service-worker.js" {
-  const content: string;
-  export default content;
-}
 declare module "*.webmanifest" {
   const content: string;
   export default content;

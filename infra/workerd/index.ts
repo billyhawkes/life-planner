@@ -1,2 +1,2 @@
 export * from "@alchemy.run/workerd";
-export * as Websites from "./websites";
+export * as Website from "./websites";
