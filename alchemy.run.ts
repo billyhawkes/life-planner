@@ -5,6 +5,7 @@ import * as Alchemy from "alchemy";
 import { Effect, FileSystem, Layer } from "effect";
 import * as Workerd from "./infra/workerd";
 import { planner } from "./infra/workerd/planner";
+import { PlannerRoute } from "./src/router";
 
 const port = 3000;
 const nodePort = 30691;
@@ -114,6 +115,7 @@ export default Alchemy.Stack(
     const fs = yield* FileSystem.FileSystem;
     yield* Workerd.Website.EffectUI("PlannerApi", {
       main: "./infra/workerd/planner.ts",
+      routes: PlannerRoute.routes,
       port,
       env: {
         SITE_URL: url,

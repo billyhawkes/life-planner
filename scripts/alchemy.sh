@@ -71,5 +71,12 @@ if [[ $action == deploy ]]; then
   "${target[@]}" rollout status "deployment/$pool" --timeout=120s
   if [[ $stage == local ]]; then
     curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health/ready
+    # A router that captured the readiness GET will reject JSON POSTs with 415.
+    status=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+      -d '{' http://127.0.0.1:3000/api/notes)
+    if [[ $status != 400 ]]; then
+      echo "Expected 400 for malformed note JSON, got $status" >&2
+      exit 1
+    fi
   fi
 fi

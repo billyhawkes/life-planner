@@ -13,7 +13,8 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
 import { TrackRecordDrag } from "@/components/record-dnd";
-import type { PlannerData } from "./view-data";
+import type { PlannerData as ScheduleData } from "./view-data";
+import type { WorkoutStats } from "@/services/workouts/schema";
 import { CreateTask, DeleteTask, TaskQuery, UpdateTask } from "@/services/tasks/client";
 import { CreateNote, DeleteNote, NoteQuery, UpdateNote } from "@/services/notes/client";
 import type { Note } from "@/services/notes/schema";
@@ -61,6 +62,7 @@ const taskZone = (date: string) => Locator.attr("data-day", date);
 const dateTime = (day: string, time: string) =>
   new Date(`${day}T${time}-04:00`).toISOString();
 
+type PlannerData = ScheduleData & { readonly overview: typeof WorkoutStats.Type | null };
 const initial: PlannerData = {
   days: weekDays(monday).map((date) => ({
     date,

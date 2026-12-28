@@ -4,10 +4,9 @@ import type { Task } from "@/services/tasks/schema";
 import { adjacentDay } from "@/services/timeline/helpers";
 import type { TimelineData, TimelineQueryArgs } from "@/services/timeline/schema";
 import { readOptions, weekStart } from "@/services/workouts/helpers";
-import type { ScheduledWorkoutDay, WorkoutOverviewQuery, WorkoutScheduleQuery, WorkoutStats } from "@/services/workouts/schema";
+import type { ScheduledWorkoutDay, WorkoutOverviewQuery, WorkoutScheduleQuery } from "@/services/workouts/schema";
 
 export type PlannerData = typeof TimelineData.Type & {
-  readonly overview: typeof WorkoutStats.Type | null;
   readonly tasks: readonly Task[];
   readonly days: readonly (typeof ScheduledWorkoutDay.Type & {
     readonly tasks: readonly Task[];
