@@ -20,7 +20,7 @@ jobs:
       - run: bun run deploy
       - name: Check deployed page and API routing
         run: |
-          base=http://127.0.0.1:30691
+          base=http://127.0.0.1:3000
           for path in / /notes/example /tasks/example/edit /assets '/workouts?range=90'; do
             curl -fsS "$base$path" | grep -q 'id="planner-app"'
           done

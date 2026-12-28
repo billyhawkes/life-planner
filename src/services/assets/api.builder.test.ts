@@ -3,25 +3,42 @@ import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { Effect, Layer, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpRouter } from "effect/http";
-import { AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
-import { DatabaseTest } from "@/db/test";
+import { AssetUploadOptions, AssetUploadStartSchema } from "@krak-stack/registry/assets/schema";
+import { FileStorage } from "@krak-stack/registry/file-storage";
+import { SqlClient } from "effect/sql";
+import { databaseTest } from "@/db/test";
 import { apiRoutes, plannerServices } from "@/http";
 import { BudgetAccount, BudgetPreview } from "@/services/budgets/schema";
 import { intakeRoutes } from "./api.builder";
-import { AssetStore } from "./index";
+import { assetServices, assetSqlNames } from "./index";
 
 it("protects original files and replays a confirmed statement after deletion", async () => {
   const origin = "http://localhost";
-  const objects = new Map<string, ArrayBuffer>();
-  const files = Layer.succeed(AssetStore, {
-    get: (id) => Effect.sync(() => {
-      const data = objects.get(id);
-      return data ? Stream.make(new Uint8Array(data)) : null;
+  const original = crypto.randomUUID();
+  const objects = new Map<string, Uint8Array>([[`assets/${original}`, new TextEncoder().encode("old")]]);
+  const storage = Layer.succeed(FileStorage, {
+    get: (key) => Effect.sync(() => {
+      const data = objects.get(key);
+      return data ? Stream.make(data) : null;
     }),
-    put: (id, data) => Effect.sync(() => { objects.set(id, data); }),
-    remove: (id) => Effect.sync(() => { objects.delete(id); }),
+    write: (key, data) => Effect.sync(() => { objects.set(key, data); }),
+    remove: (key) => Effect.sync(() => { objects.delete(key); }),
+    exists: (key) => Effect.sync(() => objects.has(key)),
+    size: (key) => Effect.sync(() => objects.get(key)?.length),
+    start: () => Effect.die("Unexpected multipart upload"),
+    part: () => Effect.die("Unexpected part"),
+    abort: () => Effect.die("Unexpected abort"),
   });
-  const services = plannerServices.pipe(Layer.provideMerge(DatabaseTest), Layer.provide(BunServices.layer));
+  const db = databaseTest(assetSqlNames);
+  const files = assetServices.pipe(
+    Layer.provide(Layer.effectDiscard(Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO legacy_assets VALUES (${original}, 'old.txt', 'text/plain', 3,
+        ${"a".repeat(64)}, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', 1)`;
+    }))),
+    Layer.provide(Layer.merge(db, storage)),
+  );
+  const services = plannerServices.pipe(Layer.provideMerge(db), Layer.provide(BunServices.layer));
   const web = HttpRouter.toWebHandler(Layer.merge(apiRoutes, intakeRoutes(origin)).pipe(
     HttpRouter.provideRequest(Layer.merge(services, files)),
     Layer.provideMerge(BunHttpServer.layerHttpServices),
@@ -36,6 +53,12 @@ it("protects original files and replays a confirmed statement after deletion", a
   const metadata = { name: "statement.csv", mimeType: "text/csv", byteSize: bytes.length, checksum };
   try {
     const path = "/api/assets";
+    const options = Schema.decodeUnknownSync(AssetUploadOptions)(await (await request(`${path}/upload/options`)).json());
+    expect(options).toEqual({ maxUploadBytes: 5_000_000_000, partSize: 8 * 1024 * 1024, zipModes: ["preserve"] });
+    expect(await (await request(`${path}/${original}/file`)).text()).toBe("old");
+    expect((await json(path, { ids: [original] }, "DELETE")).status).toBe(200);
+    expect((await json(path, { ...metadata, byteSize: options.maxUploadBytes + 1 })).status).toBe(400);
+    expect((await json(path, { ...metadata, partChecksums: [checksum] })).status).toBe(400);
     expect((await request(path, { method: "POST" })).status).toBe(403);
     expect((await request(path, { method: "POST", headers: { origin }, body: "{" })).status).toBe(400);
     expect((await request(`${path}?kind=invalid`)).status).toBe(400);
@@ -44,13 +67,15 @@ it("protects original files and replays a confirmed statement after deletion", a
     const { assetId, uploadUrl } = upload;
     const file = `${path}/${assetId}/file`;
     const put = (body: string) => request(uploadUrl, {
-      method: "PUT", headers: { origin, "content-length": String(bytes.length) }, body,
+      method: "PUT", headers: { origin, "content-type": metadata.mimeType, "content-length": String(bytes.length) }, body,
     });
     expect((await put(csv.replace("2.50", "9.99"))).status).toBe(400);
     expect(objects.size).toBe(0);
     expect((await request(file)).status).toBe(404);
     expect((await put(csv)).status).toBe(204);
-    expect((await put(csv)).status).toBe(403);
+    const completion = await request(`${path}/${assetId}/complete`, { method: "POST", headers: { origin } });
+    expect(await completion.text()).toContain('"uploadStatus":"published"');
+    expect((await put(csv)).status).toBe(404);
     expect((await json(path, { ...metadata, assetId })).status).toBe(403);
     expect((await json(`${path}/${assetId}`, { name: "Statement" }, "PATCH")).status).toBe(204);
     const response = await request(file);
@@ -58,8 +83,14 @@ it("protects original files and replays a confirmed statement after deletion", a
     expect(response.headers.get("content-disposition")).toContain("attachment");
     expect(await response.text()).toBe(csv);
     const account = Schema.decodeUnknownSync(BudgetAccount)(await (await json("/api/budgets/accounts", {
-      name: "Test", notes: null, url: null, logoAssetId: null,
+      name: "Test", notes: null, url: null, logoAssetId: assetId,
     })).json());
+    expect(await (await json(path, { ids: [assetId] }, "DELETE")).json()).toEqual({
+      deletedIds: [], failures: [{ id: assetId, reason: "in_use" }],
+    });
+    expect((await json(`/api/budgets/accounts/${account.id}`, {
+      name: "Test", notes: null, url: null, logoAssetId: null,
+    }, "PUT")).status).toBe(200);
     const preview = Schema.decodeUnknownSync(BudgetPreview)(await (await json("/api/budgets/import/preview", {
       accountId: account.id, assetId,
     })).json());

@@ -24,7 +24,7 @@ action=${1:-deploy}
 stage=${2:-local}
 case "$action" in
   deploy|plan|check)
-    bun check -p tsconfig.alchemy.json --no-follow-imports alchemy.run.ts
+    bun check -p tsconfig.alchemy.json --no-follow-imports alchemy.run.ts infra/workerd/*.ts
     if [[ $action == check ]]; then exit 0; fi
     ;;
   destroy) ;;
@@ -55,7 +55,9 @@ if [[ $action == deploy ]]; then
   # whose port is derived by Alchemy from the explicit pool name.
   (
     if [[ $stage == local ]]; then
-      until [[ -s "$KUBECONFIG" ]]; do sleep 1; done
+      until kubectl config get-contexts kind-life-planner-preview -o name 2>/dev/null | grep -qx kind-life-planner-preview; do
+        sleep 1
+      done
     fi
     "${target[@]}" wait --for=create "deployment/$pool" --timeout=3m
     "${target[@]}" rollout status "deployment/$pool" --timeout=120s
@@ -68,6 +70,6 @@ fi
 if [[ $action == deploy ]]; then
   "${target[@]}" rollout status "deployment/$pool" --timeout=120s
   if [[ $stage == local ]]; then
-    curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:30691/api/health/ready
+    curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3000/api/health/ready
   fi
 fi

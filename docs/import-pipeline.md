@@ -5,7 +5,8 @@
 Assets verifies uploads before publishing originals to a private bucket.
 Background full-text indexing is disabled. Uploading or deleting an asset
 does not create or delete budget transactions or workouts. Assets accepts
-files up to 100 MiB and rejects ZIP uploads.
+files up to 5 GB. Files larger than 8 MiB upload in parts. ZIP archives
+are stored intact.
 
 ## Workouts
 

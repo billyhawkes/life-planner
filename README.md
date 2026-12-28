@@ -4,6 +4,8 @@ Life Planner is a single-user Effect UI app for tasks, projects, notes, habits,
 time tracking, workouts and budgets. Vite builds the browser app. A self-hosted
 workerd Worker serves the build and the [HTTP API](src/api.ts). D1 stores
 planner records and R2 stores original files, both backed by Versity.
+The `/api/mcp` endpoint requires a client that supports the stateless
+MCP `2026-07-28` protocol.
 
 ## Local development
 
@@ -14,8 +16,8 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open [Life Planner](http://127.0.0.1:30691/) or the
-[API reference](http://127.0.0.1:30691/api/docs). The command builds the app,
+Open [Life Planner](http://127.0.0.1:3000/) or the
+[API reference](http://127.0.0.1:3000/api/docs). The command builds the app,
 deploys to kind, checks readiness and exits. Run it again after edits. The
 cluster and data persist between deployments. **`bun run destroy` deletes
 the local cluster and its data.**

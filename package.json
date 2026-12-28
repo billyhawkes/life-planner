@@ -24,7 +24,7 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.2.1",
-    "@krak-stack/registry": "0.11.42",
+    "@krak-stack/registry": "0.11.43",
     "@tiptap/extension-code-block": "3.35.2",
     "@tiptap/extension-list": "3.35.2",
     "@tiptap/extension-paragraph": "3.35.2",
@@ -38,6 +38,7 @@
     "@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",
     "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
     "@alchemy.run/kubernetes": "2.0.0-beta.88",
+    "@cloudflare/workers-types": "5.20261209.1",
     "@effect/platform-bun": "4.2.1",
     "@effect/platform-node": "4.2.1",
     "@effect/sql-sqlite-bun": "4.2.1",

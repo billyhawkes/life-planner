@@ -1,5 +1,6 @@
-import { Effect, Layer } from "effect";
+import { type Cause, Effect, Layer } from "effect";
 import { McpProtocol, McpServer } from "effect/ai";
+import type { HttpClient, HttpRouter } from "effect/http";
 import { HttpApiAdapter } from "@krak-stack/registry/httpapi/adapter";
 import { makeHttpApiToolkit } from "@krak-stack/registry/httpapi/toolkit";
 
@@ -40,7 +41,11 @@ const adapterLayer = HttpApiAdapter.layer({
     exposedOperations.has(operation.operationId),
 });
 
-export const mcpLayer = Layer.effectDiscard(
+export const mcpLayer: Layer.Layer<
+  McpServer.McpServer,
+  Layer.Error<ReturnType<typeof HttpApiAdapter.layer>> | Cause.IllegalArgumentError,
+  HttpRouter.HttpRouter | HttpClient.HttpClient
+> = Layer.effectDiscard(
   Effect.gen(function* () {
     const { toolkit, handlers } = yield* makeHttpApiToolkit({
       toolMetaKey: "training-ledger/httpapi",
@@ -49,11 +54,11 @@ export const mcpLayer = Layer.effectDiscard(
   }),
 ).pipe(
   Layer.provideMerge(
-    McpServer.layerHttp({
+    McpServer.layerHttpRequestScoped({
       name: "training-ledger",
       version: "1.0.0",
       path: "/api/mcp",
-      protocols: [McpProtocol.v2025_11_25],
+      protocols: [McpProtocol.v2026_07_28],
     }),
   ),
   Layer.provide(adapterLayer),

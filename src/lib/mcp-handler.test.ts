@@ -1,17 +1,54 @@
 import { describe, expect, it } from "bun:test";
-import { Effect } from "effect";
-import { McpServer } from "effect/ai";
-import { FetchHttpClient, HttpRouter } from "effect/http";
+import { Effect, Layer } from "effect";
+import { McpClient, McpProtocol, McpServer } from "effect/ai";
+import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
 
 import { mcpLayer } from "./mcp-handler";
 
 describe("application MCP access", () => {
+  it("discovers and calls tools across independent workers without a session", async () => {
+    const worker = () => HttpRouter.toWebHandler(mcpLayer.pipe(
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, Object.assign(
+        async () => Response.json([]), { preconnect() {} },
+      ))),
+      Layer.provideMerge(HttpServer.layerServices),
+    ), { disableLogger: true });
+    const workers = [worker(), worker()];
+    let requests = 0;
+    const route = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await workers[requests++ % 2]!.handler(new Request(input, init));
+      expect(response.headers.has("mcp-session-id")).toBe(false);
+      return response;
+    };
+    const client = McpClient.layerHttp({
+      name: "planner-test", version: "1", url: "http://localhost/api/mcp", protocol: McpProtocol.v2026_07_28,
+    }).pipe(
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, Object.assign(route, { preconnect() {} }))),
+    );
+    try {
+      await Effect.runPromise(Effect.gen(function* () {
+        const mcp = yield* McpClient.McpClient;
+        const tool = (yield* mcp.listTools()).find((t) => t.name === "tasks_listTasks");
+        if (!tool) throw new Error("Missing tasks_listTasks");
+        const result = yield* mcp.callTool({ tool, arguments: {} });
+        expect(result.isError).toBeFalsy();
+        expect(requests).toBeGreaterThanOrEqual(3);
+      }).pipe(Effect.provide(client)));
+    } finally {
+      await Promise.all(workers.map((w) => w.dispose()));
+    }
+  });
+
   it("exposes only the allowed operations and labels their write capabilities", async () => {
     const tools = await Effect.runPromise(
       Effect.gen(function* () {
         const server = yield* McpServer.McpServer;
         return server.tools.map(({ tool }) => tool);
-      }).pipe(Effect.provide(mcpLayer), Effect.provide(HttpRouter.layer), Effect.provide(FetchHttpClient.layer)),
+      }).pipe(Effect.provide(mcpLayer.pipe(
+        Layer.provide(Layer.merge(HttpRouter.layer, FetchHttpClient.layer)),
+      ))),
     );
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "habits_completeHabit",

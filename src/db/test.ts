@@ -8,8 +8,12 @@ const statements = readdirSync(root).filter((name) => name.endsWith(".sql")).sor
   .flatMap((name) => readFileSync(new URL(name, root), "utf8").split(";"))
   .filter((statement) => statement.trim());
 
-export const DatabaseTest = Layer.effectDiscard(Effect.gen(function* () {
+const migrations = Layer.effectDiscard(Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`PRAGMA foreign_keys = ON`;
   for (const statement of statements) yield* sql.unsafe(statement);
-})).pipe(Layer.provideMerge(SqliteClient.layer({ filename: ":memory:" })));
+}));
+
+export const databaseTest = (options: Pick<SqliteClient.SqliteClientConfig, "transformQueryNames" | "transformResultNames"> = {}) =>
+  migrations.pipe(Layer.provideMerge(SqliteClient.layer({ filename: ":memory:", ...options })));
+export const DatabaseTest = databaseTest();
