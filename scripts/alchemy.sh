@@ -24,7 +24,7 @@ action=${1:-deploy}
 stage=${2:-local}
 case "$action" in
   deploy|plan|check)
-    bun check -p tsconfig.alchemy.json --no-follow-imports alchemy.run.ts infra/workerd/*.ts
+    bun check -p tsconfig.alchemy.json --no-follow-imports alchemy.run.ts infra/*.ts
     if [[ $action == check ]]; then exit 0; fi
     ;;
   destroy) ;;

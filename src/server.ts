@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { D1Client } from "@effect/sql-d1";
 import type { Assets } from "@krak-stack/registry/assets";
 import { R2FileStorage } from "@krak-stack/registry/file-storage/r2";
-import { type Context, Effect, Layer } from "effect";
+import { type Context, Effect, Layer, Scope } from "effect";
 import { FetchHttpClient, HttpEffect, HttpRouter, HttpServer } from "effect/http";
 import type { WorkflowEngine } from "effect/workflow";
 import { apiRoutes, plannerServices } from "@/http";
@@ -18,7 +18,7 @@ export interface Env {
   SITE_URL: string;
 }
 
-export const files = (env: Env) => assetServices.pipe(
+export const assetStorage = (env: Env) => assetServices.pipe(
   Layer.provide(R2FileStorage.layer(env.FILES)),
   Layer.provide(D1Client.layer({ db: env.DB, ...assetSqlNames })),
 );
@@ -33,7 +33,9 @@ const localClient = Layer.effect(FetchHttpClient.Fetch, Effect.gen(function* () 
     handle(new Request(url, init)), { preconnect: fetch.preconnect });
 }));
 
-export const makeApp = (env: Env, assets: Context.Context<Assets | WorkflowEngine.WorkflowEngine>) => {
+type AssetServices = Context.Context<Assets | WorkflowEngine.WorkflowEngine>;
+
+const makeRouter = (env: Env, assets: AssetServices) => {
   const services = Layer.merge(plannerServices, Layer.effectDiscard(backfillUploadExpiry)).pipe(
     Layer.provideMerge(Layer.succeedContext(assets)),
     Layer.provideMerge(D1Client.layer({ db: env.DB })),
@@ -49,4 +51,19 @@ export const makeApp = (env: Env, assets: Context.Context<Assets | WorkflowEngin
     HttpRouter.toHttpEffect,
     Effect.orDie,
   );
+};
+
+export const makeRequestHandler = (env: Env, assets: AssetServices, scope: Scope.Scope) => {
+  // Backfill can start workflows, so defer it until registration has finished.
+  // Give the router only the isolate scope to avoid capturing the first request.
+  const build = makeRouter(env, assets).pipe(
+    Effect.updateContext<never, Scope.Scope>(() => Scope.Scope.context(scope)),
+  );
+  let router: Effect.Success<typeof build> | undefined;
+
+  return Effect.gen(function* () {
+    // Workerd cancels unfinished I/O when its request ends. Cache only a ready router.
+    router ??= yield* build;
+    return yield* router;
+  });
 };

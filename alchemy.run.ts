@@ -1,11 +1,12 @@
 import * as Kubernetes from "@alchemy.run/kubernetes";
+import * as Workerd from "@alchemy.run/workerd";
 import * as WorkerdKubernetes from "@alchemy.run/workerd/Kubernetes";
+import { bindWorkerBindings } from "@alchemy.run/workerd/WorkerBindings";
 import * as K8s from "@krak-stack/registry/providers/kubernetes";
 import * as Alchemy from "alchemy";
 import { Effect, FileSystem, Layer } from "effect";
-import * as Workerd from "./infra/workerd";
-import { planner } from "./infra/workerd/planner";
-import { PlannerRoute } from "./src/router";
+import { buildWebsite } from "./infra/website";
+import { worker } from "./infra/worker";
 
 const port = 3000;
 const nodePort = 30691;
@@ -113,9 +114,11 @@ export default Alchemy.Stack(
     );
 
     const fs = yield* FileSystem.FileSystem;
-    yield* Workerd.Website.EffectUI("PlannerApi", {
-      main: "./infra/workerd/planner.ts",
-      routes: PlannerRoute.routes,
+    const website = yield* buildWebsite;
+    const nodes = yield* Workerd.PoolHost.pipe(Effect.provide(pool));
+    yield* Workerd.Worker("PlannerApi", {
+      main: "./infra/worker.ts",
+      ...website,
       port,
       env: {
         SITE_URL: url,
@@ -127,7 +130,12 @@ export default Alchemy.Stack(
         }),
         FILES: yield* Workerd.R2.Bucket("PlannerFiles"),
       },
-    }, planner).pipe(Effect.provide(pool));
+    }, Effect.gen(function* () {
+      const self = yield* Workerd.Worker;
+      yield* self.registerPool(nodes.host);
+      yield* bindWorkerBindings(self, self.Props.bindings);
+      return yield* worker;
+    }));
 
     return {
       service: `${name}-workers.${namespace}.svc.cluster.local:${port}`,
