@@ -14,8 +14,10 @@
     "start": "bun run dev",
     "deploy:plan": "bash scripts/alchemy.sh plan",
     "deploy": "bash scripts/alchemy.sh deploy",
-    "deploy:production:plan": "bash scripts/alchemy.sh plan production",
-    "deploy:production": "bash scripts/alchemy.sh deploy production",
+    "edge:plan": "ALCHEMY_PROFILE=${ALCHEMY_PROFILE:-life-planner-prod} alchemy plan edge.run.ts --stage production",
+    "edge:deploy": "ALCHEMY_PROFILE=${ALCHEMY_PROFILE:-life-planner-prod} alchemy deploy edge.run.ts --stage production",
+    "deploy:production:plan": "bun run edge:plan && bash scripts/alchemy.sh plan production",
+    "deploy:production": "bun run edge:deploy --yes && bash scripts/alchemy.sh deploy production",
     "destroy": "bash scripts/alchemy.sh destroy",
     "lint": "bun --bun effect-tsgo oxlint",
     "test": "bun run test:backend && bun run test:ui",
@@ -35,6 +37,7 @@
     "unpdf": "3.1.0"
   },
   "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/cloudflare-runtime": "2.0.0-beta.88",
     "@alchemy.run/frontend-frameworks": "2.0.0-beta.88",
     "@alchemy.run/kubernetes": "2.0.0-beta.88",

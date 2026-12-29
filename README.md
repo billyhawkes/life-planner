@@ -40,10 +40,20 @@ amounts. Confirm the selected rows to save them.
 pinned revision of the unpublished workerd provider. Preserve the deployment
 state in `.alchemy/planner` and back up the Versity volume separately.
 
-`bun run deploy:production:plan` previews the homelab deployment.
-`bun run deploy:production` applies it and requires registry push access to
-`ghcr.io/billyhawkes`. The cluster needs pull access. The new service is
-`life-planner-workers.life-planner.svc.cluster.local:3000`. Deployment does
-not copy existing production data or switch the nixconf tunnel. Verify the
-data and keep the origin behind Cloudflare Access before directing traffic
-to the service. The app has no separate login.
+`bun run deploy:production:plan` previews both stacks. `bun run deploy:production`
+applies Cloudflare first, then Kubernetes. Use the `life-planner-prod` Alchemy
+profile (default) and registry push access to `ghcr.io/billyhawkes`. The cluster
+needs pull access. The namespace and Longhorn claim are retained on removal.
+Over Tailscale, use the [verified SSH tunnel and temporary kubeconfig](https://github.com/billyhawkes/nixconf/blob/main/infra/LIFE-PLANNER.md#connecting-over-tailscale).
+The pinned Kubernetes provider ignores the kubeconfig TLS server-name override.
+
+[`LifePlannerEdge`](edge.run.ts) owns the proxied DNS record and Cloudflare
+Access application, including OAuth. Access is the only login and is retained
+on removal. `bun run edge:plan` and `bun run edge:deploy` target Cloudflare
+alone. This stack uses Cloudflare state and the published Alchemy CLI.
+
+`nixconf` owns the shared identity provider, administrator policy, tunnel and
+connectors. Its `MediaServer` stack reads the planner hostname and origin from
+`LifePlannerEdge/production`. After changing [the route](infra/production.ts),
+deploy the planner, then plan and apply `MediaServer` to refresh tunnel ingress.
+Keep the existing Access protection in place throughout any hostname migration.

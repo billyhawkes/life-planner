@@ -27,6 +27,7 @@
   },
   "references": [{ "path": "./tsconfig.alchemy.json" }],
   "include": [
+    "edge.run.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
     "scripts/**/*.ts",

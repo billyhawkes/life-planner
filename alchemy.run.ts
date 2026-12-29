@@ -5,10 +5,10 @@ import { bindWorkerBindings } from "@alchemy.run/workerd/WorkerBindings";
 import * as K8s from "@krak-stack/registry/providers/kubernetes";
 import * as Alchemy from "alchemy";
 import { Effect, FileSystem, Layer } from "effect";
+import { hostname, namespace as productionNamespace, port, service } from "./infra/production";
 import { buildWebsite } from "./infra/website";
 import { worker } from "./infra/worker";
 
-const port = 3000;
 const nodePort = 30691;
 const kind = Kubernetes.LocalCluster("PreviewCluster", {
   name: "life-planner-preview",
@@ -43,14 +43,18 @@ export default Alchemy.Stack(
     const local = stage === "local" || stage.startsWith("dev_");
     if (!local && stage !== "production")
       return yield* Effect.die("Unknown planner stage");
-    const cluster = local ? kind : homelab;
-    const namespace = local ? "default" : "life-planner";
-    const name = local ? "planner-preview-nodes" : "life-planner";
+    const namespace = local ? "default" : productionNamespace;
+    const name = local ? "planner-preview-nodes" : productionNamespace;
+    const production = local ? undefined : yield* K8s.Namespace("PlannerNamespace", {
+      cluster: homelab,
+      metadata: { name: namespace },
+    }).pipe(Alchemy.RemovalPolicy.retain(true));
+    const cluster = production ? Effect.succeed(production.connection) : kind;
     const url = local
       ? `http://127.0.0.1:${port}`
-      : "https://life.billyhawkes.com";
+      : `https://${hostname}`;
     const selector = { "app.kubernetes.io/name": name };
-    if (local) {
+    if (!production) {
       yield* K8s.Service("PreviewIngress", {
         cluster: yield* kind,
         metadata: { name: "planner-preview", namespace },
@@ -58,7 +62,7 @@ export default Alchemy.Stack(
       });
     } else {
       yield* K8s.NetworkPolicy("PlannerIngress", {
-        cluster: homelab,
+        cluster: production.connection,
         metadata: { name: "planner-workers", namespace },
         spec: {
           podSelector: {
@@ -94,8 +98,8 @@ export default Alchemy.Stack(
 
     // Pre-provision the StatefulSet's first claim so the default local-path
     // class cannot take ownership of production state.
-    const volume = local ? undefined : yield* K8s.PersistentVolumeClaim("PlannerStateVolume", {
-      cluster: homelab,
+    const volume = !production ? undefined : yield* K8s.PersistentVolumeClaim("PlannerStateVolume", {
+      cluster: production.connection,
       metadata: {
         name: "data-lifeplannerstate-store-0",
         namespace,
@@ -158,7 +162,7 @@ export default Alchemy.Stack(
     }));
 
     return {
-      service: `${name}-workers.${namespace}.svc.cluster.local:${port}`,
+      service: local ? `${name}-workers.${namespace}.svc.cluster.local:${port}` : service,
       url,
     };
   }),
