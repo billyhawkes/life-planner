@@ -1,6 +1,6 @@
 import { DevToolsVite } from "@effect/ui-devtools/node";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { navigationPaths } from "./src/routes/paths.ts";
 
@@ -8,7 +8,7 @@ import { navigationPaths } from "./src/routes/paths.ts";
 const { configureServer: _configureDevTools, ...hotReload } =
   DevToolsVite.plugin({ overlay: false });
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     hotReload,
     {
@@ -19,7 +19,8 @@ export default defineConfig({
           id: /node_modules\/(?:effect\/dist\/ui|@krak-stack\/registry\/dist\/components|@tanstack\/charts\/dist)\//,
           code: /\(prefers-reduced-motion: reduce\)/,
         },
-        handler: (code) => code.replaceAll("(prefers-reduced-motion: reduce)", "not all"),
+        handler: (code) =>
+          code.replaceAll("(prefers-reduced-motion: reduce)", "not all"),
       },
     },
     tailwindcss(),
@@ -34,7 +35,8 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // Only planner pages get the cached shell. Assets stays network-only.
         navigateFallbackAllowlist: Object.values(navigationPaths).map(
-          (path) => new RegExp(`^${path.replace(/:\w+/g, "[^/?]+")}(?:\\?.*)?$`),
+          (path) =>
+            new RegExp(`^${path.replace(/:\w+/g, "[^/?]+")}(?:\\?.*)?$`),
         ),
       },
     }),
@@ -51,7 +53,7 @@ export default defineConfig({
     chunkSizeWarningLimit: 2700,
   },
   server: {
-    port: Number(process.env.PORT) || 3000,
+    port: Number(loadEnv(mode, import.meta.dirname, "PORT").PORT) || 3000,
     strictPort: true,
   },
-});
+}));

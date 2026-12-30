@@ -1,8 +1,8 @@
 import { NodeServices } from "@effect/platform-node";
 import { describe, expect } from "@effect/vitest";
 import { Effect, FileSystem, Path } from "effect";
-import { runInNewContext } from "node:vm";
-import { test } from "vitest";
+
+import { afterEach, test, vi } from "vitest";
 
 const html = await Effect.runPromise(
   Effect.gen(function* () {
@@ -19,6 +19,7 @@ const head = html.split('<script type="module"')[0];
 const bootstrap = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 
 describe("theme before the app loads", () => {
+  afterEach(() => vi.unstubAllGlobals());
   test.each([
     { saved: "dark", systemDark: false, expected: true },
     { saved: "light", systemDark: true, expected: false },
@@ -28,11 +29,11 @@ describe("theme before the app loads", () => {
     { saved: undefined, systemDark: true, expected: true },
   ])(
     "applies dark=$expected for $saved (system dark=$systemDark)",
-    ({ saved, systemDark, expected }) => {
+    async ({ saved, systemDark, expected }) => {
       expect(bootstrap).toBeDefined();
       const classes = new Set<string>();
       const themeColor = { content: "" };
-      runInNewContext(bootstrap ?? "", {
+      const browser = {
         localStorage: {
           getItem: (key: string) => {
             expect(key).toBe("life-planner-theme");
@@ -56,7 +57,13 @@ describe("theme before the app loads", () => {
             },
           },
         },
-      });
+      };
+      for (const [name, value] of Object.entries(browser))
+        vi.stubGlobal(name, value);
+      // Each page load executes the inline script once, without module caching.
+      await import(
+        /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(bootstrap ?? "")}#${crypto.randomUUID()}`
+      );
       expect(classes.has("dark")).toBe(expected);
       expect(themeColor.content).toBe(expected ? "#0c0c0d" : "#ffffff");
     },

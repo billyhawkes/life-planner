@@ -1,4 +1,3 @@
-import { expect, it } from "bun:test";
 import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
 import { loadMerchantMatcher, merchantMatcher, suggestBudgetDefaults } from "./categories";

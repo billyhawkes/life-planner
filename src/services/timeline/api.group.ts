@@ -26,6 +26,8 @@ const mutationErrors = [
 ];
 
 export const TimelineApiGroup = HttpApiGroup.make("timeline")
+  .annotate(OpenApi.Title, "Timeline")
+  .annotate(OpenApi.Description, "Track time spent on projects and tasks.")
   .add(
     HttpApiEndpoint.get("readTimeline", "/api/timeline", {
       query: TimelineQueryArgs,
@@ -60,10 +62,15 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       payload: LabelPayload,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(
-      OpenApi.Summary,
-      "Create a time tracking label and its daily and weekly goals",
-    ),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Adds a label with targets for daily and weekly tracking.",
+      )
+      .annotate(
+        OpenApi.Summary,
+        "Create a time tracking label and its daily and weekly goals",
+      ),
   )
   .add(
     HttpApiEndpoint.patch("updateTimeLabel", "/api/timeline/labels/:id", {
@@ -71,66 +78,106 @@ export const TimelineApiGroup = HttpApiGroup.make("timeline")
       payload: LabelPayload,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(
-      OpenApi.Summary,
-      "Update a time tracking label and its daily and weekly goals",
-    ),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Replaces the selected label's settings and time targets.",
+      )
+      .annotate(
+        OpenApi.Summary,
+        "Update a time tracking label and its daily and weekly goals",
+      ),
   )
   .add(
     HttpApiEndpoint.delete("deleteTimeLabel", "/api/timeline/labels/:id", {
       params: TimeId,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(
-      OpenApi.Summary,
-      "Archive a project without deleting its recorded blocks",
-    ),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Archives the selected label while preserving its recorded time.",
+      )
+      .annotate(
+        OpenApi.Summary,
+        "Archive a project without deleting its recorded blocks",
+      ),
   )
   .add(
     HttpApiEndpoint.delete("deleteBlock", "/api/timeline/blocks/:id", {
       params: TimeId,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(OpenApi.Summary, "Delete a recorded time block"),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Removes the selected block from the timeline.",
+      )
+      .annotate(OpenApi.Summary, "Delete a recorded time block"),
   )
   .add(
     HttpApiEndpoint.post("startTimer", "/api/timeline/timer", {
       payload: StartTimerPayload,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(
-      OpenApi.Summary,
-      "Start tracking time for a project or task, stopping any currently running timer",
-    ),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Ends any active timer and begins a block for the selected reference.",
+      )
+      .annotate(
+        OpenApi.Summary,
+        "Start tracking time for a project or task, stopping any currently running timer",
+      ),
   )
   .add(
     HttpApiEndpoint.post("stopTimer", "/api/timeline/blocks/:id/stop", {
       params: TimeId,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(OpenApi.Summary, "Stop a running time block"),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Finishes the identified block and retains it in the timeline.",
+      )
+      .annotate(OpenApi.Summary, "Stop a running time block"),
   )
   .add(
     HttpApiEndpoint.delete("cancelTimer", "/api/timeline/blocks/:id/timer", {
       params: TimeId,
       success: HttpApiSchema.Empty(204),
       error: mutationErrors,
-    }).annotate(OpenApi.Summary, "Discard a running timer without saving it"),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Removes the active block without recording elapsed time.",
+      )
+      .annotate(OpenApi.Summary, "Discard a running timer without saving it"),
   )
   .add(
     HttpApiEndpoint.get("listLabels", "/api/timeline/labels", {
       success: Schema.Array(TimeLabel),
       error: HttpApiError.InternalServerError,
-    }).annotate(OpenApi.Summary, "List time tracking labels and goals"),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns available labels with their daily and weekly targets.",
+      )
+      .annotate(OpenApi.Summary, "List time tracking labels and goals"),
   )
   .add(
     HttpApiEndpoint.get("listBlocks", "/api/timeline/blocks", {
       success: Schema.Array(TimeBlock),
       error: HttpApiError.InternalServerError,
-    }).annotate(
-      OpenApi.Summary,
-      "List recorded time blocks with their project or task reference and UTC timestamps",
-    ),
+    })
+      .annotate(
+        OpenApi.Description,
+        "Returns the timeline history with UTC times and associated references.",
+      )
+      .annotate(
+        OpenApi.Summary,
+        "List recorded time blocks with their project or task reference and UTC timestamps",
+      ),
   )
   .add(
     HttpApiEndpoint.post("createBlock", "/api/timeline/blocks", {

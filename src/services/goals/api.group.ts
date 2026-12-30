@@ -8,6 +8,8 @@ import {
 import { Goal, GoalId, GoalPayload } from "./schema";
 
 export const GoalsApiGroup = HttpApiGroup.make("goals")
+  .annotate(OpenApi.Title, "Goals")
+  .annotate(OpenApi.Description, "Manage planner goals.")
   .add(
     HttpApiEndpoint.post("createGoal", "/api/goals", {
       payload: GoalPayload,

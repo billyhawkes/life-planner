@@ -1,4 +1,3 @@
-import { describe, expect, it } from "bun:test";
 import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { BunServices } from "@effect/platform-bun";

@@ -1,4 +1,3 @@
-import { describe, expect, it } from "bun:test";
 import { Clock, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";

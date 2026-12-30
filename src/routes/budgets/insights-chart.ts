@@ -1,7 +1,7 @@
 import { Chart, effectcnTheme } from "@krak-stack/registry/charts/html";
 import { motionFromZero, springChartMotion } from "@krak-stack/registry/charts/motion";
 import { StatsCard, statsCardTabsClasses } from "@krak-stack/registry/stats-card/html";
-import { barY, defineChart, ruleY, stack, type ChartControl } from "@tanstack/charts";
+import { barY, defineChart, ruleY, stack, type ChartControl, type ResponsiveChartDefinition } from "@tanstack/charts";
 import { decorative } from "@tanstack/charts/mark/decorative";
 import { scaleBand } from "@tanstack/charts/scales/band";
 import { scaleLinear } from "@tanstack/charts/scales/linear";
@@ -99,7 +99,14 @@ const cashFlowColors = new Map([
 
 export const makeBudgetChart = (
   data: ReturnType<typeof budgetInsights>, period: string, kind: BudgetChartKind, filter?: string,
-) => {
+): {
+  definition: ResponsiveChartDefinition<(typeof data.spending)[number], string, number, "dom">;
+  categories: readonly string[];
+  colors: string[];
+  averageLabel: string | null;
+  selected: string | undefined;
+  hasSegments: boolean;
+} | null => {
   const isSpending = kind !== "cash-flow";
   const byAccount = kind === "spending-by-account";
   const yearly = budgetPeriodIsYear(period);

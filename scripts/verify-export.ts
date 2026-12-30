@@ -1,7 +1,7 @@
 // Rehearse the Postgres export against the actual D1 and registry migrations.
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { FileStorage } from "@krak-stack/registry/file-storage";
-import { DateTime, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { DateTime, Effect, FileSystem, Layer, Path, Schema, Stdio } from "effect";
 import { Digest } from "effect/crypto";
 import { SqlClient } from "effect/sql";
 import { WorkflowEngine } from "effect/workflow";
@@ -45,7 +45,8 @@ const assets = assetServices.pipe(
 const verify = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const dir = process.argv[2];
+
+  const [dir] = yield* Stdio.Stdio.use((stdio) => stdio.args);
   if (!dir || !(yield* fs.exists(path.join(dir, "verified")))) return yield* Effect.fail("Expected a verified export");
   const source = yield* Schema.decodeEffect(Export)(yield* fs.readFileString(path.join(dir, "source.json")));
   const digest = yield* Digest.Digest;

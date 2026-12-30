@@ -1,4 +1,3 @@
-import { expect, it } from "bun:test";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { Effect, Layer, Schedule, Schema, Stream } from "effect";
 import { Digest } from "effect/crypto";

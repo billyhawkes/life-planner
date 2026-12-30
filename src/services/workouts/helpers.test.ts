@@ -1,4 +1,3 @@
-import { describe, expect, it } from "bun:test";
 import { readOptions, weekStart } from "./helpers";
 
 describe("workout view options", () => {

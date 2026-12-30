@@ -2,23 +2,15 @@ import { AssetInput } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetsApi } from "@krak-stack/registry/assets/api";
 import { AssetTable } from "@krak-stack/registry/assets/asset-table/html";
 import { AssetsClient } from "@krak-stack/registry/assets/client";
-import type { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { AssetList, type AssetListArgsSchema } from "@krak-stack/registry/assets/queries";
 import { AssetRenamePayloadSchema } from "@krak-stack/registry/assets/schema";
-import { Schema, type Layer } from "effect";
+import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, type Component, UiHttpApi, UiSchema } from "effect/ui";
+import { Command, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { modal } from "@/components/editor";
 import { Button } from "@/components/effectcn/button";
 import { Input } from "@/components/effectcn/input";
-
-// The published component erases its requirements; connected mode uses this layer.
-const IntakeAssetTable: Component.Mountable<
-  Component.Props<typeof AssetTable>,
-  Component.Events<typeof AssetTable>,
-  Layer.Success<typeof assetLibraryLayer>
-> = AssetTable;
 
 const tableAccess = {
   scopeKey: "planner-owner:intake",
@@ -90,7 +82,7 @@ const PlannerAssetTable = Html.component({
       "[&_:has(>label.sr-only)>div>button[aria-haspopup=dialog]]:hidden",
       "[&_[class~='group/asset-drop']>p]:hidden",
       "[&_:has(>[class~='group/asset-drop'])]:gap-0",
-    ).children(IntakeAssetTable(h, {
+    ).children(AssetTable(h, {
       props: {
         dialogCloseIcon: true,
         access: tableAccess,

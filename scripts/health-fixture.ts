@@ -17,6 +17,6 @@ BunRuntime.runMain(
       Stream.pipeThroughChannel(Zip.encode()),
       Stream.run(fs.sink(path)),
     );
-    console.log(`Apple Health test ZIP: ${path}`);
+    yield* Effect.log(`Apple Health test ZIP: ${path}`);
   }).pipe(Effect.provide(BunServices.layer)),
 );

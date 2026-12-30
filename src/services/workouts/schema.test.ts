@@ -1,4 +1,3 @@
-import { describe, expect, it } from "bun:test";
 import { Schema } from "effect";
 
 import { Workout, WorkoutListQuery, WorkoutPayload } from "./schema";

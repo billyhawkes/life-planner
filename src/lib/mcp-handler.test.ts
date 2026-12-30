@@ -1,4 +1,3 @@
-import { describe, expect, it } from "bun:test";
 import { Effect, Layer } from "effect";
 import { McpClient, McpProtocol, McpServer } from "effect/ai";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
