@@ -138,7 +138,7 @@ export const StartTimerPayload = Schema.Struct({
   ...TimerTarget.fields,
   confirmMaximum: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "StartTimerPayload" });
-export class TimelineError extends Schema.TaggedError<TimelineError>()(
+export class TimelineError extends Schema.TaggedError<TimelineError, { readonly brand: unique symbol }>()(
   "TimelineError",
   {
     message: Schema.String,

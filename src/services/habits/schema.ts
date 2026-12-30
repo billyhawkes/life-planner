@@ -42,7 +42,7 @@ export const HabitCompletion = Schema.Struct({
   completed: Schema.Boolean,
 }).annotate({ identifier: "HabitCompletion" });
 export const decodeHabitForm = (values: Record<string, string>) =>
-  Schema.decodeUnknownEffect(HabitPayload)({
+  Schema.decodeEffect(HabitPayload)({
     name: values.name?.trim(),
     icon: values.icon ?? DEFAULT_HABIT_ICON,
     startDate: values.startDate,
@@ -60,7 +60,7 @@ export const decodeCompletionForm = (values: Record<string, string>) =>
           : undefined,
   });
 
-export class HabitDataError extends Schema.TaggedError<HabitDataError>()(
+export class HabitDataError extends Schema.TaggedError<HabitDataError, { readonly brand: unique symbol }>()(
   "HabitDataError",
   { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}

@@ -12,8 +12,8 @@ const decodeDay = Schema.decodeUnknownOption(PlannerDay);
 const PointerBlock = Schema.Struct({
   id: Schema.NonEmptyString,
   mode: Schema.Literals(["move", "start", "end"]),
-  start: Schema.NumberFromString,
-  end: Schema.NumberFromString,
+  start: Schema.FiniteFromString,
+  end: Schema.FiniteFromString,
 }).annotate({ identifier: "TimelinePointerBlock" });
 const decodeBlock = Schema.decodeUnknownOption(PointerBlock);
 

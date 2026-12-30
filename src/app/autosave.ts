@@ -8,7 +8,7 @@ export const AutosaveDraft = Schema.Struct({
   kind: Schema.Literals(["task", "note", "project"]),
   id: Schema.String,
   fields: Schema.Record(Schema.String, Schema.String),
-  revision: Schema.Number,
+  revision: Schema.Finite,
   status: Schema.Literals(["waiting", "saving", "failed", "invalid"]),
   waitingError: Schema.optional(Schema.Literals(["failed", "invalid"])),
 });
@@ -33,7 +33,7 @@ export const WarnBeforeLeaving = Mount.make(
 );
 
 export const decodeNoteChanges = (fields: AutosaveDraft["fields"]) =>
-  Schema.decodeUnknownOption(NoteUpdate)({
+  Schema.decodeOption(NoteUpdate)({
     name: fields.name?.trim(),
     description: fields.description,
   });

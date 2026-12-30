@@ -51,6 +51,25 @@ const readDocument = (source: string) => {
   return document.content?.length ? document : emptyRichText();
 };
 
+// Older descriptions can still contain an encoded arrow after Markdown parsing.
+const decodeArrows = (text: string) => text.replace(/-&(?:amp;)?gt;/g, "->");
+
+// Avoid rebuilding the editor schema for every row in a record list.
+const previewText = (node: RichTextDocument): string => {
+  if (node.type === "hardBreak") return "\n";
+  if (node.type === "codeBlock") return node.content?.map(({ text }) => text).join("") ?? "";
+  if (node.text !== undefined)
+    return node.marks?.some(({ type }) => type === "code") ? node.text : decodeArrows(node.text);
+  const inline = node.type === "paragraph" || node.type === "heading";
+  return node.content?.map(previewText).join(inline ? "" : "\n") ?? "";
+};
+
+export const descriptionPreview = (source: string) => {
+  if (!source) return "";
+  const document = readDocument(source);
+  return document ? previewText(document) : decodeArrows(source);
+};
+
 const Message = UiSchema.TaggedEnum({
   ValueChanged: {},
   DocumentChanged: { document: RichTextDocument },
@@ -68,7 +87,7 @@ export const RichTextDescription = Html.component({
     placeholder: Schema.String,
     value: Schema.String,
     disabled: Schema.Boolean,
-    maxLength: Schema.optional(Schema.Number),
+    maxLength: Schema.optional(Schema.Finite),
   }),
   model: Schema.Struct({
     value: Schema.String,

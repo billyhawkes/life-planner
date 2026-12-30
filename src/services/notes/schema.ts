@@ -26,7 +26,7 @@ export const UpdateNoteRequest = Schema.Struct({
 }).annotate({ identifier: "UpdateNoteRequest" });
 
 export const decodeNoteForm = (fields: Record<string, string>) =>
-  Schema.decodeUnknownEffect(NotePayload)({
+  Schema.decodeEffect(NotePayload)({
     name: fields.name?.trim(),
     description: fields.description ?? "",
   });

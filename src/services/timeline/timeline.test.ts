@@ -276,11 +276,7 @@ describe(
               endTime: "2019-01-02T10:00:00",
               notes: "Local time round trip",
             };
-            yield* sql.withTransaction(
-              Effect.gen(function* () {
-                yield* timeline.saveBlock({ payload: localPayload });
-              }),
-            );
+            yield* sql.withTransaction(timeline.saveBlock({ payload: localPayload }));
             const localBlock = (yield* timeline.listBlocks({})).find(
               (row) => row.referenceId === label.id,
             )!;
@@ -292,15 +288,13 @@ describe(
             );
 
             yield* sql.withTransaction(
-              Effect.gen(function* () {
-                yield* timeline.saveBlock({
-                  id: localBlock.id,
-                  payload: {
-                    ...localPayload,
-                    startTime: "2019-02-02T09:00:00-05:00",
-                    endTime: "2019-02-02T10:00:00-05:00",
-                  },
-                });
+              timeline.saveBlock({
+                id: localBlock.id,
+                payload: {
+                  ...localPayload,
+                  startTime: "2019-02-02T09:00:00-05:00",
+                  endTime: "2019-02-02T10:00:00-05:00",
+                },
               }),
             );
             const editedLocalBlock = (yield* timeline.listBlocks({})).find(
@@ -469,13 +463,13 @@ describe(
             ).toBe(false);
           }).pipe(
             Effect.scoped,
-            Effect.provide(TestClock.layer()),
-            Effect.provide(
+            Effect.provide(Layer.mergeAll(
+              TestClock.layer(),
               Timeline.baseLayer.pipe(
                 Layer.provideMerge(DatabaseTest),
                 Layer.provide(BunServices.layer),
               ),
-            ),
+            )),
           ),
         ),
       15000,

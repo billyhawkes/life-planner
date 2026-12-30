@@ -23,7 +23,7 @@ export const decodeGoalForm = (values: Record<string, string>) =>
     status: values.status ?? "todo",
   });
 
-export class GoalDataError extends Schema.TaggedError<GoalDataError>()(
+export class GoalDataError extends Schema.TaggedError<GoalDataError, { readonly brand: unique symbol }>()(
   "GoalDataError",
   { message: Schema.String, cause: Schema.Defect() },
 ) {}

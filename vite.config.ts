@@ -2,7 +2,7 @@ import { DevToolsVite } from "@effect/ui-devtools/node";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
-import { PlannerNavigation } from "./src/router";
+import { navigationPaths } from "./src/routes/paths.ts";
 
 // Keep the plugin's HMR hooks, but reuse the shared DevTools server.
 const { configureServer: _configureDevTools, ...hotReload } =
@@ -16,11 +16,14 @@ export default defineConfig({
       filename: "service-worker.js",
       manifest: false, // Keep the existing manifest and install shortcuts.
       workbox: {
+        // Serve the new shell on the next navigation even if another planner tab is open.
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ["**/*.{html,js,css,woff2,png,svg,webmanifest}"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // Only planner pages get the cached shell. Assets stays network-only.
-        navigateFallbackAllowlist: Object.values(PlannerNavigation.routes).map(
-          ({ path }) => new RegExp(`^${path.replace(/:\w+/g, "[^/?]+")}(?:\\?.*)?$`),
+        navigateFallbackAllowlist: Object.values(navigationPaths).map(
+          (path) => new RegExp(`^${path.replace(/:\w+/g, "[^/?]+")}(?:\\?.*)?$`),
         ),
       },
     }),
@@ -30,7 +33,12 @@ export default defineConfig({
     alias: { "@": `${import.meta.dirname}/src` },
     dedupe: ["effect"],
   },
-  build: { outDir: "dist/client", assetsDir: "static" },
+  build: {
+    outDir: "dist/client",
+    assetsDir: "static",
+    // Keep the offline app together: splitting shared Effect modules can break initialization order.
+    chunkSizeWarningLimit: 2700,
+  },
   server: {
     port: Number(process.env.PORT) || 3000,
     strictPort: true,

@@ -32,7 +32,7 @@ const AccountDraft = Schema.Struct({
   logoAssetId: Schema.NullOr(BudgetAssetId),
 });
 export const BudgetCreateKind = Schema.Literals(["statement", "account"]);
-export const BudgetCreateRequest = Schema.Struct({ kind: BudgetCreateKind, sequence: Schema.Number });
+export const BudgetCreateRequest = Schema.Struct({ kind: BudgetCreateKind, sequence: Schema.Finite });
 const skipDuplicate = "skip";
 const DuplicateTarget = Schema.Literals([fillMissingClassification, overrideDuplicates, separateTransaction]);
 const EditDraft = Schema.Struct({
@@ -124,7 +124,7 @@ export const BudgetImportView = Html.component({
     busy: Schema.Boolean, error: Schema.String, notice: Schema.String,
     restoring: Schema.Boolean,
     editing: Schema.NullOr(EditDraft), openSelect: Schema.NullOr(EditorSelect),
-    excluded: Schema.Array(Schema.Number),
+    excluded: Schema.Array(Schema.Finite),
     comparison: Schema.NullOr(Schema.Struct({
        index: Schema.Int, targets: Schema.Array(BudgetTransactionId),
     })),
@@ -149,7 +149,7 @@ export const BudgetImportView = Html.component({
   init: ($) => {
     const { review, search } = $.props;
     const selection = { accountId: search?.accountId ?? "", assetId: search?.assetId ?? "" };
-    const request = Schema.decodeUnknownOption(BudgetAssetRequest)(selection);
+    const request = Schema.decodeOption(BudgetAssetRequest)(selection);
     const model = { ...initial, ...selection };
     return review && request._tag === "Some"
       ? $.set({ ...model, busy: true, restoring: true })
@@ -195,7 +195,7 @@ export const BudgetImportView = Html.component({
       const { accountId = "", assetId = "" } = $.props.search ?? {};
       const { preview } = $.model;
       if (preview?.accountId === accountId && preview.assetId === assetId) return $.model;
-      const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId, assetId });
+      const request = Schema.decodeOption(BudgetAssetRequest)({ accountId, assetId });
       const restoring = request._tag === "Some";
       const updated = $.evolve({
         accountId, assetId, statementOpen: !restoring, statementClosing: false, preview: null, editing: null,
@@ -227,7 +227,7 @@ export const BudgetImportView = Html.component({
     SaveAccount: ($) => {
       const draft = $.model.accountDraft;
       if (!draft || $.model.busy || !$.model.statementOpen) return $.model;
-      const account = Schema.decodeUnknownOption(NewBudgetAccount)({
+      const account = Schema.decodeOption(NewBudgetAccount)({
         name: draft.name.trim(), notes: draft.notes.trim() || null, url: draft.url.trim() || null,
         logoAssetId: draft.logoAssetId,
       });
@@ -265,7 +265,7 @@ export const BudgetImportView = Html.component({
     Choose: ($, { assetId }) => $.evolve({ assetId, error: "" }),
     Preview: ($) => {
       if ($.model.busy || !$.model.statementOpen || $.model.accountDraft) return $.model;
-      const request = Schema.decodeUnknownOption(BudgetAssetRequest)({ accountId: $.model.accountId, assetId: $.model.assetId });
+      const request = Schema.decodeOption(BudgetAssetRequest)({ accountId: $.model.accountId, assetId: $.model.assetId });
       if (request._tag === "None") return $.evolve({ error: "Choose an account and a statement." });
       return $.evolve({ busy: true, error: "" }).emit(Events.BusyChanged({ busy: true })).run(
         PreviewBudget.make({ payload: request.value }).pipe(Command.match({

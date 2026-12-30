@@ -371,7 +371,7 @@ const timelineMutation = fixtureMutation.pipe(Effect.map((run) => (action: Actio
 ));
 const taskResult = (state: Ref.Ref<PlannerData>, id: string) => Ref.get(state).pipe(
   Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)].find((task) => task.id === id)),
-  Effect.flatMap((task) => task ? Effect.succeed(task) : Effect.fail(new HttpApiError.NotFound())),
+  Effect.filterOrFail((task) => task !== undefined, () => new HttpApiError.NotFound()),
 );
 const TestNotes = Layer.mergeAll(
   NoteQuery.toLayer(Effect.map(Fixture, ({ notes }) => () => Ref.get(notes))),
@@ -490,7 +490,7 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
       Effect.mapError(() => new HttpApiError.InternalServerError()),
       Effect.andThen(Ref.get(state)),
       Effect.map(({ days }) => days.flatMap((day) => day.workouts).find((workout) => workout.id === id)),
-      Effect.flatMap((workout) => workout ? Effect.succeed(workout) : Effect.fail(new HttpApiError.NotFound())),
+      Effect.filterOrFail((workout) => workout !== undefined, () => new HttpApiError.NotFound()),
     );
   })),
   DeleteWorkout.toLayer(() => Effect.void),
@@ -1445,7 +1445,7 @@ const CommandTestClient = Layer.effect(
             return response(yield* Ref.get(accounts));
           }
           if (request.method === "POST" && request.body._tag === "Uint8Array") {
-            const payload = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(NewBudgetAccount))(
+            const payload = yield* Schema.decodeEffect(Schema.fromJsonString(NewBudgetAccount))(
               new TextDecoder().decode(request.body.body),
             ).pipe(Effect.orDie);
             if (payload.name === "Credit card") {
@@ -1514,7 +1514,7 @@ const CommandTestClient = Layer.effect(
             const attempt = yield* Ref.updateAndGet(taskAttempts, (count) => count + 1);
             yield* Effect.sleep("1 second");
             if (target.id === scheduledTask.id && attempt === 1) return response({}, 500);
-            const update = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UpdateTaskRequest.fields.payload))(
+            const update = yield* Schema.decodeEffect(Schema.fromJsonString(UpdateTaskRequest.fields.payload))(
               new TextDecoder().decode(request.body.body),
             ).pipe(Effect.orDie);
             if (target.id === scheduledTask.id && update.date !== undefined) {

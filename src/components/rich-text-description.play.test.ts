@@ -4,7 +4,20 @@ import { Effect, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
-import { RichTextDescription } from "./rich-text-description";
+import { descriptionPreview, RichTextDescription } from "./rich-text-description";
+
+it("shows decoded text in record previews while preserving literal code and unsupported source", () => {
+  expect(descriptionPreview("**A &amp; B** &#39;hi&#39; \\*")).toBe("A & B 'hi' *");
+  expect(descriptionPreview("`&amp;`")).toBe("&amp;");
+  expect(descriptionPreview("![photo](image.png)")).toBe("![photo](image.png)");
+});
+
+it("shows arrows in record descriptions, including legacy and source-only Markdown", () => {
+  expect(descriptionPreview("A -&gt; B -&amp;gt; C")).toBe("A -> B -> C");
+  expect(descriptionPreview("A -&gt; B\n\n![photo](image.png)")).toBe("A -> B\n\n![photo](image.png)");
+  expect(descriptionPreview("`-&gt;`")).toBe("-&gt;");
+  expect(descriptionPreview("```\n-&gt;\n```")).toBe("-&gt;");
+});
 
 const richTextMount = Mount.makeStream(
   "RichTextEditor.editor", {},

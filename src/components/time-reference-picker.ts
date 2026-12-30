@@ -20,7 +20,7 @@ const Message = UiSchema.TaggedEnum({
   Opened: {},
   Closed: {},
   Searched: { query: Schema.String },
-  Highlighted: { index: Schema.NullOr(Schema.Number) },
+  Highlighted: { index: Schema.NullOr(Schema.Finite) },
   Picked: { value: Schema.String },
 });
 const Events = UiSchema.TaggedEnum({ Picked: { value: Schema.String } });
@@ -49,7 +49,7 @@ export const TimeReferencePicker = Html.component({
   model: Schema.Struct({
     open: Schema.Boolean,
     query: Schema.String,
-    highlighted: Schema.NullOr(Schema.Number),
+    highlighted: Schema.NullOr(Schema.Finite),
   }),
   message: Message,
   events: Events,

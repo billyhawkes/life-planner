@@ -60,7 +60,7 @@ export const decodeTaskForm = (values: Record<string, string>) =>
     ...(values.type === undefined ? {} : { type: values.type === noTaskType ? null : values.type }),
   });
 
-export class TaskDataError extends Schema.TaggedError<TaskDataError>()(
+export class TaskDataError extends Schema.TaggedError<TaskDataError, { readonly brand: unique symbol }>()(
   "TaskDataError",
   { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}

@@ -7,6 +7,7 @@ import { TaskType, taskTypes, type Task } from "@/services/tasks/schema";
 import type { Project } from "@/services/timeline/schema";
 import { localLucideIcon, taskTypeIcons } from "./record-icon";
 import { resourceColumn } from "./resource-column";
+import { descriptionPreview } from "./rich-text-description";
 import { statusStyles } from "./status-select";
 
 const statusVariants = { todo: "outline", "in-progress": "info", done: "success" } as const;
@@ -101,6 +102,6 @@ export const projectTable = <Msg>(
   cells: {
     name: { label: project.name },
     status: project.archived ? archivedLabel : statusLabels[project.status],
-    notes: project.notes,
+    notes: descriptionPreview(project.notes),
   },
 })), loading, open);

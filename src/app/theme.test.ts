@@ -31,6 +31,7 @@ describe("theme before the app loads", () => {
     ({ saved, systemDark, expected }) => {
       expect(bootstrap).toBeDefined();
       const classes = new Set<string>();
+      const themeColor = { content: "" };
       runInNewContext(bootstrap ?? "", {
         localStorage: {
           getItem: (key: string) => {
@@ -44,6 +45,10 @@ describe("theme before the app loads", () => {
           return { matches: systemDark };
         },
         document: {
+          querySelector: (selector: string) => {
+            expect(selector).toBe('meta[name="theme-color"]');
+            return themeColor;
+          },
           documentElement: {
             classList: {
               toggle: (name: string, enabled: boolean) =>
@@ -53,6 +58,7 @@ describe("theme before the app loads", () => {
         },
       });
       expect(classes.has("dark")).toBe(expected);
+      expect(themeColor.content).toBe(expected ? "#0c0c0d" : "#ffffff");
     },
   );
 });

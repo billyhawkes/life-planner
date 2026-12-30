@@ -62,8 +62,7 @@ it("deduplicates copied assets and flags overlap without merging repeated purcha
     expect((yield* budgets.preview(statement)).rows.map(({ matchGroup }) => matchGroup)).toEqual([0, 0, 0]);
   }).pipe(
     Effect.scoped,
-    Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest))),
-    Effect.provide(BunServices.layer),
+    Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest), Layer.provide(BunServices.layer))),
   )),
 );
 
@@ -126,7 +125,6 @@ it("updates only an explicitly chosen match and adds new rows atomically", () =>
       .map(({ categories }) => categories)).toEqual([["Other"], ["Other"], ["Other"], ["Other"]]);
   }).pipe(
     Effect.scoped,
-    Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest))),
-    Effect.provide(BunServices.layer),
+    Effect.provide(Budgets.baseLayer.pipe(Layer.provideMerge(DatabaseTest), Layer.provide(BunServices.layer))),
   )),
 );

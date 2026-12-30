@@ -36,6 +36,7 @@ import {
   ProgressTrack,
 } from "@/components/effectcn/progress";
 import { Skeleton } from "@/components/effectcn/skeleton";
+import { descriptionPreview } from "./rich-text-description";
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { cn } from "@/lib/cn";
@@ -420,7 +421,10 @@ const recordItem = <Msg>(
       .attr("title", item.name)
       .children(checkbox, item.icon, h.span.class("sr-only").children(item.name));
 
-  const { name, notes, size } = item;
+  const { name, size } = item;
+  const notes = item.notes && (item.variant === "task" || item.variant === "project")
+    ? descriptionPreview(item.notes)
+    : item.notes;
   const pending = options.pendingRecords.includes(
     item.variant === "task" || item.variant === "project" ? recordKey(item.variant, item.id) : item.completionKey,
   );

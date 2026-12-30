@@ -31,12 +31,12 @@ export const ApplyTheme = Mount.make(
         const window = document.defaultView;
         if (!window) return;
         const preference = window.matchMedia("(prefers-color-scheme: dark)");
+        const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
         let theme = initial.theme;
         const apply = () => {
-          document.documentElement.classList.toggle(
-            "dark",
-            theme === "dark" || (theme === "system" && preference.matches),
-          );
+          const dark = theme === "dark" || (theme === "system" && preference.matches);
+          document.documentElement.classList.toggle("dark", dark);
+          if (themeColor) themeColor.content = dark ? "#0c0c0d" : "#ffffff";
         };
         yield* Effect.acquireRelease(
           Effect.sync(() => {

@@ -18,11 +18,11 @@ import { AutosaveDraft } from "./autosave";
 
 const autosaveResult = {
   key: Schema.String,
-  revision: Schema.Number,
+  revision: Schema.Finite,
   failed: Schema.Boolean,
   fields: AutosaveDraft.fields.fields,
 };
-export const timedAutosaveResult = { ...autosaveResult, startedAt: Schema.Number };
+export const timedAutosaveResult = { ...autosaveResult, startedAt: Schema.Finite };
 
 export const Message = UiSchema.TaggedEnum({
   RequestedRetry: { source: Schema.Literals(["timeline", "habits", "workouts", "notes"]) },
@@ -42,7 +42,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedTaskPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
   ChangedProjectPageField: { id: Schema.String, name: Schema.String, value: Schema.String },
   ChangedNote: { id: Schema.String, fields: Schema.Record(Schema.String, Schema.String) },
-  AutosaveDue: { key: Schema.String, revision: Schema.Number, startedAt: Schema.Number },
+  AutosaveDue: { key: Schema.String, revision: Schema.Finite, startedAt: Schema.Finite },
   AutosaveResponded: timedAutosaveResult,
   AutosaveSettled: autosaveResult,
   RetryAutosave: { key: Schema.String },
@@ -65,7 +65,7 @@ export const Message = UiSchema.TaggedEnum({
   BudgetImported: { notice: Schema.String },
   BudgetBusyChanged: { busy: Schema.Boolean },
   SaveFailed: { message: Schema.String },
-  Tick: { now: Schema.Number },
+  Tick: { now: Schema.Finite },
   ChangedTheme: { theme: PlannerTheme },
   RequestedOpenPlannerMenu: { key: Schema.String },
   RequestedClosePlannerMenu: { key: Schema.String },
@@ -82,7 +82,7 @@ export const AppDef = Html.component({
   props: Schema.Struct({
     route: PlannerRoute,
     theme: Schema.optional(PlannerTheme),
-    now: Schema.Number,
+    now: Schema.Finite,
     timeZone: Schema.String,
   }),
   model: Schema.Struct({
@@ -91,7 +91,7 @@ export const AppDef = Html.component({
     editorClosing: Schema.Boolean,
     taskPageOrigin: Schema.NullOr(Schema.Struct({ id: Schema.String, route: PlannerRoute })),
     autosaves: Schema.Record(Schema.String, AutosaveDraft),
-    autosaveRevision: Schema.Number,
+    autosaveRevision: Schema.Finite,
     workoutImport: Schema.NullOr(Schema.Literals(["open", "closing"])),
     workoutImportBusy: Schema.Boolean,
     budgetCreate: Schema.NullOr(BudgetCreateRequest),
@@ -105,7 +105,7 @@ export const AppDef = Html.component({
     recordError: Schema.String,
     error: Schema.String,
     notice: Schema.String,
-    now: Schema.Number,
+    now: Schema.Finite,
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
     projectSettingsOpen: Schema.Boolean,

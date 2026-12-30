@@ -27,7 +27,7 @@ describe("workout schemas", () => {
   });
   it("decodes typed API query input", () => {
     expect(
-      Schema.decodeUnknownSync(WorkoutListQuery)({
+      Schema.decodeSync(WorkoutListQuery)({
         limit: 4,
         activityType: "Running",
       }),
@@ -36,7 +36,7 @@ describe("workout schemas", () => {
 
   it("accepts a compact imported workout", () => {
     expect(
-      Schema.decodeUnknownSync(Workout)({
+      Schema.decodeSync(Workout)({
         id: "workout-1",
         activityType: "Running",
         status: "completed",

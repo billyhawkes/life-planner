@@ -7,9 +7,9 @@ export const HealthImportPayload = Schema.Struct({
 }).annotate({ identifier: "HealthImportPayload" });
 
 export const HeartRate = Schema.Struct({
-  average: Schema.Number,
-  minimum: Schema.Number,
-  maximum: Schema.Number,
+  average: Schema.Finite,
+  minimum: Schema.Finite,
+  maximum: Schema.Finite,
 }).annotate({ identifier: "HeartRate" });
 
 export const Workout = Schema.Struct({
@@ -21,11 +21,11 @@ export const Workout = Schema.Struct({
   ]),
   startDate: Schema.String,
   endDate: Schema.String,
-  durationMinutes: Schema.Number,
+  durationMinutes: Schema.Finite,
   sourceName: Schema.String,
   indoor: Schema.Boolean,
-  distanceKilometres: Schema.optional(Schema.Number),
-  activeEnergyKilocalories: Schema.optional(Schema.Number),
+  distanceKilometres: Schema.optional(Schema.Finite),
+  activeEnergyKilocalories: Schema.optional(Schema.Finite),
   heartRate: Schema.optional(HeartRate),
   notes: Schema.optional(Schema.String),
 }).annotate({ identifier: "Workout" });
@@ -49,9 +49,9 @@ export const WorkoutOverviewQuery = Schema.Struct({
 }).annotate({ identifier: "WorkoutOverviewQuery" });
 
 export const WorkoutStats = Schema.Struct({
-  completedCount: Schema.Number,
-  distanceKilometres: Schema.Number,
-  currentPace: Schema.NullOr(Schema.Number),
+  completedCount: Schema.Finite,
+  distanceKilometres: Schema.Finite,
+  currentPace: Schema.NullOr(Schema.Finite),
   trends: Schema.Array(Workout),
   activityTypes: Schema.Array(Schema.String),
   recentWorkouts: Schema.Array(Workout),
@@ -72,23 +72,23 @@ export const WorkoutImportResult = Schema.Struct({
 }).annotate({ identifier: "WorkoutImportResult" });
 
 export const WorkoutListQuery = Schema.Struct({
-  limit: Schema.optional(Schema.Number),
+  limit: Schema.optional(Schema.Finite),
   activityType: Schema.optional(Schema.String),
   after: Schema.optional(Schema.String),
   before: Schema.optional(Schema.String),
 }).annotate({ identifier: "WorkoutListQuery" });
 
 export const WorkoutSummaryQuery = Schema.Struct({
-  days: Schema.optional(Schema.Number),
+  days: Schema.optional(Schema.Finite),
 }).annotate({ identifier: "WorkoutSummaryQuery" });
 
 export const WorkoutSummary = Schema.Struct({
-  days: Schema.Number,
-  workoutCount: Schema.Number,
-  totalDurationMinutes: Schema.Number,
-  totalDistanceKilometres: Schema.Number,
-  totalActiveEnergyKilocalories: Schema.Number,
-  byActivityType: Schema.Record(Schema.String, Schema.Number),
+  days: Schema.Finite,
+  workoutCount: Schema.Finite,
+  totalDurationMinutes: Schema.Finite,
+  totalDistanceKilometres: Schema.Finite,
+  totalActiveEnergyKilocalories: Schema.Finite,
+  byActivityType: Schema.Record(Schema.String, Schema.Finite),
 }).annotate({ identifier: "WorkoutSummary" });
 
 export const WorkoutPayload = Schema.Struct({
@@ -161,7 +161,7 @@ export const decodeWorkoutForm = (values: Record<string, string>) => {
   });
 };
 
-export class WorkoutDataError extends Schema.TaggedError<WorkoutDataError>()(
+export class WorkoutDataError extends Schema.TaggedError<WorkoutDataError, { readonly brand: unique symbol }>()(
   "WorkoutDataError",
   { message: Schema.String, cause: Schema.optional(Schema.Defect()) },
 ) {}

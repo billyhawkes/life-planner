@@ -76,7 +76,7 @@ export const backgroundRecordKey = (action: Action) => {
   }
 };
 
-export class PlannerMutationError extends Schema.TaggedError<PlannerMutationError>()(
+export class PlannerMutationError extends Schema.TaggedError<PlannerMutationError, { readonly brand: unique symbol }>()(
   "PlannerMutationError",
   { message: Schema.String, maximumReached: Schema.optional(Schema.Boolean) },
 ) {}

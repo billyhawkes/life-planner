@@ -150,7 +150,7 @@ export const BudgetImportResult = Schema.Struct({
   skipped: Schema.Int,
 }).annotate({ identifier: "BudgetImportResult" });
 
-export class BudgetImportError extends Schema.TaggedError<BudgetImportError>()(
+export class BudgetImportError extends Schema.TaggedError<BudgetImportError, { readonly brand: unique symbol }>()(
   "BudgetImportError",
   { message: Schema.String },
   { httpApiStatus: 400 },

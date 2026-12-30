@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f8faf9" />
+    <meta name="theme-color" content="#ffffff" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Life Planner" />
     <style>
@@ -21,11 +21,10 @@
         } catch {
           // Storage may be unavailable; fall back to the system preference.
         }
-        document.documentElement.classList.toggle(
-          "dark",
-          theme === "dark" ||
-            (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches),
-        );
+        const dark = theme === "dark" ||
+          (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#0c0c0d" : "#ffffff";
       })();
     </script>
     <title>Life Planner</title>

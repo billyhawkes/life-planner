@@ -9,7 +9,7 @@ import { Message, timedAutosaveResult, type PlannerUpdates } from "./model";
 
 export const waitForAutosave = Command.make(
   "WaitForAutosave",
-  { args: { key: Schema.String, revision: Schema.Number } },
+  { args: { key: Schema.String, revision: Schema.Finite } },
   (args) =>
     Effect.gen(function* () {
       yield* Effect.sleep("500 millis");

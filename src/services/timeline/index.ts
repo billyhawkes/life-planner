@@ -134,7 +134,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       id?: string | undefined;
       payload: typeof ProjectWrite.Type;
     }) {
-      const payload = yield* Schema.decodeUnknownEffect(ProjectWrite)(
+      const payload = yield* Schema.decodeEffect(ProjectWrite)(
         input.payload,
       );
       if (input.id) {
