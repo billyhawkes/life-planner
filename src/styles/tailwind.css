@@ -4,6 +4,9 @@
 @import "./themes.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Keep registry animations enabled regardless of the device motion preference. */
+@custom-variant motion-safe (&);
+@custom-variant motion-reduce (&:not(*));
 
 header:has(> .planner-toolbar) {
   height: auto;
@@ -28,10 +31,6 @@ html:has([data-record-dragging=""]) * {
 @keyframes record-lift {
   from { transform: scale(1); }
   to { transform: scale(1.04) rotate(-2deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-record-dragging] { animation: none; }
 }
 
 @source "../app";
@@ -129,14 +128,5 @@ html:has([data-record-dragging=""]) * {
     color: inherit;
     overflow: visible;
     inset: auto;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      transition-duration: 0.01ms !important;
-    }
   }
 }

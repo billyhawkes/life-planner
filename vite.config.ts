@@ -11,6 +11,17 @@ const { configureServer: _configureDevTools, ...hotReload } =
 export default defineConfig({
   plugins: [
     hotReload,
+    {
+      name: "planner-motion",
+      // Match the CSS policy for UI libraries that query motion in JavaScript.
+      transform: {
+        filter: {
+          id: /node_modules\/(?:effect\/dist\/ui|@krak-stack\/registry\/dist\/components|@tanstack\/charts\/dist)\//,
+          code: /\(prefers-reduced-motion: reduce\)/,
+        },
+        handler: (code) => code.replaceAll("(prefers-reduced-motion: reduce)", "not all"),
+      },
+    },
     tailwindcss(),
     VitePWA({
       filename: "service-worker.js",
