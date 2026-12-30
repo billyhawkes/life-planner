@@ -1,3 +1,4 @@
+import { describe, it, expect } from "@effect/vitest";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { Clock, Context, DateTime, Effect, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
@@ -10,240 +11,338 @@ import { adjacentDay } from "@/services/timeline/helpers";
 import { localDay } from "@/lib/planner-date";
 
 describe("Planner HTTP", () => {
-  it("saves planner data through the JSON API", async () => {
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        const services = yield* Layer.build(plannerServices.pipe(Layer.provideMerge(DatabaseTest)));
-        const tasks = Context.get(services, Tasks);
-        const timeline = Context.get(services, Timeline);
-        const fixture = `http-${crypto.randomUUID()}`;
-        const web = HttpRouter.toWebHandler(
-          apiRoutes.pipe(
-            HttpRouter.provideRequest(Layer.succeedContext(services)),
-            Layer.provideMerge(BunHttpServer.layerHttpServices),
-          ),
-          { disableLogger: true },
-        );
-        yield* Effect.addFinalizer(() => Effect.promise(web.dispose));
-        const client = (path: string, init?: RequestInit) =>
-          web.handler(new Request(`http://localhost${path}`, init));
-        const request = (path: string, init?: RequestInit) =>
-          Effect.promise(() => client(path, init));
-        const json = (path: string, method: string, body: object) =>
-          request(path, {
-            method,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
+  it.live("saves planner data through the JSON API", () =>
+    Effect.gen(function* () {
+      const services = yield* Layer.build(
+        plannerServices.pipe(Layer.provideMerge(DatabaseTest)),
+      );
+      const tasks = Context.get(services, Tasks);
+      const timeline = Context.get(services, Timeline);
+      const fixture = `http-${crypto.randomUUID()}`;
+      const web = HttpRouter.toWebHandler(
+        apiRoutes.pipe(
+          HttpRouter.provideRequest(Layer.succeedContext(services)),
+          Layer.provideMerge(BunHttpServer.layerHttpServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(web.dispose));
+      const client = (path: string, init?: RequestInit) =>
+        web.handler(new Request(`http://localhost${path}`, init));
+      const request = (path: string, init?: RequestInit) =>
+        Effect.promise(() => client(path, init));
+      const json = (path: string, method: string, body: object) =>
+        request(path, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
 
-        expect((yield* request("/api/health")).status).toBe(200);
-        expect((yield* request("/api/docs")).status).toBe(200);
+      expect((yield* request("/api/health")).status).toBe(200);
+      expect((yield* request("/api/docs")).status).toBe(200);
 
-        const description = "# Agenda\n\n- Review priorities";
-        expect((yield* json("/api/notes", "POST", { name: " ", description })).status).toBe(400);
-        const createdNote = yield* json("/api/notes", "POST", { name: fixture, description });
-        expect(createdNote.status).toBe(200);
-        const note = yield* Effect.promise(() => createdNote.json());
-        expect(note).toEqual({ id: expect.any(String), name: fixture, description });
-        const listedNotes = yield* request("/api/notes");
-        expect(yield* Effect.promise(() => listedNotes.json())).toContainEqual(note);
-        const notePath = `/api/notes/${note.id}`;
-        const editedNote = yield* json(notePath, "PUT", { name: fixture, description: "" });
-         expect(editedNote.status).toBe(200);
-         expect(yield* Effect.promise(() => editedNote.json())).toEqual({ ...note, description: "" });
-        const renamedNote = yield* json(notePath, "PATCH", { name: `${fixture} renamed` });
-        expect(renamedNote.status).toBe(200);
-        const savedName = `${fixture} renamed`;
-        expect(yield* Effect.promise(() => renamedNote.json())).toEqual({ ...note, name: savedName, description: "" });
-        const patchedNote = yield* json(notePath, "PATCH", { description });
-        expect(patchedNote.status).toBe(200);
-        expect(yield* Effect.promise(() => patchedNote.json())).toEqual({ ...note, name: savedName });
-         expect((yield* request(notePath, { method: "DELETE" })).status).toBe(204);
-         const remainingNotes = yield* request("/api/notes");
-         expect(yield* Effect.promise(() => remainingNotes.json())).not.toContainEqual({ ...note, name: savedName });
-        expect((yield* json(notePath, "PUT", { name: fixture, description })).status).toBe(404);
+      const description = "# Agenda\n\n- Review priorities";
+      expect(
+        (yield* json("/api/notes", "POST", { name: " ", description })).status,
+      ).toBe(400);
+      const createdNote = yield* json("/api/notes", "POST", {
+        name: fixture,
+        description,
+      });
+      expect(createdNote.status).toBe(200);
+      const note = yield* Effect.promise(() => createdNote.json());
+      expect(note).toEqual({
+        id: expect.any(String),
+        name: fixture,
+        description,
+      });
+      const listedNotes = yield* request("/api/notes");
+      expect(yield* Effect.promise(() => listedNotes.json())).toContainEqual(
+        note,
+      );
+      const notePath = `/api/notes/${note.id}`;
+      const editedNote = yield* json(notePath, "PUT", {
+        name: fixture,
+        description: "",
+      });
+      expect(editedNote.status).toBe(200);
+      expect(yield* Effect.promise(() => editedNote.json())).toEqual({
+        ...note,
+        description: "",
+      });
+      const renamedNote = yield* json(notePath, "PATCH", {
+        name: `${fixture} renamed`,
+      });
+      expect(renamedNote.status).toBe(200);
+      const savedName = `${fixture} renamed`;
+      expect(yield* Effect.promise(() => renamedNote.json())).toEqual({
+        ...note,
+        name: savedName,
+        description: "",
+      });
+      const patchedNote = yield* json(notePath, "PATCH", { description });
+      expect(patchedNote.status).toBe(200);
+      expect(yield* Effect.promise(() => patchedNote.json())).toEqual({
+        ...note,
+        name: savedName,
+      });
+      expect((yield* request(notePath, { method: "DELETE" })).status).toBe(204);
+      const remainingNotes = yield* request("/api/notes");
+      expect(
+        yield* Effect.promise(() => remainingNotes.json()),
+      ).not.toContainEqual({ ...note, name: savedName });
+      expect(
+        (yield* json(notePath, "PUT", { name: fixture, description })).status,
+      ).toBe(404);
 
-        const day = localDay(yield* Clock.currentTimeMillis);
-         const task = yield* json("/api/tasks", "POST", {
-           title: fixture,
+      const day = localDay(yield* Clock.currentTimeMillis);
+      const task = yield* json("/api/tasks", "POST", {
+        title: fixture,
+        date: day,
+        notes: "",
+        status: "in-progress",
+        type: "chore",
+      });
+      expect(task.status).toBe(200);
+      const savedTask = yield* Effect.promise(() => task.json());
+      expect(savedTask).toMatchObject({ status: "in-progress", type: "chore" });
+      expect(savedTask).not.toHaveProperty("completed");
+      const taskId = savedTask.id;
+      const todo = yield* json(`/api/tasks/${taskId}`, "PATCH", {
+        status: "todo",
+        date: null,
+      });
+      expect(todo.status).toBe(200);
+      const started = yield* json(`/api/tasks/${taskId}`, "PATCH", {
+        status: "in-progress",
+      });
+      expect(started.status).toBe(200);
+      expect(yield* Effect.promise(() => started.json())).toMatchObject({
+        status: "in-progress",
+        date: null,
+        projectId: null,
+      });
+      expect(
+        (yield* json(`/api/tasks/${taskId}`, "PATCH", {
+          status: "done",
+        })).status,
+      ).toBe(200);
+      const habit = yield* json("/api/habits", "POST", {
+        name: fixture,
+        startDate: day,
+        notes: "",
+        icon: "activity",
+      });
+      expect(habit.status).toBe(200);
+      const { id: habitId } = yield* Effect.promise(() => habit.json());
+      expect(
+        (yield* json(`/api/habits/${habitId}/completion`, "PUT", {
           date: day,
-          notes: "",
-          status: "in-progress",
-          type: "chore",
-         });
-         expect(task.status).toBe(200);
-        const savedTask = yield* Effect.promise(() => task.json());
-        expect(savedTask).toMatchObject({ status: "in-progress", type: "chore" });
-        expect(savedTask).not.toHaveProperty("completed");
-        const taskId = savedTask.id;
-        const todo = yield* json(`/api/tasks/${taskId}`, "PATCH", { status: "todo", date: null });
-        expect(todo.status).toBe(200);
-        const started = yield* json(`/api/tasks/${taskId}`, "PATCH", { status: "in-progress" });
-        expect(started.status).toBe(200);
-        expect(yield* Effect.promise(() => started.json())).toMatchObject({
-          status: "in-progress", date: null, projectId: null,
-        });
-        expect(
-          (yield* json(`/api/tasks/${taskId}`, "PATCH", {
-            status: "done",
-          })).status,
-        ).toBe(200);
-        const habit = yield* json("/api/habits", "POST", {
-          name: fixture,
-          startDate: day,
-          notes: "",
-          icon: "activity",
-        });
-        expect(habit.status).toBe(200);
-        const { id: habitId } = yield* Effect.promise(() => habit.json());
-        expect(
-          (yield* json(`/api/habits/${habitId}/completion`, "PUT", {
-            date: day,
-            completed: true,
-          })).status,
-        ).toBe(200);
-        const project = {
-          name: fixture,
-          notes: "A project with a time target",
-          status: "in-progress",
-          color: "#327b68",
-          goalType: "minimum",
-          goalMinutes: 0,
-          weeklyGoalMinutes: 90,
-        };
-        expect(
-          (yield* json("/api/projects", "POST", project)).status,
-        ).toBe(204);
-        expect(
-          (yield* json("/api/workouts", "POST", {
-            activityType: fixture,
-            status: "planned",
-            startDate: "invalid",
-            durationMinutes: -1,
-          })).status,
-        ).toBe(400);
-
-        const workout = yield* json("/api/workouts", "POST", {
+          completed: true,
+        })).status,
+      ).toBe(200);
+      const project = {
+        name: fixture,
+        notes: "A project with a time target",
+        status: "in-progress",
+        color: "#327b68",
+        goalType: "minimum",
+        goalMinutes: 0,
+        weeklyGoalMinutes: 90,
+      };
+      expect((yield* json("/api/projects", "POST", project)).status).toBe(204);
+      expect(
+        (yield* json("/api/workouts", "POST", {
           activityType: fixture,
           status: "planned",
-          startDate: DateTime.formatIso(yield* DateTime.now),
-          durationMinutes: 45,
-        });
-        expect(workout.status).toBe(200);
-        const stats = yield* request("/api/workouts/overview?activity=running&range=all");
-        expect(stats.status).toBe(200);
-        const overview = yield* Effect.promise(() => stats.json());
-        expect(overview.recentWorkouts).toContainEqual(
-          expect.objectContaining({ activityType: fixture, status: "planned" }),
-        );
+          startDate: "invalid",
+          durationMinutes: -1,
+        })).status,
+      ).toBe(400);
 
-        const dashboard = yield* request("/api/timeline?scope=all");
-        expect(dashboard.status).toBe(200);
-        const dashboardData = yield* Effect.promise(() => dashboard.json());
-        expect(dashboardData.projects).toContainEqual(expect.objectContaining({ ...project, icon: "folder-open" }));
-        const projectId = dashboardData.projects.find(
-          (item: { name: string }) => item.name === fixture,
-        ).id;
-        const linkTask = (projectId: string | null) =>
-          json(`/api/tasks/${taskId}`, "PATCH", { projectId });
-        const assigned = yield* linkTask(projectId);
-        expect(assigned.status).toBe(200);
-        expect(yield* Effect.promise(() => assigned.json())).toMatchObject({ projectId });
-        const changedType = yield* json(`/api/tasks/${taskId}`, "PATCH", { type: null });
-        expect(changedType.status).toBe(200);
-        expect(yield* Effect.promise(() => changedType.json())).toMatchObject({
-          type: null, projectId, date: expect.any(String), title: fixture, notes: "", status: "done",
-        });
-        const taskReference = { referenceType: "task", referenceId: taskId };
-        expect((yield* json("/api/timeline/timer", "POST", taskReference)).status).toBe(204);
-        const running = (yield* timeline.listBlocks({ runningOnly: true })).find((block) => block.referenceId === taskId)!;
-        expect(running).toMatchObject({ ...taskReference, endTime: null });
-        expect((yield* request(`/api/timeline/blocks/${running.id}/stop`, { method: "POST" })).status).toBe(204);
-        expect((yield* request(`/api/timeline/blocks/${running.id}`, { method: "DELETE" })).status).toBe(204);
-        const taskList = yield* request("/api/tasks");
-        expect(taskList.status).toBe(200);
-        expect(yield* Effect.promise(() => taskList.json())).toContainEqual(
-          expect.objectContaining({ id: taskId, status: "done", type: null, projectId }),
-        );
-        const blocksPath = "/api/timeline/blocks";
-        const blockPayload = {
-          referenceType: "project", referenceId: projectId, notes: fixture,
-          startTime: "2003-01-02T10:00:00-05:00", endTime: "2003-01-02T11:00:00-05:00",
-        };
-        expect((yield* json(blocksPath, "POST", blockPayload)).status).toBe(204);
-        const block = (yield* timeline.listBlocks({})).find(({ notes }) => notes === fixture)!;
-        expect(block).toMatchObject({ referenceType: "project", referenceId: projectId });
-        const blockPath = `${blocksPath}/${block.id}`;
-        expect((yield* json(blockPath, "PATCH", { ...blockPayload, ...taskReference })).status).toBe(204);
-        expect((yield* timeline.listBlocks({})).find(({ id }) => id === block.id)).toMatchObject(taskReference);
-        expect(
-          (yield* json(`/api/projects/${projectId}`, "PATCH", {
-            ...project,
-            weeklyGoalMinutes: 120,
-            icon: "book-open",
-          })).status,
-        ).toBe(204);
-        expect((yield* json(`/api/projects/${projectId}`, "PATCH", { status: "done" })).status).toBe(204);
-        const today = yield* request(`/api/habits/schedule?after=${day}&before=${adjacentDay(day, 1)}`);
-        expect(today.status).toBe(200);
-        expect(yield* Effect.promise(() => today.json())).toContainEqual(
-          expect.objectContaining({
-            date: day,
-            completed: true,
-            habit: expect.objectContaining({ id: habitId }),
-          }),
-        );
-        const schedule = yield* request(`/api/workouts/schedule?day=${day}&search=${encodeURIComponent(fixture)}&sort=-startDate`);
-        expect(schedule.status).toBe(200);
-        expect(yield* Effect.promise(() => schedule.json())).toEqual([
-          expect.objectContaining({ date: day, workouts: expect.any(Array) }),
-        ]);
-        const calendar = yield* request("/api/timeline?scope=running");
-        expect(calendar.status).toBe(200);
-        const calendarData = yield* Effect.promise(() => calendar.json());
-        expect(calendarData.projects).toContainEqual(
-          expect.objectContaining({
-            ...project, id: projectId, status: "done", weeklyGoalMinutes: 120, icon: "book-open",
-          }),
-        );
-        expect(calendarData.blocks).toEqual([]);
-        expect((yield* request(`/api/projects/${projectId}`, { method: "DELETE" })).status).toBe(204);
-        expect((yield* timeline.listProjects({})).find(({ id }) => id === projectId)?.archived).toBe(true);
-        expect((yield* tasks.get({ id: taskId }))?.projectId).toBe(projectId);
-        const unassigned = yield* linkTask(null);
-        expect(unassigned.status).toBe(200);
-        expect(yield* Effect.promise(() => unassigned.json())).toMatchObject({ projectId: null });
-        expect((yield* request(`/api/tasks/${taskId}`, { method: "DELETE" })).status).toBe(204);
-        expect((yield* timeline.listBlocks({})).find(({ id }) => id === block.id)).toMatchObject({ referenceType: null, referenceId: null });
+      const workout = yield* json("/api/workouts", "POST", {
+        activityType: fixture,
+        status: "planned",
+        startDate: DateTime.formatIso(yield* DateTime.now),
+        durationMinutes: 45,
+      });
+      expect(workout.status).toBe(200);
+      const stats = yield* request(
+        "/api/workouts/overview?activity=running&range=all",
+      );
+      expect(stats.status).toBe(200);
+      const overview = yield* Effect.promise(() => stats.json());
+      expect(overview.recentWorkouts).toContainEqual(
+        expect.objectContaining({ activityType: fixture, status: "planned" }),
+      );
 
-        const chunks = yield* Stream.make(
-          Zip.file(
-            "apple_health_export/export.xml",
-            `<?xml version="1.0"?><HealthData><Workout workoutActivityType="HKWorkoutActivityType${fixture}" duration="30" durationUnit="min" sourceName="Watch" startDate="2026-09-10 16:00:00 +0000" endDate="2026-09-10 16:30:00 +0000"/></HealthData>`,
-          ),
-        ).pipe(
-          Stream.pipeThroughChannel(Zip.encode()),
-          Stream.runCollect,
-        );
-        const archive = new Blob(chunks.map((chunk) => Uint8Array.from(chunk)), {
+      const dashboard = yield* request("/api/timeline?scope=all");
+      expect(dashboard.status).toBe(200);
+      const dashboardData = yield* Effect.promise(() => dashboard.json());
+      expect(dashboardData.projects).toContainEqual(
+        expect.objectContaining({ ...project, icon: "folder-open" }),
+      );
+      const projectId = dashboardData.projects.find(
+        (item: { name: string }) => item.name === fixture,
+      ).id;
+      const linkTask = (projectId: string | null) =>
+        json(`/api/tasks/${taskId}`, "PATCH", { projectId });
+      const assigned = yield* linkTask(projectId);
+      expect(assigned.status).toBe(200);
+      expect(yield* Effect.promise(() => assigned.json())).toMatchObject({
+        projectId,
+      });
+      const changedType = yield* json(`/api/tasks/${taskId}`, "PATCH", {
+        type: null,
+      });
+      expect(changedType.status).toBe(200);
+      expect(yield* Effect.promise(() => changedType.json())).toMatchObject({
+        type: null,
+        projectId,
+        date: expect.any(String),
+        title: fixture,
+        notes: "",
+        status: "done",
+      });
+      const taskReference = { referenceType: "task", referenceId: taskId };
+      expect(
+        (yield* json("/api/timeline/timer", "POST", taskReference)).status,
+      ).toBe(204);
+      const running = (yield* timeline.listBlocks({ runningOnly: true })).find(
+        (block) => block.referenceId === taskId,
+      )!;
+      expect(running).toMatchObject({ ...taskReference, endTime: null });
+      expect(
+        (yield* request(`/api/timeline/blocks/${running.id}/stop`, {
+          method: "POST",
+        })).status,
+      ).toBe(204);
+      expect(
+        (yield* request(`/api/timeline/blocks/${running.id}`, {
+          method: "DELETE",
+        })).status,
+      ).toBe(204);
+      const taskList = yield* request("/api/tasks");
+      expect(taskList.status).toBe(200);
+      expect(yield* Effect.promise(() => taskList.json())).toContainEqual(
+        expect.objectContaining({
+          id: taskId,
+          status: "done",
+          type: null,
+          projectId,
+        }),
+      );
+      const blocksPath = "/api/timeline/blocks";
+      const blockPayload = {
+        referenceType: "project",
+        referenceId: projectId,
+        notes: fixture,
+        startTime: "2003-01-02T10:00:00-05:00",
+        endTime: "2003-01-02T11:00:00-05:00",
+      };
+      expect((yield* json(blocksPath, "POST", blockPayload)).status).toBe(204);
+      const block = (yield* timeline.listBlocks({})).find(
+        ({ notes }) => notes === fixture,
+      )!;
+      expect(block).toMatchObject({
+        referenceType: "project",
+        referenceId: projectId,
+      });
+      const blockPath = `${blocksPath}/${block.id}`;
+      expect(
+        (yield* json(blockPath, "PATCH", { ...blockPayload, ...taskReference }))
+          .status,
+      ).toBe(204);
+      expect(
+        (yield* timeline.listBlocks({})).find(({ id }) => id === block.id),
+      ).toMatchObject(taskReference);
+      expect(
+        (yield* json(`/api/projects/${projectId}`, "PATCH", {
+          ...project,
+          weeklyGoalMinutes: 120,
+          icon: "book-open",
+        })).status,
+      ).toBe(204);
+      expect(
+        (yield* json(`/api/projects/${projectId}`, "PATCH", { status: "done" }))
+          .status,
+      ).toBe(204);
+      const today = yield* request(
+        `/api/habits/schedule?after=${day}&before=${adjacentDay(day, 1)}`,
+      );
+      expect(today.status).toBe(200);
+      expect(yield* Effect.promise(() => today.json())).toContainEqual(
+        expect.objectContaining({
+          date: day,
+          completed: true,
+          habit: expect.objectContaining({ id: habitId }),
+        }),
+      );
+      const schedule = yield* request(
+        `/api/workouts/schedule?day=${day}&search=${encodeURIComponent(fixture)}&sort=-startDate`,
+      );
+      expect(schedule.status).toBe(200);
+      expect(yield* Effect.promise(() => schedule.json())).toEqual([
+        expect.objectContaining({ date: day, workouts: expect.any(Array) }),
+      ]);
+      const calendar = yield* request("/api/timeline?scope=running");
+      expect(calendar.status).toBe(200);
+      const calendarData = yield* Effect.promise(() => calendar.json());
+      expect(calendarData.projects).toContainEqual(
+        expect.objectContaining({
+          ...project,
+          id: projectId,
+          status: "done",
+          weeklyGoalMinutes: 120,
+          icon: "book-open",
+        }),
+      );
+      expect(calendarData.blocks).toEqual([]);
+      expect(
+        (yield* request(`/api/projects/${projectId}`, { method: "DELETE" }))
+          .status,
+      ).toBe(204);
+      expect(
+        (yield* timeline.listProjects({})).find(({ id }) => id === projectId)
+          ?.archived,
+      ).toBe(true);
+      expect((yield* tasks.get({ id: taskId }))?.projectId).toBe(projectId);
+      const unassigned = yield* linkTask(null);
+      expect(unassigned.status).toBe(200);
+      expect(yield* Effect.promise(() => unassigned.json())).toMatchObject({
+        projectId: null,
+      });
+      expect(
+        (yield* request(`/api/tasks/${taskId}`, { method: "DELETE" })).status,
+      ).toBe(204);
+      expect(
+        (yield* timeline.listBlocks({})).find(({ id }) => id === block.id),
+      ).toMatchObject({ referenceType: null, referenceId: null });
+
+      const chunks = yield* Stream.make(
+        Zip.file(
+          "apple_health_export/export.xml",
+          `<?xml version="1.0"?><HealthData><Workout workoutActivityType="HKWorkoutActivityType${fixture}" duration="30" durationUnit="min" sourceName="Watch" startDate="2026-09-10 16:00:00 +0000" endDate="2026-09-10 16:30:00 +0000"/></HealthData>`,
+        ),
+      ).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.runCollect);
+      const archive = new Blob(
+        chunks.map((chunk) => Uint8Array.from(chunk)),
+        {
           type: "application/zip",
-        });
-        const upload = (blob: Blob) => {
-          const body = new FormData();
-          body.set("archive", blob, "export.zip");
-          return request("/api/workouts/archive", { method: "POST", body });
-        };
-        const uploaded = yield* upload(archive);
-        expect(uploaded.status).toBe(200);
-        expect(yield* Effect.promise(() => uploaded.json())).toEqual({
-          imported: 1,
-          plansReplaced: 0,
-        });
-        expect((yield* upload(new Blob(["not a zip"]))).status).toBe(400);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(BunServices.layer),
-      ),
-    );
-  });
+        },
+      );
+      const upload = (blob: Blob) => {
+        const body = new FormData();
+        body.set("archive", blob, "export.zip");
+        return request("/api/workouts/archive", { method: "POST", body });
+      };
+      const uploaded = yield* upload(archive);
+      expect(uploaded.status).toBe(200);
+      expect(yield* Effect.promise(() => uploaded.json())).toEqual({
+        imported: 1,
+        plansReplaced: 0,
+      });
+      expect((yield* upload(new Blob(["not a zip"]))).status).toBe(400);
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)),
+  );
 });

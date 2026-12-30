@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@effect/vitest";
 import { adjustedTimes, timelineStep } from "./adjustment";
 
 describe("timeline interactions", () => {

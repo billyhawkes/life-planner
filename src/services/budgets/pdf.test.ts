@@ -1,3 +1,4 @@
+import { describe, it, expect } from "@effect/vitest";
 import { Effect } from "effect";
 import { readStatementPdf } from "./pdf";
 
@@ -70,59 +71,66 @@ const balanceStatement = (
 };
 
 describe("Budget statement PDFs", () => {
-  it.each([0, 90] as const)(
+  it.effect.each([0, 90] as const)(
     "reads a table drawn in column order with page rotation %i",
-    async (rotation) => {
-      const pdf = statementPdf(
-        [
-          [60, 700, "Date"],
-          [60, 680, "2026-12-01"],
-          [60, 660, "2026-12-02"],
-          [180, 700, "Description"],
-          [180, 680, "Coffee beans"],
-          [180, 660, "Deposit"],
-          [400, 700, "Amount"],
-          [400, 680, "-12.34"],
-          [400, 660, "50.00"],
-        ],
-        rotation,
-      );
-      expect(await Effect.runPromise(readStatementPdf(pdf))).toMatchObject([
-        { date: "2026-12-01", description: "Coffee beans", cents: -1234 },
-        { date: "2026-12-02", description: "Deposit", cents: 5000 },
-      ]);
-    },
+    (rotation) =>
+      Effect.gen(function* () {
+        const pdf = statementPdf(
+          [
+            [60, 700, "Date"],
+            [60, 680, "2026-12-01"],
+            [60, 660, "2026-12-02"],
+            [180, 700, "Description"],
+            [180, 680, "Coffee beans"],
+            [180, 660, "Deposit"],
+            [400, 700, "Amount"],
+            [400, 680, "-12.34"],
+            [400, 660, "50.00"],
+          ],
+          rotation,
+        );
+        expect(yield* readStatementPdf(pdf)).toMatchObject([
+          { date: "2026-12-01", description: "Coffee beans", cents: -1234 },
+          { date: "2026-12-02", description: "Deposit", cents: 5000 },
+        ]);
+      }),
   );
 
-  it("checks column-based transactions against the visible rows even when the total matches", async () => {
-    expect(
-      await Effect.runPromise(readStatementPdf(balanceStatement(false))),
-    ).toMatchObject([
-      { date: "2026-11-02", description: "Coffee Shop", cents: -825 },
-      { date: "2026-11-04", description: "Payment Received", cents: 2000 },
-    ]);
-    const error = await Effect.runPromise(
-      Effect.flip(readStatementPdf(balanceStatement(true))),
-    );
-    expect(error.message).toContain("Could not reconcile the statement");
-  });
+  it.effect(
+    "checks column-based transactions against the visible rows even when the total matches",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* readStatementPdf(balanceStatement(false))).toMatchObject([
+          { date: "2026-11-02", description: "Coffee Shop", cents: -825 },
+          { date: "2026-11-04", description: "Payment Received", cents: 2000 },
+        ]);
+        const error = yield* Effect.flip(
+          readStatementPdf(balanceStatement(true)),
+        );
+        expect(error.message).toContain("Could not reconcile the statement");
+      }),
+  );
 
-  it("accepts a description that wraps across three visible lines", async () => {
-    const statement = balanceStatement(false, ["FCY PURCHASE", "USD 6.12"]);
-    expect(await Effect.runPromise(readStatementPdf(statement))).toMatchObject([
-      {
-        date: "2026-11-02",
-        description: "Coffee Shop FCY PURCHASE USD 6.12",
-        cents: -825,
-      },
-      { date: "2026-11-04", description: "Payment Received", cents: 2000 },
-    ]);
-  });
+  it.effect("accepts a description that wraps across three visible lines", () =>
+    Effect.gen(function* () {
+      const statement = balanceStatement(false, ["FCY PURCHASE", "USD 6.12"]);
+      expect(yield* readStatementPdf(statement)).toMatchObject([
+        {
+          date: "2026-11-02",
+          description: "Coffee Shop FCY PURCHASE USD 6.12",
+          cents: -825,
+        },
+        { date: "2026-11-04", description: "Payment Received", cents: 2000 },
+      ]);
+    }),
+  );
 
-  it("rejects an unreadable PDF", async () => {
-    const error = await Effect.runPromise(
-      Effect.flip(readStatementPdf(new TextEncoder().encode("not a PDF"))),
-    );
-    expect(error.message).toContain("Could not read this PDF");
-  });
+  it.effect("rejects an unreadable PDF", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        readStatementPdf(new TextEncoder().encode("not a PDF")),
+      );
+      expect(error.message).toContain("Could not read this PDF");
+    }),
+  );
 });

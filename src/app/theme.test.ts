@@ -1,19 +1,7 @@
-import { NodeServices } from "@effect/platform-node";
+import html from "../../index.html?raw";
 import { describe, expect } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
 
 import { afterEach, test, vi } from "vitest";
-
-const html = await Effect.runPromise(
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
-    const file = yield* path.fromFileUrl(
-      new URL("../../index.html", import.meta.url),
-    );
-    return yield* fs.readFileString(file);
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
 
 const head = html.split('<script type="module"')[0];
 const bootstrap = head.match(/<script>([\s\S]*?)<\/script>/)?.[1];

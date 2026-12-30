@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@effect/vitest";
 import { Schema } from "effect";
 
 import { Workout, WorkoutListQuery, WorkoutPayload } from "./schema";

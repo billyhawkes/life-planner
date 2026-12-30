@@ -9,11 +9,12 @@
     "noEmit": true,
     "skipLibCheck": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "types": ["bun", "bun-types/test-globals", "vite/client"],
+    "types": ["bun", "vite/client"],
     "plugins": [
       {
         "name": "@effect/language-service",
         "diagnostics": false,
+        "allowedExperimentalApis": ["effect", "@effect"],
         "allowedDuplicatedPackages": [
           "@distilled.cloud/aws4signer",
           "@distilled.cloud/core",

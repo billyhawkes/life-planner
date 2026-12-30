@@ -1,3 +1,4 @@
+import { describe, expect, it } from "@effect/vitest";
 import { readOptions, weekStart } from "./helpers";
 
 describe("workout view options", () => {
