@@ -1,6 +1,8 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
-import { inProgressTaskPanel, projects, taskPanel, type Options } from "@/components/records";
+import { projects } from "@/services/timeline/client/components/project-panel";
+import { inProgressTaskPanel, taskPanel } from "@/services/tasks/client/components/task-panel";
+import type { Options } from "@/components/records";
 
 export const DashboardView = <Msg>(
   h: Html.H<Msg>,

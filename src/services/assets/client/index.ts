@@ -8,7 +8,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, UiHttpApi, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { modal } from "@/components/editor";
+import { modal } from "@/components/editor/modal";
 import { Button } from "@/components/effectcn/button";
 import { Input } from "@/components/effectcn/input";
 

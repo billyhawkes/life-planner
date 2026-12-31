@@ -1,9 +1,9 @@
-import { editorPageActions } from "@/components/editor";
-import { NoteEditor } from "./editor";
-import { Action } from "@/app/editor-state";
-import { AppDef, Message } from "@/app/model";
-import { type PageData } from "@/app/page-data";
-import { type EditorFeedback } from "@/app/editor-feedback";
+import { editorPageActions } from "@/components/editor/modal";
+import { NoteEditor } from "@/services/notes/client/components/editor";
+import { Action } from "@/lib/editor";
+import { AppDef, Message } from "@/planner-model";
+import { type PageData } from "@/components/page-data";
+import { type EditorFeedback } from "@/components/editor/feedback";
 
 export const notePage = AppDef.fragment(
   (

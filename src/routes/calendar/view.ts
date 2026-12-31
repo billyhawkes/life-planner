@@ -2,12 +2,10 @@ import type { Html } from "effect/ui/html";
 import { formatCalendarDay, mondayOf } from "@/lib/planner-date";
 import { adjacentDay } from "@/services/timeline/helpers";
 import {
-  CreateMenu,
-  dayPlan,
-  recordDropDay,
-  recordDragRegion,
   type Options,
 } from "@/components/records";
+import { CreateMenu } from "@/components/create-menu";
+import { dayPlan, recordDropDay, recordDragRegion } from "@/components/day-plan";
 
 export const CalendarView = <Msg>(
   h: Html.H<Msg>,

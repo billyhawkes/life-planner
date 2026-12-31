@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 import type { Options } from "@/components/records";
-import { weekTimeline } from "@/components/timeline";
+import { weekTimeline } from "@/services/timeline/client/components/timeline";
 
 export const WeekView = <Msg>(
   h: Html.H<Msg>,

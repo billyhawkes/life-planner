@@ -1,6 +1,7 @@
 import type { Html } from "effect/ui/html";
-import { todayPlan, type Options } from "@/components/records";
-import { dayTimeline } from "@/components/timeline";
+import { todayPlan } from "@/components/day-plan";
+import type { Options } from "@/components/records";
+import { dayTimeline } from "@/services/timeline/client/components/timeline";
 
 export const DayView = <Msg>(
   h: Html.H<Msg>,

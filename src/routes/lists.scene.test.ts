@@ -5,8 +5,8 @@ import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { RetryTasks } from "@/services/tasks/client";
 import { RetryTimeline } from "@/services/timeline/client";
-import { ProjectsView } from "./projects/page";
-import { TasksView } from "./tasks/view";
+import { ProjectsView } from "@/services/timeline/client/components/projects";
+import { TasksView } from "@/services/tasks/client/components/view";
 
 const retry = HtmlLocator.role("button", { name: "Try again" });
 

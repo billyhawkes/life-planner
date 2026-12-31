@@ -42,10 +42,6 @@ export const readOptions = (
   sort: values.sort ?? "-startDate",
 });
 
-const numberFormatter = new Intl.NumberFormat("en", {
-  maximumFractionDigits: 1,
-});
-export const formatNumber = (value: number) => numberFormatter.format(value);
 export const formatPace = (value: number) => {
   const seconds = Math.round(value * 60);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

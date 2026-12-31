@@ -1,13 +1,14 @@
+import { workoutStatsFor } from "@/services/workouts/client/queries";
 import { Loading } from "@krak-stack/registry/loading/html";
 import { Schema } from "effect";
 import { Command, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { workoutStatsFor } from "@/app/view-data";
+
 import { Button } from "@/components/effectcn/button";
 import { PlannerRoute } from "@/router";
 import { RefreshWorkouts, WorkoutStatsQuery } from "@/services/workouts/client";
-import { StatsSearch } from "./route";
-import { StatsView } from "./view";
+import { StatsSearch } from "@/routes/workouts/route";
+import { StatsView } from "@/services/workouts/client/components/view";
 
 const Message = UiSchema.TaggedEnum({
   Filter: { search: StatsSearch },

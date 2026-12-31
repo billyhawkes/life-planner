@@ -3,8 +3,8 @@ import { Button } from "@/components/effectcn/button";
 import { panel } from "@/components/panel";
 import { addRecord, createEditor, recordListSkeleton } from "@/components/records";
 import { DashboardView } from "./view";
-import { AppDef, Message } from "@/app/model";
-import { type PageData } from "@/app/page-data";
+import { AppDef, Message } from "@/planner-model";
+import { type PageData } from "@/components/page-data";
 
 export const dashboardPage = AppDef.fragment(
   (h, now: number, { day, opts, taskError, timelineError, loading }: PageData) => {

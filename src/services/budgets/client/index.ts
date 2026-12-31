@@ -1,10 +1,13 @@
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { HttpApiClient } from "effect/http-api";
 import { Command, Component, UiHttpApi } from "effect/ui";
 import { LifePlannerApi } from "@/api";
 import { LifePlannerApiClient } from "@/api-client";
 import { BudgetIntakeApi } from "../api.group";
 import { UpdateBudgetAccountRequest } from "../schema";
+
+export const BudgetCreateKind = Schema.Literals(["statement", "account"]);
+export const BudgetCreateRequest = Schema.Struct({ kind: BudgetCreateKind, sequence: Schema.Finite });
 
 class BudgetIntakeHttp extends Context.Service<BudgetIntakeHttp, HttpApiClient.ForApi<typeof BudgetIntakeApi>>()(
   "BudgetIntakeHttp",

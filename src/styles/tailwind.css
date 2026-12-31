@@ -33,11 +33,10 @@ html:has([data-record-dragging=""]) * {
   to { transform: scale(1.04) rotate(-2deg); }
 }
 
-@source "../app";
+@source "../app.ts";
 @source "../routes";
 @source "../components";
-@source "../services/assets/client";
-@source "../services/workouts/client";
+@source "../services/*/client/**/*.ts";
 
 @theme inline {
   --color-sidebar: var(--card);

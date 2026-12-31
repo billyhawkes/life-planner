@@ -22,7 +22,7 @@
     "lint": "oxlint",
     "prepare": "effect-tsgo patch --oxlint",
     "test": "bun run test:backend && bun run test:ui",
-    "test:backend": "bun test src/app.test.ts src/lib src/services",
+    "test:backend": "bun test src/app.test.ts src/lib src/services --path-ignore-patterns '**/client/**' --path-ignore-patterns '**/lib/{theme,planner-data}.test.ts'",
     "test:ui": "vitest run"
   },
   "dependencies": {
