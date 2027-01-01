@@ -1349,7 +1349,8 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
       yield* play.type(paletteSearch, "meeting");
       yield* play.click(option("Retro"));
       expect(router.location().url).toBe("/notes/agenda");
-      yield* play.click(create);
+      yield* play.press("k", { meta: true, editable: true });
+      yield* play.expect(dialog("Insert reference")).toBeAbsent();
       yield* play.type(paletteSearch, "focus");
       yield* play.click(option("Focus"));
       expect(router.location().url).toBe("/projects/focus");

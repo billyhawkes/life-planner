@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { getSchema } from "@tiptap/core";
-import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { atDescriptionStart, canTriggerReference, deleteEmptyLine, taskText, typeReferenceTrigger } from "./description-extension";
 import { referenceNode } from "./reference";
@@ -10,6 +10,10 @@ const blank = schema.node("paragraph");
 const paragraph = schema.node("paragraph", null, schema.text("One"));
 
 const budget = schema.node("plannerReference", { kind: "project", id: "abc", label: "Budget" });
+
+it("prevents a reference click from creating a node selection for the formatting toolbar", () => {
+  expect(NodeSelection.isSelectable(budget)).toBe(false);
+});
 
 it("keeps reference labels in tasks captured from a paragraph or selection", () => {
   const block = schema.node("paragraph", null, [schema.text("Review "), budget, schema.text(" today")]);

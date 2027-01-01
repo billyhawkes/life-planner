@@ -108,10 +108,6 @@ const referenceShortcut = Extension.create({
       },
     })];
   },
-  addKeyboardShortcuts() {
-    const pick = () => this.editor.commands.command(pickReference);
-    return { "Ctrl-k": pick, "Meta-k": pick };
-  },
 });
 const taskShortcut = Extension.create({
   name: "plannerTaskShortcut",

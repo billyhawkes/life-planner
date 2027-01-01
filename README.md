@@ -33,13 +33,14 @@ and R2 data persist. **`bun run destroy` deletes the local cluster and its data.
 - `bun run dev:fixture` creates `tmp/apple-health-fixture.zip` for
   **Search or create → New workout → Import Apple Health**.
 
-Use **Cmd/Ctrl+K** to search actions, pages, tasks, projects and notes. Outside
+Use **Cmd/Ctrl+K** to search actions, pages, tasks, projects and notes, even
+while typing on a note page. Outside
 text fields and dialogs, press **T** for a task, **N** for a note, **P** for a
 project, **H** for a habit, **W** for a workout or **B** for a time block.
 
 In a description, type **@** at the start of a line or after a space to search
 for a task, project or note. Escape keeps the literal **@**. You can also use
-**Cmd/Ctrl+K** or **Insert reference**. Select text and choose **New task from text** to replace
+**Insert reference** in the toolbar. Select text and choose **New task from text** to replace
 it with a clickable chip when you save the task. **Cmd/Ctrl+Shift+Enter** uses
 the selection or the current paragraph. Click a reference to edit it in a dialog.
 

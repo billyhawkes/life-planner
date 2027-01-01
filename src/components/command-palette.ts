@@ -27,7 +27,7 @@ const creation = [
 
 export const plannerShortcuts = (model: PlannerModel) =>
   HtmlSubscription.shortcuts(model.busy || model.palette || (model.editor && !model.editorClosing) ? [] : [
-    { key: "k", mod: true, shift: false, message: Message.OpenPalette({}) },
+    { key: "k", mod: true, shift: false, whileTyping: true, message: Message.OpenPalette({}) },
     ...(model.openMenu ? [] : creation.map(({ kind, key }) => ({
       key, shift: false, message: Message.NewRecord({ kind }),
     }))),
@@ -102,7 +102,6 @@ export const commandPalette = AppDef.fragment((
   const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const entries = new Map<string, Entry>();
   const items: Array<{ value: string; label: string; group: string; disabled: boolean }> = [];
-  let more = false;
   const group = (name: string, rows: readonly Entry[]) => {
     let count = 0;
     for (const row of rows) {
@@ -110,10 +109,7 @@ export const commandPalette = AppDef.fragment((
         const text = `${name} ${row.label} ${row.keywords ?? ""}`.toLowerCase();
         if (!terms.every((term) => text.includes(term))) continue;
       }
-      if (count++ === groupLimit) {
-        more = true;
-        break;
-      }
+      if (count++ === groupLimit) break;
       entries.set(row.value, row);
       items.push({ value: row.value, label: row.label, group: name, disabled: !!row.disabled });
     }
@@ -177,8 +173,6 @@ export const commandPalette = AppDef.fragment((
                   )),
               ),
               ComboboxEmpty(h, box).children(pending ? "Searching…" : "No results found."),
-              more && h.p.class("border-t px-4 py-2 text-xs text-muted-foreground")
-                .children(`Showing the first ${groupLimit} matches per group. Refine your search to see more.`),
               failed && h.p.class("px-4 py-2 text-xs text-muted-foreground").attr("role", "status")
                 .children("Some resources could not be loaded."),
             ),

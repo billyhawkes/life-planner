@@ -1,3 +1,4 @@
+import { FolderOpen, ListTodo, StickyNote } from "@krak-stack/registry/lucide-effect";
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
 import { Plugin } from "@tiptap/pm/state";
 import { Effect, Schema } from "effect";
@@ -15,6 +16,7 @@ export const ReferenceRequest = Schema.Struct({ token: Schema.String, text: Sche
 export type ReferenceRequest = typeof ReferenceRequest.Type;
 
 const nodeName = "plannerReference";
+const referenceIcons = { task: ListTodo, note: StickyNote, project: FolderOpen };
 const encode = (value: string) => encodeURIComponent(value.replace(/\p{Cs}/gu, "�")).replaceAll("%20", " ");
 const decode = (value: string) => {
   try { return decodeURIComponent(value); } catch { return undefined; }
@@ -25,6 +27,7 @@ export const referenceNode = Node.create({
   group: "inline",
   inline: true,
   atom: true,
+  selectable: false,
   addAttributes: () => ({ kind: {}, id: {}, label: {} }),
   renderText: ({ node }) => node.attrs.label,
   addProseMirrorPlugins() {
@@ -52,10 +55,15 @@ export const referenceNode = Node.create({
     return ["a", {
       href: PlannerRoute[kind].href({ params: { id } }),
       "aria-haspopup": "dialog", contenteditable: "false",
+      "aria-label": `${kind}: ${label}`,
       "data-planner-reference": kind, "data-record-id": id,
       title: `Open ${kind}: ${label}`,
       class: "cursor-pointer rounded-md bg-muted px-1.5 py-0.5 text-sm font-medium text-foreground! no-underline! hover:bg-accent",
-    }, ["span", { class: "text-xs capitalize text-muted-foreground me-1", "aria-hidden": "true" }, kind], label];
+    }, ["http://www.w3.org/2000/svg svg", {
+      class: "me-1 inline-block size-3.5 align-[-0.125em] text-muted-foreground",
+      "aria-hidden": "true", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor",
+      "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round",
+    }, ...referenceIcons[kind].iconNode], label];
   },
   parseHTML: () => [{
     tag: "a[data-planner-reference]",
