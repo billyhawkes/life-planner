@@ -5,7 +5,7 @@ import { workoutScheduleFor } from "@/services/workouts/client/queries";
 import { type Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Schema } from "effect";
-import { plannerDate } from "@/lib/planner-date";
+import { PlannerDay, plannerDate } from "@/lib/planner-date";
 import { TimelineQuery } from "@/services/timeline/client";
 import { TimerTarget } from "@/services/timeline/schema";
 import { TaskQuery } from "@/services/tasks/client";
@@ -17,6 +17,7 @@ import { newNoteId } from "@/routes/notes/route";
 import { habitScheduleFor, timelineScope } from "@/lib/planner-data";
 import { Action, DeleteTarget, Editor } from "@/lib/editor";
 import { PlannerTheme } from "@/lib/theme";
+import { Reference, ReferenceRequest } from "@/components/editor/reference";
 
 export const AutosaveDraft = Schema.Struct({
   kind: Schema.Literals(["task", "note", "project"]),
@@ -40,7 +41,17 @@ export const Message = UiSchema.TaggedEnum({
   RequestedRetry: { source: Schema.Literals(["timeline", "habits", "workouts", "notes"]) },
   RequestedTaskRetry: {},
   Routed: { route: PlannerRoute },
-  Edit: { editor: Editor },
+  OpenPalette: { day: Schema.optionalKey(PlannerDay) },
+  SearchPalette: { query: Schema.String },
+  ClosePalette: {},
+  Navigate: { route: PlannerRoute },
+  NewRecord: { kind: Editor.fields.kind },
+  ReferenceRequested: { ...ReferenceRequest.fields, projectId: Schema.optional(Schema.String) },
+  PickReference: { reference: Reference },
+  ReferenceFailed: {},
+  CloseTextTask: {},
+  ChangedTextTaskField: { name: Schema.String, value: Schema.String },
+  Edit: { editor: Editor, taskSource: Schema.optionalKey(Schema.String) },
   OpenNote: { id: Schema.String },
   OpenRecordPage: { kind: Schema.Literals(["task", "project"]), id: Schema.String },
   NoteCreated: { id: Schema.String },
@@ -70,7 +81,7 @@ export const Message = UiSchema.TaggedEnum({
   TimerCancelRequested: { id: Schema.String },
   TimerLimitReached: { target: TimerTarget, message: Schema.String },
   TimerSaved: {},
-  Saved: { notice: Schema.String, deletedRecord: Schema.optionalKey(DeleteTarget) },
+  Saved: { notice: Schema.String, deletedRecord: Schema.optionalKey(DeleteTarget), reference: Schema.optionalKey(Reference) },
   BudgetImported: { notice: Schema.String },
   SaveFailed: { message: Schema.String },
   Tick: { now: Schema.Finite },
@@ -102,6 +113,8 @@ export const AppDef = Html.component({
   model: Schema.Struct({
     route: PlannerRoute,
     editor: Schema.NullOr(Editor),
+    textTask: Schema.NullOr(Editor.fields.fields),
+    taskSource: Schema.NullOr(Schema.String),
     editorClosing: Schema.Boolean,
     taskPageOrigin: Schema.NullOr(Schema.Struct({ id: Schema.String, route: PlannerRoute })),
     autosaves: Schema.Record(Schema.String, AutosaveDraft),
@@ -118,6 +131,7 @@ export const AppDef = Html.component({
     now: Schema.Finite,
     timeZone: Schema.String,
     openMenu: Schema.NullOr(Schema.String),
+    palette: Schema.NullOr(Schema.Struct({ query: Schema.String, day: Schema.optionalKey(PlannerDay), token: Schema.optionalKey(Schema.String) })),
     theme: PlannerTheme,
   }).annotate({ identifier: "LifePlannerModel" }),
   message: Message,
@@ -126,7 +140,7 @@ export const AppDef = Html.component({
       query: NoteQuery,
       restore: false,
       args: ({ model }) =>
-        model.route._tag === "dashboard" || (model.route._tag === "note" && model.route.params.id !== newNoteId)
+        model.palette || model.route._tag === "dashboard" || (model.route._tag === "note" && model.route.params.id !== newNoteId)
           ? {}
           : undefined,
     },
@@ -134,7 +148,7 @@ export const AppDef = Html.component({
       query: TaskQuery,
       restore: false,
       args: ({ model }) =>
-        model.editor?.kind !== "block" &&
+        !model.palette && model.editor?.kind !== "block" &&
         ["workouts", "budgets", "budgetImport", "assets", "notes", "note", "projects"].includes(model.route._tag)
           ? undefined
           : {},

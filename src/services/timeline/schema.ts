@@ -38,7 +38,7 @@ const ProjectSettings = Schema.Struct({
 export const ProjectPayload = Schema.Struct({
   name: TimeLabel.fields.name,
   status: Status,
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  notes: Schema.String,
   ...ProjectSettings.fields,
 }).annotate({ identifier: "ProjectPayload" });
 export const Project = Schema.Struct({
@@ -90,7 +90,7 @@ export const BlockPayload = Schema.Struct({
   ...BlockReference.fields,
   startTime: TimelineTimestamp,
   endTime: Schema.NullOr(TimelineTimestamp),
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  notes: Schema.String,
 })
   .check(
     Schema.makeFilter(hasConsistentReference, { message: "Choose a project or a task." }),

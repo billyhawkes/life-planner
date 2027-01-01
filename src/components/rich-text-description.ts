@@ -10,6 +10,8 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Textarea } from "@/components/effectcn/textarea";
+import { navigation, referencePicker, taskCapture } from "./editor/description-extension";
+import { referenceLabel, referenceNode } from "./editor/reference";
 
 const markdown = new MarkdownManager({
   extensions: [
@@ -32,8 +34,11 @@ const markdown = new MarkdownManager({
     }),
     TaskList,
     TaskItem.configure({ nested: true }),
+    referenceNode,
   ],
 });
+
+const editors = { create: taskCapture, pick: referencePicker, basic: navigation };
 
 const readDocument = (source: string) => {
   // Tiptap can silently drop unsupported nodes on import. Keep those documents
@@ -56,6 +61,8 @@ const decodeArrows = (text: string) => text.replace(/-&(?:amp;)?gt;/g, "->");
 
 // Avoid rebuilding the editor schema for every row in a record list.
 const previewText = (node: RichTextDocument): string => {
+  const label = referenceLabel(node);
+  if (label) return label;
   if (node.type === "hardBreak") return "\n";
   if (node.type === "codeBlock") return node.content?.map(({ text }) => text).join("") ?? "";
   if (node.text !== undefined)
@@ -87,7 +94,7 @@ export const RichTextDescription = Html.component({
     placeholder: Schema.String,
     value: Schema.String,
     disabled: Schema.Boolean,
-    maxLength: Schema.optional(Schema.Finite),
+    references: Schema.optional(Schema.Literals(["create", "pick"])),
   }),
   model: Schema.Struct({
     value: Schema.String,
@@ -120,7 +127,7 @@ export const RichTextDescription = Html.component({
     SourceBlurred: ($) => $.evolve({ sourceFocused: false }),
   },
   view: (h, { value, document, sourceFocused }) => {
-    const { name, label, placeholder, disabled, maxLength } = h.props;
+    const { name, label, placeholder, disabled } = h.props;
     return h.div.class("group/description relative grid min-w-0").children(
       document && !sourceFocused && !value &&
         h.span.attr("aria-hidden", "true")
@@ -128,12 +135,12 @@ export const RichTextDescription = Html.component({
           .children(placeholder),
       document && !sourceFocused
         ? RichTextEditor(h, {
+          ...editors[h.props.references ?? "basic"],
           props: {
             value: document,
             disabled,
             label,
             compact: true,
-            maxLength,
             className: "border-0! bg-transparent! ring-0! " +
               "[&_.tiptap]:min-h-[var(--planner-markdown-height,9rem)]! [&_.tiptap]:px-1! [&_.tiptap]:pt-0!",
           },
@@ -147,7 +154,6 @@ export const RichTextDescription = Html.component({
             "aria-label": `${label} (Markdown source)`,
             placeholder,
             disabled: disabled ? "" : undefined,
-            maxlength: maxLength?.toString(),
           })
           .prop("value", value)
           .on("focus", Message.SourceFocused())

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import type { ReferenceRequest } from "./reference";
 import { Select } from "effect/ui/kit";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { TimeInput } from "@krak-stack/registry/time-input/html";
@@ -53,6 +54,8 @@ export type EditorFormProps<Msg> = {
   menuOpened: (key: string) => Msg;
   menuClosed: (key: string) => Msg;
   changeField: (name: string, value: string) => Msg;
+  requestReference?: (request: ReferenceRequest) => Msg;
+  allowTaskCreation?: boolean;
   submit: (fields: Record<string, string>) => Msg;
   requestDelete: Msg | undefined;
   saveFeedback?: View.Content<Msg> | undefined;

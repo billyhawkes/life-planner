@@ -1,10 +1,7 @@
 import type { Html } from "effect/ui/html";
 import { formatCalendarDay, mondayOf } from "@/lib/planner-date";
 import { adjacentDay } from "@/services/timeline/helpers";
-import {
-  type Options,
-} from "@/components/records";
-import { CreateMenu } from "@/components/create-menu";
+import { createForDayButton, type Options } from "@/components/records";
 import { dayPlan, recordDropDay, recordDragRegion } from "@/components/day-plan";
 
 export const CalendarView = <Msg>(
@@ -74,7 +71,7 @@ export const CalendarView = <Msg>(
                               }),
                             ),
                         ),
-                      CreateMenu(h, options, key, { dayScoped: true }),
+                      createForDayButton(h, options, key),
                     ),
                    plan && dayPlan(h, plan, options, "compact"),
                 );

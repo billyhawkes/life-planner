@@ -26,10 +26,20 @@ the local cluster and its data.**
 - `bun run build` checks types and builds the client.
 - `bun run test` runs backend tests with SQLite and Effect UI tests.
 - `bun run dev:fixture` creates `tmp/apple-health-fixture.zip` for
-  **Create → Workout → Import Apple Health**.
+  **Search or create → New workout → Import Apple Health**.
+
+Use **Cmd/Ctrl+K** to search actions, pages, tasks, projects and notes. Outside
+text fields and dialogs, press **T** for a task, **N** for a note, **P** for a
+project, **H** for a habit, **W** for a workout or **B** for a time block.
+
+In a description, type **@** at the start of a line or after a space to search
+for a task, project or note. Escape keeps the literal **@**. You can also use
+**Cmd/Ctrl+K** or **Insert reference**. Select text and choose **New task from text** to replace
+it with a clickable chip when you save the task. **Cmd/Ctrl+Shift+Enter** uses
+the selection or the current paragraph. References open in a new tab.
 
 Upload original files in **Assets**. To import transactions, create an account
-in **Create → Budgets → Account**, then choose **Statement** and preview a PDF
+in **Search or create → New account**, then choose **Import statement** and preview a PDF
 or CSV. CSV files use `date,description,amount` with ISO dates and signed CAD
 amounts. Confirm the selected rows to save them.
 

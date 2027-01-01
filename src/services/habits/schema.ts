@@ -10,7 +10,7 @@ export const HabitPayload = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(100)),
   icon: HabitIcon,
   startDate: PlannerDay,
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  notes: Schema.String,
 }).annotate({ identifier: "HabitPayload" });
 
 export const Habit = Schema.Struct({

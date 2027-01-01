@@ -4,7 +4,7 @@ import { PlannerRoute } from "@/router";
 import { type PlannerUpdates } from "@/planner-model";
 
 export const budgetUpdates = {
-  CreateBudget: ($, message) => $.evolve({ openMenu: null }).send(BudgetIntake, message),
+  CreateBudget: ($, message) => $.evolve({ openMenu: null, palette: null }).send(BudgetIntake, message),
   BudgetImported: ($, { notice }) => {
     const { route } = $.model;
     const next = $.evolve({ notice });

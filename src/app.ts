@@ -1,12 +1,11 @@
 import { ProjectSettings } from "@/services/timeline/client/project-settings";
 import { BudgetIntake } from "@/services/budgets/client/intake";
-import { Component, Router, Subscription } from "effect/ui";
-import { HtmlSubscription } from "effect/ui/html";
+import { Command, Component, Router, Subscription } from "effect/ui";
 import { Clock, Stream } from "effect";
 import { SidebarLayout } from "@krak-stack/registry/sidebar-layout/html";
 import { ThemeSwitcher } from "@krak-stack/registry/theme-switcher/html";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
-import { headerCreateMenuKey } from "@/components/create-menu";
+import { commandPalette, newRecordEditor, plannerShortcuts } from "@/components/command-palette";
 import { plannerDate } from "@/lib/planner-date";
 import { RetryTimeline } from "@/services/timeline/client";
 import { RetryTasks } from "@/services/tasks/client";
@@ -26,7 +25,7 @@ import { assetUpdates } from "@/services/assets/client/update";
 import { sidebarBrand, sidebarGroups } from "@/components/sidebar";
 import { WarnBeforeLeaving, autosaveUpdates } from "@/components/editor/autosave";
 import { AppDef, Message } from "./planner-model";
-import { recordUpdates } from "@/components/editor/record-actions";
+import { insertReference, recordUpdates } from "@/components/editor/record-actions";
 import { pageData } from "@/components/page-data";
 import { editorFeedback } from "@/components/editor/feedback";
 import { editorDialogs } from "@/components/editor/dialogs";
@@ -46,6 +45,8 @@ const Planner = AppDef.make({
   init: ({ props }) => ({
     route: props.route,
     editor: null,
+    textTask: null,
+    taskSource: null,
     editorClosing: false,
     taskPageOrigin: null,
     autosaves: {},
@@ -62,22 +63,12 @@ const Planner = AppDef.make({
     now: props.now,
     timeZone: props.timeZone,
     openMenu: null,
+    palette: null,
     theme: props.theme ?? "system",
   }),
   subscriptions: ({ model }) => [
     Router.subscription(PlannerRoute, model.route, (route) => Message.Routed({ route })),
-    HtmlSubscription.shortcuts(
-      model.busy
-        ? []
-        : [
-            {
-              key: "k",
-              mod: true,
-              shift: false,
-              message: Message.RequestedOpenPlannerMenu({ key: headerCreateMenuKey }),
-            },
-          ],
-    ),
+    plannerShortcuts(model),
     Subscription.make(
       "Timer",
       Stream.tick("1 second").pipe(
@@ -98,13 +89,67 @@ const Planner = AppDef.make({
     Routed: ($, { route }) =>
       $.evolve({
         route,
+        textTask: null,
+        taskSource: null,
         editorClosing: $.model.editor !== null,
         confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
         error: "",
         recordError: "",
         openMenu: null,
+        palette: null,
       })
         .send(ProjectSettings, projectSettingsOnRoute(route, $.model)),
+    OpenPalette: ($, { day }) => $.evolve({ openMenu: null, palette: day ? { day, query: "" } : { query: "" } }),
+    SearchPalette: ($, { query }) =>
+      $.model.palette ? $.evolve({ palette: { ...$.model.palette, query } }) : $.model,
+    ClosePalette: ($) => $.evolve({ palette: null }),
+    Navigate: ($, { route }) => {
+      // The instrumented browser router deliberately excludes Assets.
+      const next = $.evolve({
+        palette: null,
+        taskPageOrigin: route._tag === "task" ? { id: route.params.id, route: $.model.route } : $.model.taskPageOrigin,
+      });
+      if (route._tag === "assets" && $.model.route._tag !== "assets")
+        return next.run(Router.Load.make({ href: PlannerRoute.print(route) }).pipe(Command.asNoop));
+      return next.run(Router.push(PlannerRoute, route).pipe(Command.asNoop));
+    },
+    NewRecord: ($, { kind }) => {
+      const { timeline, tasks } = $.queries;
+      const editor = newRecordEditor(
+        $.model, kind,
+        timeline._tag === "Success" ? timeline.value.projects : [],
+        tasks._tag === "Success" ? tasks.value : [],
+      );
+      return editor
+        ? editorUpdates.Edit($, Message.Edit({ editor }))
+        : $.evolve({ palette: { query: "time block" } });
+    },
+    PickReference: ($, { reference }) => {
+      const token = $.model.palette?.token;
+      return token ? $.evolve({ palette: null }).run(insertReference(token, reference)) : $.model;
+    },
+    ReferenceFailed: ($) => $.evolve({ recordError: "Could not insert the reference. The source text may have changed." }),
+    ReferenceRequested: ($, { text, token, projectId }) => {
+      if ($.model.busy || $.model.palette) return $.model;
+      if (text === null) return $.evolve({ palette: { query: "", token }, openMenu: null });
+      if ($.model.textTask || !text.trim()) return $.model;
+      const timeline = $.queries.timeline;
+      const project = timeline._tag === "Success"
+        ? timeline.value.projects.find((p) => p.id === projectId && !p.archived) : undefined;
+      const fields = {
+        title: text.trim().slice(0, 200),
+        notes: text.length > 200 ? text : "",
+        projectId: project?.id ?? "",
+        date: "",
+      };
+      // Leave a dialog's unsaved form and live Tiptap instance mounted underneath.
+      if ($.model.editor && !$.model.editorClosing)
+        return $.evolve({ textTask: fields, taskSource: token, openMenu: null, error: "" });
+      return editorUpdates.Edit($, Message.Edit({ editor: { kind: "task", id: null, fields }, taskSource: token }));
+    },
+    ChangedTextTaskField: ($, { name, value }) => $.model.textTask && !$.model.busy
+      ? $.evolve({ textTask: { ...$.model.textTask, [name]: value } }) : $.model,
+    CloseTextTask: ($) => $.model.busy ? $.model : $.evolve({ textTask: null, taskSource: null, openMenu: null, error: "" }),
     ...editorUpdates,
     ...assetUpdates,
     ...noteUpdates,
@@ -194,6 +239,7 @@ const Planner = AppDef.make({
           view !== "budgets" && !hasWorkoutTabs && notices,
           budgetFlow(h, model.route, today, notices),
           edgeToEdge && ready ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page) : page,
+          model.palette && (!model.palette.token || !model.editor) && commandPalette(h, model.palette, state),
           ...editorDialogs(h, model, state, feedback),
         ],
       },

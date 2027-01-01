@@ -1,4 +1,4 @@
-import { FolderOpen } from "@krak-stack/registry/lucide-effect";
+import { FolderOpen, Search } from "@krak-stack/registry/lucide-effect";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -8,7 +8,6 @@ import {
 } from "@/components/effectcn/breadcrumb";
 import { Button } from "@/components/effectcn/button";
 import { LucideIconView, RecordIcon } from "@/components/record-icon";
-import { CreateMenu } from "@/components/create-menu";
 import { instantMillis } from "@/lib/planner-date";
 import { PlannerRoute } from "@/router";
 import { Action } from "@/lib/editor";
@@ -35,14 +34,12 @@ export const headerActions = AppDef.fragment((h, model: PlannerModel, page: Page
     pageTask,
   } = page;
   const { allTasks, data } = opts;
-  const view = model.route._tag;
   const period = plannerPeriod(h, model.route, today, day, weekDay, month);
   const trackingLabel =
     (session?.referenceType === "task"
       ? allTasks.find((task) => task.id === session.referenceId)?.title
       : data.projects.find((project) => project.id === session?.referenceId)?.name) ?? "Time tracking";
   const elapsed = session ? Math.max(0, Math.floor((model.now - instantMillis(session.startTime)) / 1000)) : 0;
-  const weekSelectedDay = model.route._tag === "week" ? (model.route.search.week ?? today) : today;
   const route = model.route;
   const pageHeader: { title: string; parent?: { label: string; href: string } } = PlannerRoute.match(route, {
     dashboard: () => ({ title: labels.dashboard }),
@@ -84,8 +81,6 @@ export const headerActions = AppDef.fragment((h, model: PlannerModel, page: Page
     .class("min-w-0 truncate text-sm font-semibold text-foreground sm:text-base")
     .attrs({ title: pageHeader.title, "aria-current": pageHeader.parent ? "page" : undefined })
     .children(pageHeader.title);
-  const createDay =
-    view === "week" ? weekSelectedDay : view === "calendar" && !today.startsWith(month) ? `${month}-01` : day;
   return [
     h.div
       .class("flex min-w-0 flex-[1_1_10rem] items-center gap-2")
@@ -168,12 +163,21 @@ export const headerActions = AppDef.fragment((h, model: PlannerModel, page: Page
                   .children(RecordIcon(h, "close")),
               ),
             ),
-        CreateMenu(h, opts, createDay, {
-          dashboard: view === "dashboard",
-          projectId: project && !project.archived ? project.id : undefined,
-          budgetAction: (kind) => Message.CreateBudget({ kind }),
-          assetUploadHref: PlannerRoute.assets.href({ search: { upload: "1" } }),
-        }),
+        Button(h, {
+          variant: "outline",
+          class: "max-md:w-8.5 max-md:px-0",
+          props: { disabled: model.busy },
+          onPress: Message.OpenPalette({}),
+        }).attrs({
+          "aria-label": "Search or create",
+          "aria-keyshortcuts": "Meta+K Control+K",
+          "aria-haspopup": "dialog",
+        }).children(
+          Search(h),
+          h.span.class("max-md:sr-only").children("Search or create"),
+          h.kbd.class("ms-2 hidden rounded border px-1 text-xs text-muted-foreground md:inline")
+            .attr("aria-hidden", "true").children("⌘K"),
+        ),
       ),
   ];
 });

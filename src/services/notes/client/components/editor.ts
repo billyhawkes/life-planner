@@ -6,12 +6,16 @@ import { Form } from "effect/ui/kit";
 import { Button } from "@/components/effectcn/button";
 import { FormRoot } from "@/components/effectcn/form";
 import { markdownEditorFields } from "@/components/editor/markdown";
+import { ReferenceRequest } from "@/components/editor/reference";
 import { NoteQuery, RetryNotes } from "@/services/notes/client";
 
 const Fields = Schema.Record(Schema.String, Schema.String);
-const Events = UiSchema.TaggedEnum({ Save: { fields: Fields }, Changed: { fields: Fields } });
+const Events = UiSchema.TaggedEnum({
+  Save: { fields: Fields }, Changed: { fields: Fields }, ReferenceRequested: ReferenceRequest.fields,
+});
 const Message = UiSchema.TaggedEnum({
   DraftChanged: { fields: Fields },
+  ReferenceRequested: ReferenceRequest.fields,
   Submitted: { fields: Fields },
   Retry: {},
 });
@@ -21,6 +25,7 @@ export const newNoteForm = <Msg>(h: Html.H<Msg>, options: {
   busy: boolean;
   error?: string | undefined;
   changeField: (name: string, value: string) => Msg;
+  requestReference: (request: ReferenceRequest) => Msg;
   submit: (fields: typeof Fields.Type) => Msg;
 }) => Form(h, {
   onEmit: { Submitted: ({ fields }) => options.submit(fields) },
@@ -52,6 +57,7 @@ export const NoteEditor = Html.component({
 }).make({
   init: () => ({}),
   update: {
+    ReferenceRequested: ($, { text, token }) => $.emit(Events.ReferenceRequested({ text, token })),
     DraftChanged: ($, { fields }) => $.props.id === null ? fields : $.emit(Events.Changed({ fields })),
     Submitted: ($, { fields }) => $.props.id === null ? $.emit(Events.Save({ fields })) : $.model,
     Retry: ($) => $.run(RetryNotes.make({})),
@@ -77,6 +83,7 @@ export const NoteEditor = Html.component({
     const options = {
       fields,
       busy,
+      requestReference: Message.ReferenceRequested,
       changeField: (name: string, value: string) =>
         Message.DraftChanged({ fields: note ? { [name]: value } : { ...fields, [name]: value } }),
     };

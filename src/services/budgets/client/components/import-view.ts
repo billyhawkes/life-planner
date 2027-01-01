@@ -593,7 +593,7 @@ export const BudgetImportView = Html.component({
                       retryAccounts(),
                     ),
                     accountsResult._tag === "Success" && !accounts.length &&
-                       h.p.class("text-muted-foreground").children("Create an account from Create → Budgets → Account before importing a statement."),
+                       h.p.class("text-muted-foreground").children("Choose Search or create → New account before importing a statement."),
                     selectedAccount?.notes && h.p.class("whitespace-pre-wrap wrap-anywhere text-muted-foreground").children(selectedAccount.notes),
                     selectedAccount?.url && h.a.class("w-fit underline")
                       .attrs({ href: selectedAccount.url, target: "_blank", rel: "noopener noreferrer" })

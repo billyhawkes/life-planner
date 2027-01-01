@@ -55,6 +55,7 @@ export const taskPage = AppDef.fragment(
               fields,
               busy: opts.busy,
               changeField,
+              requestReference: (request) => Message.ReferenceRequested({ ...request, projectId: fields.projectId }),
               nameActions: actions,
             }),
           ),

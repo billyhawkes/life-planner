@@ -10,7 +10,7 @@ are stored intact.
 
 ## Workouts
 
-Use **Create → Workout → Import Apple Health** for an Apple Health ZIP. This sends
+Use **Search or create → New workout → Import Apple Health** for an Apple Health ZIP. This sends
 the ZIP directly to the workout importer without storing it in Assets.
 Compatible files that are already stored in Assets can be selected from
 the same dialog.
@@ -23,8 +23,8 @@ rows do not affect cash flow. The **Transactions** tab defaults to newest
 first and supports search, sorting, filters, and pagination. The **Accounts**
 tab lists saved account names, notes, and clickable URLs.
 
-1. Create the account with **Create → Budgets → Account** if needed. Then open
-   **Create → Budgets → Statement** and select the saved account.
+1. If needed, choose **Search or create → New account**. Then open
+   **Search or create → Import statement** and select the saved account.
 2. Upload a PDF or CSV in the statement dialog, or select an existing asset.
    New uploads are saved to Assets. **Preview statement** reads the original
    file and opens the review page. For PDFs, the importer extracts text on

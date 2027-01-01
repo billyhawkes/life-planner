@@ -29,9 +29,21 @@ export type Options<Msg> = {
   act: (action: Action) => Msg;
   pendingRecords: readonly string[];
   openMenu: string | null;
+  createForDay: (day: string) => Msg;
   menuOpened: (key: string) => Msg;
   menuClosed: (key: string) => Msg;
 };
+
+export const createForDayButton = <Msg>(h: Html.H<Msg>, options: Options<Msg>, day: string) =>
+  Button(h, {
+    variant: "ghost",
+    size: "icon-sm",
+    props: { disabled: options.busy },
+    onPress: options.createForDay(day),
+  }).attrs({
+    "aria-label": `Create for ${formatCalendarDay(day, { dateStyle: "full" })}`,
+    "aria-haspopup": "dialog",
+  }).children(RecordIcon(h, "plus"));
 
 export const createEditor = (
   kind: Editor["kind"],

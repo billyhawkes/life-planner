@@ -23,7 +23,7 @@ export const taskTypes = {
 export const TaskPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
   date: Schema.NullOr(TaskDate),
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  notes: Schema.String,
   projectId: Schema.optionalKey(TaskProjectId),
   status: Schema.optionalKey(Status),
   type: Schema.optionalKey(OptionalTaskType),

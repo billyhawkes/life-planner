@@ -92,6 +92,7 @@ export const pageData = AppDef.fragment((h, model: PlannerModel) => {
       ),
     ],
     openMenu: model.openMenu,
+    createForDay: (day: string) => Message.OpenPalette({ day }),
     menuOpened: (key: string) => Message.RequestedOpenPlannerMenu({ key }),
     menuClosed: (key: string) => Message.RequestedClosePlannerMenu({ key }),
   };

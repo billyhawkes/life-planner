@@ -1,5 +1,6 @@
 import { workoutScheduleFor } from "@/services/workouts/client/queries";
-import { Command, Router } from "effect/ui";
+import { Command, Component, Router } from "effect/ui";
+import { InsertReference, type Reference } from "./reference";
 import { Effect } from "effect";
 import { plannerDate } from "@/lib/planner-date";
 import {
@@ -28,6 +29,9 @@ import { Action, backgroundRecordKey, recordKey } from "@/lib/editor";
 import { Message, TimerPrompt, type PlannerUpdates } from "@/planner-model";
 import { waitForAutosave, withoutAutosave } from "./autosave";
 
+export const insertReference = (token: string, reference: Reference) =>
+  InsertReference.make({ token, reference }).pipe(Command.map((ok) => ok ? Component.noop : Message.ReferenceFailed()));
+
 const mutate = (action: Action, route: PlannerRoute, today: string, key?: string) => {
   const succeeded = (notice: string) => (key ? Message.RecordSettled({ key }) : Message.Saved({ notice }));
   const failed = (message: string) =>
@@ -51,7 +55,12 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
       const { kind, id, fields } = action.editor;
       switch (kind) {
         case "task":
-          return id ? undefined : save(decodeTaskForm(fields), (payload) => CreateTask.make({ payload }).pipe(result));
+          return id ? undefined : save(decodeTaskForm(fields), (payload) => CreateTask.make({ payload }).pipe(
+            Command.match({
+              onSuccess: ({ id, title }) => Message.Saved({ notice: "", reference: { kind: "task", id, label: title } }),
+              onFailure: () => failed("The task could not be saved. Please try again."),
+            }),
+          ));
         case "note":
           return id
             ? undefined
@@ -267,7 +276,11 @@ export const recordUpdates = {
       confirmationClosing: $.model.timerPrompt !== null,
       error: "",
     }),
-  Saved: ($, { notice, deletedRecord }) => {
+  Saved: ($, { notice, deletedRecord, reference }) => {
+    const { taskSource, textTask } = $.model;
+    if (reference && taskSource) return $.evolve({
+      busy: false, textTask: null, taskSource: null, editorClosing: !textTask, error: "", notice,
+    }).run(insertReference(taskSource, reference));
     const next = $.evolve({
       busy: false,
       editorClosing: $.model.editor !== null,

@@ -32,7 +32,7 @@ export const AccountsTable = Html.component({
     DataTable(h, {
       props: {
         label: "Accounts",
-        status: { loading: h.props.loading, error: h.props.error, empty: "No accounts yet. Use Add → Account to create one." },
+        status: { loading: h.props.loading, error: h.props.error, empty: "No accounts yet. Choose Search or create → New account." },
         features: { search: true, sorting: true, pagination: { mode: "client", pageSizes: [10, 25, 50] } },
         initialState: { sort: [{ id: "name", direction: "asc" }], pageSize: 10 },
         columnDefs: [

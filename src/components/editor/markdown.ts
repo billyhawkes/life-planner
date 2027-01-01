@@ -1,8 +1,10 @@
 import { Schema } from "effect";
 import { Input } from "@/components/effectcn/input";
 import { Html } from "effect/ui/html";
-import { UiSchema, type View } from "effect/ui";
+import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { RichTextDescription } from "@/components/rich-text-description";
+import { DescriptionInteractions } from "./description-extension";
+import type { ReferenceRequest } from "./reference";
 
 
 const TitleInputMessage = UiSchema.TaggedEnum({
@@ -45,6 +47,7 @@ const EditorTitleInput = Html.component({
       onUpdate: TitleInputMessage.Edited,
     }).attrs({
       name: task ? "title" : "name",
+      "data-editor-title": "",
       "aria-label": task ? "Title" : "Name",
       placeholder: task ? "Task title" : kind === "project" ? "Project name" : "Note name",
       maxlength: "200",
@@ -57,12 +60,14 @@ const EditorTitleInput = Html.component({
 
 export const markdownEditorFields = <Msg>(
   h: Html.H<Msg>,
-  { kind, recordId, fields, busy, changeField, nameActions }: {
+  { kind, recordId, fields, busy, changeField, nameActions, requestReference, allowTaskCreation = true }: {
     kind: "task" | "note" | "project";
     recordId?: string | null | undefined;
     fields: Readonly<Record<string, string>>;
     busy: boolean;
     changeField: (name: string, value: string) => Msg;
+    requestReference?: ((request: ReferenceRequest) => Msg) | undefined;
+    allowTaskCreation?: boolean;
     nameActions?: View.Content<Msg> | undefined;
   },
 ) => {
@@ -73,7 +78,10 @@ export const markdownEditorFields = <Msg>(
     props: { kind, value: fields[name] ?? "", busy, inlineActions: nameActions !== undefined },
     onEmit: { Changed: ({ value }) => changeField(name, value) },
   });
-  return h.div.class("grid min-w-0 gap-3").children(
+  const interactions = DescriptionInteractions({}).pipe(
+    Mount.map((request) => busy || !requestReference ? Component.noop : requestReference(request)),
+  );
+  return h.div.key(`${kind}:${recordId ?? ""}`).attr("data-description-fields", "").class("grid min-w-0 gap-3").onMount(interactions).children(
     nameActions ? h.div.class("flex min-w-0 items-center gap-2").children(nameInput, nameActions) : nameInput,
     RichTextDescription(h, {
       key: `${kind}:${recordId ?? ""}`,
@@ -81,9 +89,9 @@ export const markdownEditorFields = <Msg>(
         name: description,
         label: kind === "task" ? "Task notes" : kind === "project" ? "Project notes" : "Description",
         placeholder: kind === "note" ? "Add a description…" : "Add notes…",
-        maxLength: kind === "note" ? undefined : 2000,
         value: fields[description] ?? "",
         disabled: busy,
+        references: requestReference ? (allowTaskCreation ? "create" : "pick") : undefined,
       },
       onEmit: { Changed: ({ value }) => changeField(description, value) },
     }),

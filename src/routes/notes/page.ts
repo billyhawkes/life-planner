@@ -21,6 +21,7 @@ export const notePage = AppDef.fragment(
           draft: noteDraft ?? {},
         },
         onEmit: {
+          ReferenceRequested: ({ text, token }) => Message.ReferenceRequested({ text, token }),
           Save: ({ fields }) => opts.act(Action.Save({ editor: { kind: "note", id: null, fields } })),
           Changed: ({ fields }) => (noteId === null ? undefined : Message.ChangedNote({ id: noteId, fields })),
         },

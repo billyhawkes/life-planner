@@ -12,6 +12,8 @@ import {
 import { DialogCloseIcon } from "@/components/effectcn/dialog";
 import { Button } from "@/components/effectcn/button";
 import { modal } from "./modal";
+import { commandPalette } from "../command-palette";
+import type { ReferenceRequest } from "./reference";
 import { editorForm, names } from "@/components/editor";
 import { blockFormInstants } from "@/services/timeline/client";
 import { blockReferenceValue } from "@/services/timeline/schema";
@@ -23,10 +25,11 @@ import { type PageData } from "@/components/page-data";
 import { type EditorFeedback } from "./feedback";
 
 export const editorDialogs = AppDef.fragment(
-  (h, model: PlannerModel, { opts, projectId }: PageData, feedback: EditorFeedback) => {
+  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback) => {
+    const { opts, projectId } = page;
     const { allTasks, data } = opts;
     const { editorSaveError, autosaveIndicator, noteAutosaveFeedback, editorTimer } = feedback;
-    const { editor } = model;
+    const { editor, textTask } = model;
     const markdownEditor = editor?.kind === "task" || editor?.kind === "note" || editor?.kind === "project";
     const deletableEditor = editor && deleteTargetFor(editor);
     const modalNoteId = editor?.kind === "note" ? editor.id : null;
@@ -100,6 +103,10 @@ export const editorDialogs = AppDef.fragment(
           ),
         ) ?? h.span.attr("hidden", ""),
     });
+    const requestReference = ({ text, token }: ReferenceRequest) => Message.ReferenceRequested({
+      text, token,
+      projectId: editor?.kind === "project" ? editor.id ?? undefined : editor?.fields.projectId,
+    });
     const form = () => {
       if (!editor || editor.kind === "note") return null;
       return editorForm(h, {
@@ -113,10 +120,12 @@ export const editorDialogs = AppDef.fragment(
             (editor.kind === "task" && project.id === editor.fields.projectId)
           )),
         ),
-        error: confirming || editor.kind === "task" ? "" : model.error,
+        error: confirming || textTask || editor.kind === "task" ? "" : model.error,
         projectSettingsOpen: h.reads.projectSettings.open,
         toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
         changeField: (name, value) => Message.ChangedEditorField({ name, value }),
+        requestReference,
+        allowTaskCreation: !model.taskSource || !!textTask,
         submit: (fields) => {
           if (editor.kind === "project" && editor.id !== null)
             return Message.SaveProjectSettings({ id: editor.id, fields });
@@ -130,7 +139,7 @@ export const editorDialogs = AppDef.fragment(
         requestDelete: deletableEditor && !markdownEditor
           ? Message.DeleteRequested({ target: deletableEditor })
           : undefined,
-        saveFeedback: editor.kind === "task" && !confirming && model.error
+        saveFeedback: editor.kind === "task" && !confirming && !textTask && model.error
           ? editorSaveError("sync:task-dialog", editor.id === null ? "Task not saved" : "Timer not changed", model.error)
           : undefined,
       });
@@ -153,7 +162,36 @@ export const editorDialogs = AppDef.fragment(
       modal(h, {
         // Keep the parent mounted until its nested dialog finishes exiting.
         open: editor !== null && (!model.editorClosing || model.confirmationInEditor),
-        nestedDialogs: [model.confirmationInEditor && confirmation],
+        nestedDialogs: [
+          model.confirmationInEditor && confirmation,
+          !textTask && model.palette?.token && commandPalette(h, model.palette, page),
+          textTask && modal(h, {
+            key: "task-from-text",
+            nestedDialogs: [model.palette?.token && commandPalette(h, model.palette, page)],
+            title: "Add task",
+            hideTitle: true,
+            size: "lg",
+            open: true,
+            busy: model.busy,
+            close: Message.CloseTextTask(),
+            exited: Message.CloseTextTask(),
+            body: () => editorForm(h, {
+              ...opts,
+              scope: "task-from-text",
+              requestReference,
+              allowTaskCreation: false,
+              editor: { kind: "task", id: null, fields: textTask },
+              projects: data.projects.filter((project) => !project.archived),
+              tasks: allTasks,
+              error: model.error,
+              projectSettingsOpen: false,
+              toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
+              changeField: (name, value) => Message.ChangedTextTaskField({ name, value }),
+              submit: (fields) => opts.act(Action.Save({ editor: { kind: "task", id: null, fields } })),
+              requestDelete: undefined,
+            }),
+          }),
+        ],
         title: editor ? `${editor.id ? "Edit" : "Add"} ${names[editor.kind]}` : "",
         close: Message.CloseEditor(),
         exited: Message.EditorExited(),
@@ -183,10 +221,11 @@ export const editorDialogs = AppDef.fragment(
                         busy: model.busy,
                         draft: model.autosaves[recordKey("note", modalNoteId)]?.fields ?? {},
                       },
-                      onEmit: (event) =>
-                        event._tag === "Changed"
-                          ? Message.ChangedNote({ id: modalNoteId, fields: event.fields })
-                          : undefined,
+                      onEmit: {
+                        Changed: ({ fields }) => Message.ChangedNote({ id: modalNoteId, fields }),
+                        ReferenceRequested: requestReference,
+                        Save: () => undefined,
+                      },
                     }),
                     noteAutosaveFeedback(modalNoteId),
                   ),
@@ -195,7 +234,8 @@ export const editorDialogs = AppDef.fragment(
                     ? newNoteForm(h, {
                         fields: editor.fields,
                         busy: model.busy,
-                        error: model.error,
+                        error: textTask ? "" : model.error,
+                        requestReference,
                         changeField: (name, value) => Message.ChangedEditorField({ name, value }),
                         submit: (fields) => opts.act(Action.Save({ editor: { ...editor, fields } })),
                       })

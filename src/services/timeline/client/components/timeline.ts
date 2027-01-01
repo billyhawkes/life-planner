@@ -22,9 +22,9 @@ import { Action } from "@/lib/editor";
 import {
   addRecord,
   createEditor,
+  createForDayButton,
   type Options,
 } from "@/components/records";
-import { CreateMenu } from "@/components/create-menu";
 import { dayPlan, recordDropDay, recordDragRegion } from "@/components/day-plan";
 import { timelineBlockSurface, TrackTimelinePointer } from "./timeline-pointer";
 
@@ -466,7 +466,7 @@ export const weekTimeline = <Msg>(
                                 }),
                               ),
                           ),
-                        CreateMenu(h, options, day, { dayScoped: true }),
+                        createForDayButton(h, options, day),
                       ),
                       plan && dayPlan(h, plan, options, "compact"),
                      h.p

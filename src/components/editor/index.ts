@@ -36,7 +36,7 @@ const formFields = (
   kind: Exclude<Editor["kind"], "task" | "note" | "project">,
   { editor }: Pick<EditorFormProps<never>, "editor">,
 ): FieldSpec[] => {
-  const notes = field("notes", "Notes", "textarea", 2000);
+  const notes = field("notes", "Notes", "textarea");
   switch (kind) {
     case "habit":
       return [
@@ -218,7 +218,7 @@ export const editorForm = <Msg>(
                             spec.type === "textarea"
                               ? Textarea(h, { class: "min-h-20" })
                                   .attr("name", spec.name)
-                                  .attr("maxlength", String(spec.limit ?? 2000))
+                                  .attr("maxlength", spec.limit?.toString())
                                   .prop("defaultValue", value)
                                : Input(h, {
                                    props: { value, disabled: props.busy },

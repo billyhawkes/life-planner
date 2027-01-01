@@ -24,6 +24,23 @@ const richTextMount = Mount.makeStream(
   (): Stream.Stream<{ _tag: "Changed"; value: RichTextDocument }> => Stream.empty,
 );
 
+it.effect("round-trips inline references and punctuation through stored Markdown", () =>
+  Effect.gen(function* () {
+    const props = { name: "description", label: "Description", placeholder: "", value: "", disabled: false };
+    const play = yield* HtmlPlay.make(RichTextDescription, props);
+    const refs = ["task", "note", "project"].map((kind) => ({
+      type: "plannerReference", attrs: { kind, id: "id-1", label: `Read [${kind}] | 50% 📝` },
+    }));
+    const value = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "See " }, ...refs] }] };
+    yield* play.mounted(richTextMount, { _tag: "Changed", value });
+    const stored = play.root.model()!.value;
+    expect(descriptionPreview(stored)).toBe("See " + refs.map((ref) => ref.attrs.label).join(""));
+    const reopened = yield* HtmlPlay.make(RichTextDescription, { ...props, value: stored });
+    expect(reopened.root.model()?.document).toEqual(value);
+    expect(descriptionPreview("Broken [[task:id|%zz]]")).toBe("Broken [[task:id|%zz]]");
+  }).pipe(Effect.provide(TestHost.layer())),
+);
+
 it.effect("does not replace the editor document when the parent echoes both updates from starting a list", () =>
   Effect.gen(function* () {
     const props = { name: "description", label: "Description", placeholder: "Add a description", value: "1\\.", disabled: false };

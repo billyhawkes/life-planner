@@ -3,7 +3,7 @@ import { Status } from "@/lib/status";
 
 export const GoalPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
-  notes: Schema.String.check(Schema.isMaxLength(2000)),
+  notes: Schema.String,
   status: Status,
 }).annotate({ identifier: "GoalPayload" });
 

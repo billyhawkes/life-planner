@@ -5,7 +5,7 @@ import { PlannerRoute } from "@/router";
 import type { PlannerUpdates } from "@/planner-model";
 
 export const editorUpdates = {
-  Edit: ($, { editor }) => {
+  Edit: ($, { editor, taskSource }) => {
     if ($.model.busy || (editor.id !== null && $.model.pendingRecords.includes(recordKey(editor.kind, editor.id))))
       return $.model;
     const next = $.evolve({
@@ -17,6 +17,8 @@ export const editorUpdates = {
               fields: { ...editor.fields, ...$.model.autosaves[recordKey(editor.kind, editor.id)]?.fields },
             },
       editorClosing: false,
+      taskSource: taskSource ?? null,
+      palette: null,
       openMenu: null,
       error: "",
       notice: "",
@@ -36,7 +38,7 @@ export const editorUpdates = {
   CloseEditor: ($) =>
     $.model.busy || !$.model.editor || $.model.editorClosing
       ? $.model
-      : $.evolve({ editorClosing: true, openMenu: null, error: "" }),
+      : $.evolve({ editorClosing: true, taskSource: null, openMenu: null, error: "" }),
   ExpandEditor: ($, { kind, id }) => {
     const { route, editor, editorClosing, busy } = $.model;
     if (busy || editorClosing || editor?.kind !== kind || editor.id !== id) return $.model;

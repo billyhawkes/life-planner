@@ -60,6 +60,7 @@ export const projectPage = AppDef.fragment(
         projectSettingsOpen: h.reads.projectSettings.open,
         toggleProjectSettings: (open) => Message.ToggledProjectSettings({ open }),
         changeField: (name, value) => Message.ChangedProjectPageField({ id, name, value }),
+        requestReference: (request) => Message.ReferenceRequested({ ...request, projectId: id }),
         submit: (fields) => Message.SaveProjectSettings({ id, fields }),
         requestDelete: undefined,
       }),

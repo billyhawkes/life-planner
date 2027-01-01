@@ -30,13 +30,14 @@ describe("Task validation", () => {
         notes: "    Example code\n\n**Next steps**",
         status: "done",
       });
+      const notes = "x".repeat(5000) + " [[project:abc|Budget]]";
+      expect((yield* decodeTaskForm({ title: "Task", notes })).notes).toBe(notes);
       const invalidValues: ReadonlyArray<Record<string, string>> = [
         { title: " " },
         { title: "x".repeat(201) },
         { title: "Task", date: "2026-02-29" },
         { title: "Task", date: "2026-04-31" },
         { title: "Task", date: "invalid" },
-        { title: "Task", notes: "x".repeat(2001) },
         { title: "Task", status: "yes" },
       ];
       for (const values of invalidValues) {
