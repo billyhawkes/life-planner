@@ -1,7 +1,9 @@
 import { ProjectSettings } from "@/services/timeline/client/project-settings";
 import { BudgetIntake } from "@/services/budgets/client/intake";
 import { Command, Component, Router, Subscription } from "effect/ui";
-import { Clock, Stream } from "effect";
+import { Clock, Schema, Stream } from "effect";
+import { HtmlSubscription } from "effect/ui/html";
+import { Reference, referenceEvent } from "@/components/editor/reference";
 import { SidebarLayout } from "@krak-stack/registry/sidebar-layout/html";
 import { ThemeSwitcher } from "@krak-stack/registry/theme-switcher/html";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
@@ -45,6 +47,7 @@ const Planner = AppDef.make({
   init: ({ props }) => ({
     route: props.route,
     editor: null,
+    editorParents: [],
     textTask: null,
     taskSource: null,
     editorClosing: false,
@@ -69,6 +72,8 @@ const Planner = AppDef.make({
   subscriptions: ({ model }) => [
     Router.subscription(PlannerRoute, model.route, (route) => Message.Routed({ route })),
     plannerShortcuts(model),
+    HtmlSubscription.onCustomEvent(referenceEvent, ({ detail }) =>
+      Schema.is(Reference)(detail) ? Message.OpenReference({ reference: detail }) : undefined),
     Subscription.make(
       "Timer",
       Stream.tick("1 second").pipe(
@@ -89,6 +94,7 @@ const Planner = AppDef.make({
     Routed: ($, { route }) =>
       $.evolve({
         route,
+        editorParents: [],
         textTask: null,
         taskSource: null,
         editorClosing: $.model.editor !== null,

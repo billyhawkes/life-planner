@@ -1,4 +1,8 @@
 import { AlertDialog } from "effect/ui/kit";
+import type { View } from "effect/ui";
+import type { NoteQuery } from "@/services/notes/client";
+import { taskEditor } from "@/services/tasks/client/editor";
+import { projectEditor } from "@/services/timeline/client/project-editor";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import {
   AlertDialogBackdrop,
@@ -24,17 +28,34 @@ import { AppDef, Message, type PlannerModel } from "@/planner-model";
 import { type PageData } from "@/components/page-data";
 import { type EditorFeedback } from "./feedback";
 
-export const editorDialogs = AppDef.fragment(
-  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback) => {
+const editorLayer = AppDef.fragment(
+  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback, child?: View.Content<typeof Message.Type, NoteQuery>) => {
     const { opts, projectId } = page;
     const { allTasks, data } = opts;
     const { editorSaveError, autosaveIndicator, noteAutosaveFeedback, editorTimer } = feedback;
-    const { editor, textTask } = model;
+    const { textTask } = model;
+    const source = model.editor;
+    let resolved = source;
+    // A reference may activate a query that the source page didn't need.
+    let unavailable: string | undefined;
+    if (source?.id && (source.kind === "task" || source.kind === "project")) {
+      const { id, kind } = source;
+      const query = kind === "task" ? h.queries.tasks : h.queries.timeline;
+      const task = kind === "task" && allTasks.find((item) => item.id === id);
+      const project = kind === "project" && data.projects.find((item) => item.id === id);
+      const record = task ? taskEditor(task) : project ? projectEditor(project) : undefined;
+      if (record) resolved = { ...source, fields: { ...record.fields, ...source.fields } };
+      else if (!source.fields[kind === "task" ? "title" : "name"]) {
+        unavailable = query._tag === "Initial" ? `Loading ${kind}…`
+          : query._tag === "Failure" ? `Could not load the ${kind}.` : `This ${kind} could not be found.`;
+      }
+    }
+    const editor = resolved;
     const markdownEditor = editor?.kind === "task" || editor?.kind === "note" || editor?.kind === "project";
     const deletableEditor = editor && deleteTargetFor(editor);
     const modalNoteId = editor?.kind === "note" ? editor.id : null;
     const modalTimer =
-      editor && editor.id !== null && (editor.kind === "project" || editor.kind === "task")
+      !unavailable && editor && editor.id !== null && (editor.kind === "project" || editor.kind === "task")
         ? editorTimer(editor.kind, editor.id, editor.fields[editor.kind === "task" ? "title" : "name"] || editor.kind)
         : undefined;
     const timerPrompt = model.timerPrompt;
@@ -145,8 +166,8 @@ export const editorDialogs = AppDef.fragment(
       });
     };
     if (editor?.kind === "workout" && editor.id === null) {
-      return [
-        AddWorkoutDialog(h, {
+      return {
+        workout: AddWorkoutDialog(h, {
           props: { closing: model.editorClosing, busy: model.busy },
           slots: { form: form() },
           onEmit: {
@@ -156,18 +177,19 @@ export const editorDialogs = AppDef.fragment(
           },
         }),
         confirmation,
-      ];
+      };
     }
-    return [
-      modal(h, {
+    return {
+      dialog: modal(h, {
         // Keep the parent mounted until its nested dialog finishes exiting.
         open: editor !== null && (!model.editorClosing || model.confirmationInEditor),
         nestedDialogs: [
           model.confirmationInEditor && confirmation,
+          !textTask && child,
           !textTask && model.palette?.token && commandPalette(h, model.palette, page),
           textTask && modal(h, {
             key: "task-from-text",
-            nestedDialogs: [model.palette?.token && commandPalette(h, model.palette, page)],
+            nestedDialogs: [child, model.palette?.token && commandPalette(h, model.palette, page)],
             title: "Add task",
             hideTitle: true,
             size: "lg",
@@ -199,17 +221,17 @@ export const editorDialogs = AppDef.fragment(
         size: markdownEditor ? "lg" : undefined,
         hideTitle: markdownEditor,
         expand:
-          editor?.id &&
+          !unavailable && !model.editorParents.length && editor?.id &&
           (editor.kind === "note" || editor.kind === "task" || (editor.kind === "project" && projectId !== editor.id))
             ? Message.ExpandEditor({ kind: editor.kind, id: editor.id })
             : undefined,
-        remove: markdownEditor && deletableEditor ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
+        remove: !unavailable && markdownEditor && deletableEditor ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
         removeLabel: editor ? `Delete ${names[editor.kind]}` : undefined,
         timer: modalTimer,
         autosave:
-          editor && markdownEditor && editor.id !== null ? autosaveIndicator(editor.kind, editor.id) : undefined,
+          !unavailable && editor && markdownEditor && editor.id !== null ? autosaveIndicator(editor.kind, editor.id) : undefined,
         body: () =>
-          !editor
+          unavailable ? h.p.attr("role", "status").children(unavailable) : !editor
             ? null
             : h.div.class("contents").children(
                 modalNoteId !== null &&
@@ -242,7 +264,22 @@ export const editorDialogs = AppDef.fragment(
                     : h.div.class("grid gap-3").children(form())),
               ),
       }),
-      !model.confirmationInEditor && confirmation,
-    ];
+      confirmation: !model.confirmationInEditor && confirmation,
+    };
+  },
+);
+
+export const editorDialogs = AppDef.fragment(
+  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback) => {
+    const active = editorLayer(h, model, page, feedback);
+    if (active.workout) return [active.workout, active.confirmation];
+    let dialog = active.dialog;
+    for (const parent of [...model.editorParents].reverse()) {
+      dialog = editorLayer(h, {
+        ...model, ...parent, editorClosing: false, palette: null, confirmationInEditor: false,
+        timerPrompt: null, deleteTarget: null,
+      }, page, feedback, dialog).dialog ?? dialog;
+    }
+    return [dialog, active.confirmation];
   },
 );

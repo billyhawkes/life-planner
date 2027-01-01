@@ -638,6 +638,24 @@ const activeSidebarLink = Locator.inside(Locator.tag("aside"), Locator.attr("ari
 const breadcrumb = HtmlLocator.role("navigation", { name: "Breadcrumb" });
 
 it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
+  it.effect("opens linked records in nested editors and restores the unsaved source", () =>
+    Effect.gen(function* () {
+      const play = yield* playApp;
+      const router = yield* Router.Router;
+      yield* play.press("n");
+      const name = Locator.inside(dialog("Add note"), HtmlLocator.label("Name"));
+      yield* play.type(name, "Keep this draft");
+      play.root.send({ _tag: "OpenReference", reference: { kind: "task", id: "scheduled-task", label: "Old title" } });
+      const task = dialog("Edit task");
+      yield* play.expect(task).toHaveAttribute("data-nested", "");
+      yield* play.expect(Locator.inside(task, HtmlLocator.label("Title"))).toHaveValue("Plan the week");
+      yield* play.click(Locator.inside(task, button("Close")));
+      play.root.send({ _tag: "EditorExited" });
+      yield* play.expect(name).toHaveValue("Keep this draft");
+      expect(router.location().url).toBe("/");
+    }),
+  );
+
   it.effect("inserts a project from the reference palette without navigating away from the note", () =>
     Effect.gen(function* () {
       const play = yield* playApp;

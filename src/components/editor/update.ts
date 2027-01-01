@@ -5,6 +5,18 @@ import { PlannerRoute } from "@/router";
 import type { PlannerUpdates } from "@/planner-model";
 
 export const editorUpdates = {
+  OpenReference: ($, { reference: { kind, id } }) => {
+    const { editor, editorParents, textTask, taskSource, error, busy, editorClosing, autosaves } = $.model;
+    if (busy || editorClosing || $.model.pendingRecords.includes(recordKey(kind, id))) return $.model;
+    if (editor?.kind === kind && editor.id === id) return $.model;
+    // A backlink must not create a second editable copy of an open draft.
+    if (editorParents.some(({ editor }) => editor.kind === kind && editor.id === id)) return $.model;
+    return $.evolve({
+      editorParents: editor ? [...editorParents, { editor, textTask, taskSource, error }] : [],
+      editor: { kind, id, fields: autosaves[recordKey(kind, id)]?.fields ?? {} },
+      textTask: null, taskSource: null, error: "", openMenu: null,
+    });
+  },
   Edit: ($, { editor, taskSource }) => {
     if ($.model.busy || (editor.id !== null && $.model.pendingRecords.includes(recordKey(editor.kind, editor.id))))
       return $.model;
@@ -53,10 +65,16 @@ export const editorUpdates = {
     );
   },
   // Closing only changes `open`; keep the dialog's payload until it exits.
-  EditorExited: ($) =>
-    $.model.editorClosing
-      ? $.evolve({ editor: null, editorClosing: false })
-      : $.model,
+  EditorExited: ($) => {
+    if (!$.model.editorClosing) return $.model;
+    const parents = $.model.editorParents;
+    const parent = parents.at(-1);
+    return $.evolve({
+      ...(parent ?? { editor: null }),
+      editorParents: parents.slice(0, -1),
+      editorClosing: false,
+    });
+  },
   CloseConfirmation: ($) =>
     $.model.busy || $.model.confirmationClosing
       ? $.model

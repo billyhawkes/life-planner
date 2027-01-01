@@ -48,6 +48,7 @@ export const Message = UiSchema.TaggedEnum({
   NewRecord: { kind: Editor.fields.kind },
   ReferenceRequested: { ...ReferenceRequest.fields, projectId: Schema.optional(Schema.String) },
   PickReference: { reference: Reference },
+  OpenReference: { reference: Reference },
   ReferenceFailed: {},
   CloseTextTask: {},
   ChangedTextTaskField: { name: Schema.String, value: Schema.String },
@@ -113,6 +114,12 @@ export const AppDef = Html.component({
   model: Schema.Struct({
     route: PlannerRoute,
     editor: Schema.NullOr(Editor),
+    editorParents: Schema.Array(Schema.Struct({
+      editor: Editor,
+      textTask: Schema.NullOr(Editor.fields.fields),
+      taskSource: Schema.NullOr(Schema.String),
+      error: Schema.String,
+    })),
     textTask: Schema.NullOr(Editor.fields.fields),
     taskSource: Schema.NullOr(Schema.String),
     editorClosing: Schema.Boolean,
@@ -148,7 +155,8 @@ export const AppDef = Html.component({
       query: TaskQuery,
       restore: false,
       args: ({ model }) =>
-        !model.palette && model.editor?.kind !== "block" &&
+        !model.palette && model.editor?.kind !== "block" && model.editor?.kind !== "task" &&
+        !model.editorParents.some(({ editor }) => editor.kind === "task") &&
         ["workouts", "budgets", "budgetImport", "assets", "notes", "note", "projects"].includes(model.route._tag)
           ? undefined
           : {},

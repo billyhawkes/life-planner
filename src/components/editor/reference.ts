@@ -1,4 +1,5 @@
 import { Node, type Editor, type JSONContent } from "@tiptap/core";
+import { Plugin } from "@tiptap/pm/state";
 import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 import { PlannerRoute } from "@/router";
@@ -9,6 +10,7 @@ export const Reference = Schema.Struct({
   label: Schema.NonEmptyString,
 });
 export type Reference = typeof Reference.Type;
+export const referenceEvent = "planner-open-reference";
 export const ReferenceRequest = Schema.Struct({ token: Schema.String, text: Schema.NullOr(Schema.String) });
 export type ReferenceRequest = typeof ReferenceRequest.Type;
 
@@ -25,13 +27,31 @@ export const referenceNode = Node.create({
   atom: true,
   addAttributes: () => ({ kind: {}, id: {}, label: {} }),
   renderText: ({ node }) => node.attrs.label,
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      props: {
+        handleDOMEvents: {
+          click(view, event) {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+            const link = event.target instanceof Element && event.target.closest("a[data-planner-reference]");
+            if (!link) return false;
+            const node = view.state.doc.nodeAt(view.posAtDOM(link, 0, -1));
+            if (node?.type.name !== nodeName || !Schema.is(Reference)(node.attrs)) return false;
+            event.preventDefault();
+            view.dom.dispatchEvent(new CustomEvent(referenceEvent, { bubbles: true, detail: node.attrs }));
+            return true;
+          },
+        },
+      },
+    })];
+  },
   renderHTML({ node }) {
     const attrs = node.attrs;
     if (!Schema.is(Reference)(attrs)) return ["span", "Invalid reference"];
     const { kind, id, label } = attrs;
     return ["a", {
       href: PlannerRoute[kind].href({ params: { id } }),
-      target: "_blank", rel: "noopener noreferrer", contenteditable: "false",
+      "aria-haspopup": "dialog", contenteditable: "false",
       "data-planner-reference": kind, "data-record-id": id,
       title: `Open ${kind}: ${label}`,
       class: "cursor-pointer rounded-md bg-muted px-1.5 py-0.5 text-sm font-medium text-foreground! no-underline! hover:bg-accent",

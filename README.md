@@ -41,7 +41,7 @@ In a description, type **@** at the start of a line or after a space to search
 for a task, project or note. Escape keeps the literal **@**. You can also use
 **Cmd/Ctrl+K** or **Insert reference**. Select text and choose **New task from text** to replace
 it with a clickable chip when you save the task. **Cmd/Ctrl+Shift+Enter** uses
-the selection or the current paragraph. References open in a new tab.
+the selection or the current paragraph. Click a reference to edit it in a dialog.
 
 Upload original files in **Assets**. To import transactions, create an account
 in **Search or create → New account**, then choose **Import statement** and preview a PDF
