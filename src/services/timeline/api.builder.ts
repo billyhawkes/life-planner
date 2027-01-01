@@ -26,6 +26,11 @@ export const timelineHandler = HttpApiBuilder.group(
           };
         }).pipe(Effect.mapError(() => new HttpApiError.InternalServerError({}))),
       )
+      .handle("listProjects", () =>
+        Effect.flatMap(Timeline, (service) => service.listProjects({})).pipe(
+          Effect.mapError(() => new HttpApiError.InternalServerError({})),
+        ),
+      )
       .handle("createProject", ({ payload }) =>
         Effect.flatMap(Timeline, (service) =>
           service.saveProject({ payload }).pipe(Effect.mapError(timelineApiError)),

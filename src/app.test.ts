@@ -179,6 +179,9 @@ describe("Planner HTTP", () => {
       const dashboard = yield* request("/api/timeline?scope=all");
       expect(dashboard.status).toBe(200);
       const dashboardData = yield* Effect.promise(() => dashboard.json());
+      const projects = yield* request("/api/projects");
+      expect(projects.status).toBe(200);
+      expect(yield* Effect.promise(() => projects.json())).toEqual(dashboardData.projects);
       expect(dashboardData.projects).toContainEqual(
         expect.objectContaining({ ...project, icon: "folder-open" }),
       );

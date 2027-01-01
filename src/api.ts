@@ -13,7 +13,7 @@ export const LifePlannerApi = HttpApi.make("LifePlannerApi")
     OpenApi.annotations({
       title: "Life Planner API",
       version: "1.0.0",
-      description: "Local tasks, notes, workouts, training plans, and daily habits.",
+      description: "Manage projects, tasks, notes, habits and workouts, and track time spent on projects and tasks.",
     }),
   )
   .add(WorkoutsApiGroup)
