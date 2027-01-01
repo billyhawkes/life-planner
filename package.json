@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.2.1",
-    "@krak-stack/registry": "0.11.53",
+    "@krak-stack/registry": "0.11.54",
     "@tiptap/core": "3.35.2",
     "@tiptap/extension-code-block": "3.35.2",
     "@tiptap/extension-list": "3.35.2",
