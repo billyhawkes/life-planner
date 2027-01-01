@@ -6,12 +6,16 @@
     "emitDeclarationOnly": true,
     "outDir": "./dist/infra",
     "paths": {
-      "alchemy": ["./.alchemy/node_modules/alchemy/src/index.ts"],
+      "alchemy": ["./node_modules/alchemy-source/packages/alchemy/src/index.ts"],
+      "alchemy/*": ["./node_modules/alchemy-source/packages/alchemy/src/*"],
       "@/*": ["./src/*"],
-      "@alchemy.run/workerd": ["./.alchemy/node_modules/@alchemy.run/workerd/src/index.ts"],
-      "@alchemy.run/workerd/*": ["./.alchemy/node_modules/@alchemy.run/workerd/src/*.ts"],
-      "@alchemy.run/workerd/Kubernetes": ["./.alchemy/node_modules/@alchemy.run/workerd/src/Kubernetes/index.ts"],
-      "@alchemy.run/kubernetes": ["./.alchemy/node_modules/@alchemy.run/kubernetes/src/index.ts"]
+      "@alchemy.run/workerd": ["./node_modules/alchemy-source/packages/workerd/src/index.ts"],
+      "@alchemy.run/workerd/*": ["./node_modules/alchemy-source/packages/workerd/src/*"],
+      "@alchemy.run/kubernetes": ["./node_modules/alchemy-source/packages/kubernetes/src/index.ts"],
+      "@alchemy.run/node-utils/*": ["./node_modules/alchemy-source/packages/node-utils/src/*"],
+      "@alchemy.run/docker/*": ["./node_modules/alchemy-source/packages/docker/src/*"],
+      "@alchemy.run/cloudflare-runtime/*": ["./node_modules/alchemy-source/packages/cloudflare-runtime/src/*"],
+      "@alchemy.run/sql/*": ["./node_modules/alchemy-source/packages/sql/src/*"]
     }
   },
   "include": ["alchemy.run.ts", "infra/**/*.ts", "src/**/*.ts"]

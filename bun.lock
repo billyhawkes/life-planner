@@ -35,6 +35,7 @@
         "@tanstack/highlight": "0.0.10",
         "@types/bun": "^1.4.2",
         "alchemy": "2.0.0-beta.88",
+        "alchemy-source": "https://codeload.github.com/alchemy-run/alchemy/tar.gz/73a701bf102e800fdbae556969da0607b20ab344",
         "oxlint": "1.99.0",
         "oxlint-tsgolint": "7.1.2000",
         "tailwindcss": "4.3.5",
@@ -851,6 +852,8 @@
     "ajv": ["ajv@8.20.0", "", { "dependencies": { "fast-deep-equal": "^3.1.3", "fast-uri": "^3.0.1", "json-schema-traverse": "^1.0.0", "require-from-string": "^2.0.2" } }, "sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA=="],
 
     "alchemy": ["alchemy@2.0.0-beta.88", "", { "dependencies": { "@alchemy.run/node-utils": "2.0.0-beta.88", "@alchemy.run/sigil": "0.1.0-alpha.5", "capnweb": "^0.12.0", "fflate": "^0.8.3", "pathe": "^2.0.3", "picomatch": "^4.0.7", "rolldown": "1.2.16", "tinyglobby": "^0.2.17", "yaml": "^2.9.1" }, "peerDependencies": { "@alchemy.run/frontend-frameworks": "2.0.0-beta.88", "@effect/platform-bun": "~4.2.0", "@effect/platform-node": "~4.2.0", "effect": "~4.2.0", "vite": "^7.0.0 || ^8.0.0", "ws": "^8.21.0" }, "optionalPeers": ["@alchemy.run/frontend-frameworks", "@effect/platform-bun", "@effect/platform-node", "vite", "ws"], "bin": { "alchemy": "./bin/cli.js" } }, "sha512-N2guL02v8q/dy92KVZanxUD0FtSsrjMPKG59pWyGMkkREVqpXpLQV21le2z6p5LbFZvl0Mq08g9CiGk/I/o2GQ=="],
+
+    "alchemy-source": ["@alchemy.run/monorepo@https://codeload.github.com/alchemy-run/alchemy/tar.gz/73a701bf102e800fdbae556969da0607b20ab344", { "hasInstallScript": true }, "sha512-DpJbVrnDmmK93FAvw2W+3aejg224FX9T2IwjHoYLm40a8UGmo1DhKL8Tfy8JDD44xJVUKfpKfn2hjXiv+SUemQ=="],
 
     "ansi-regex": ["ansi-regex@6.6.0", "", {}, "sha512-XZ5apbzreCbXSKwPjJstu8R0zOi247w3XYwWxtwBXgpZrCyc1Ka7p9/xY0A9/diMewmHbEKz+FIraWaEWjlN5g=="],
 

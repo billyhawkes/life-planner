@@ -1,12 +1,34 @@
 import { DevToolsVite } from "@effect/ui-devtools/node";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type ServerOptions } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 import { navigationPaths } from "./src/routes/paths.ts";
 
 // Keep the plugin's HMR hooks, but reuse the shared DevTools server.
 const { configureServer: _configureDevTools, ...hotReload } =
   DevToolsVite.plugin({ overlay: false });
+
+const devServer = (mode: string): ServerOptions => {
+  const env = loadEnv(mode, import.meta.dirname, ["PORT", "PLANNER_API_URL"]);
+  const port = Number(env.PORT) || 3000;
+  const target = env.PLANNER_API_URL;
+  return {
+    port,
+    strictPort: true,
+    proxy: target ? {
+      "/api": {
+        target,
+        configure: (proxy) => {
+          // Only translate the Vite app's origin for the Worker's upload checks.
+          proxy.on("proxyReq", (outgoing, request) => {
+            if (request.headers.origin === `http://localhost:${port}`)
+              outgoing.setHeader("origin", target);
+          });
+        },
+      },
+    } : {},
+  };
+};
 
 export default defineConfig(({ mode }) => ({
   plugins: [
@@ -52,8 +74,5 @@ export default defineConfig(({ mode }) => ({
     // Keep the offline app together: splitting shared Effect modules can break initialization order.
     chunkSizeWarningLimit: 2700,
   },
-  server: {
-    port: Number(loadEnv(mode, import.meta.dirname, "PORT").PORT) || 3000,
-    strictPort: true,
-  },
+  server: devServer(mode),
 }));

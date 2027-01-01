@@ -9,19 +9,24 @@ MCP `2026-07-28` protocol.
 
 ## Local development
 
-Install Bun 1.5+, Node 24, Git, Docker, kind and kubectl. Start Docker, then run:
+Install Bun 1.5+, Node 24, Docker, kind and kubectl. Start Docker, then run:
 
 ```sh
 bun install --frozen-lockfile
 bun run dev
 ```
 
-Open [Life Planner](http://127.0.0.1:3000/) or the
-[API reference](http://127.0.0.1:3000/api/docs). The command builds the app,
-deploys to kind, checks readiness and exits. Run it again after edits. The
-cluster and data persist between deployments. **`bun run destroy` deletes
-the local cluster and its data.**
+Open [Life Planner](http://localhost:5173/) or the
+[API reference](http://localhost:5173/api/docs). `bun run dev` starts the
+pinned Alchemy CLI in dev mode on the `local` stage. Vite reloads browser
+edits and forwards `/api` to workerd on kind. Alchemy watches the stack
+and its imported modules. Restart dev after changing SQL migrations or
+the merchant CSV.
 
+Ctrl+C stops Vite and Alchemy's watcher. The kind cluster and its D1
+and R2 data persist. **`bun run destroy` deletes the local cluster and its data.**
+
+- `bun run deploy` builds the app and deploys it to the same [kind preview](http://127.0.0.1:3000/).
 - `bun run deploy:plan` previews local changes.
 - `bun run build` checks types and builds the client.
 - `bun run test` runs backend tests with SQLite and Effect UI tests.
@@ -46,9 +51,16 @@ amounts. Confirm the selected rows to save them.
 ## Homelab
 
 [Alchemy](alchemy.run.ts) targets the `desktop-02` kubeconfig context and
-`life-planner` namespace. [The deploy script](scripts/alchemy.sh) loads a
-pinned revision of the unpublished workerd provider. Preserve the deployment
+`life-planner` namespace. Bun installs a pinned Alchemy revision for the
+unpublished workerd provider. Preserve the deployment
 state in `.alchemy/planner` and back up the Versity volume separately.
+
+Add new SQL files to `src/db/migrations`. Alchemy applies pending files on
+deploy and tracks them in `__alchemy_migrations`. Leave applied files unchanged.
+On both clusters, the CLI [forwards requests](infra/port-forward.ts) to the
+private worker service through `kubectl` on loopback. This lets Alchemy reach
+the [D1 admin Worker](https://alchemy.run/workerd/d1#how-a-deploy-reaches-the-database).
+The admin forward closes after five idle seconds or when the command exits.
 
 `bun run deploy:production:plan` previews both stacks. `bun run deploy:production`
 applies Cloudflare first, then Kubernetes. Use the `life-planner-prod` Alchemy
