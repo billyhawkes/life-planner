@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@effect/sql-d1": "4.2.1",
-    "@krak-stack/registry": "0.11.55",
+    "@krak-stack/registry": "0.11.56",
     "@tiptap/core": "3.35.2",
     "@tiptap/extension-list": "3.35.2",
     "@tiptap/extension-mention": "3.35.2",
@@ -37,6 +37,7 @@
     "@tiptap/starter-kit": "3.35.2",
     "cn": "^0.5.2",
     "effect": "4.2.1",
+    "lucide": "1.84.0",
     "unpdf": "3.1.0"
   },
   "devDependencies": {

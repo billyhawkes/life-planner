@@ -2,6 +2,8 @@ import { describe, it, expect } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { McpClient, McpProtocol, McpServer } from "effect/ai";
 import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http";
+import { OpenApi } from "effect/http-api";
+import { LifePlannerApi } from "@/api";
 
 import { mcpLayer } from "./mcp-handler";
 
@@ -66,7 +68,7 @@ describe("application MCP access", () => {
   );
 
   it.live(
-    "exposes only the allowed operations and labels their write capabilities",
+    "matches the public OpenAPI operations and their read-only flags",
     () =>
       Effect.gen(function* () {
         const tools = yield* Effect.gen(function* () {
@@ -81,64 +83,17 @@ describe("application MCP access", () => {
             ),
           ),
         );
-        expect(tools.map((tool) => tool.name).sort()).toEqual([
-          "habits_completeHabit",
-          "habits_createHabit",
-          "habits_deleteHabit",
-          "habits_listHabits",
-          "habits_updateHabit",
-          "tasks_createTask",
-          "tasks_deleteTask",
-          "tasks_listTasks",
-          "tasks_updateTask",
-          "timeline_createBlock",
-          "timeline_createLabel",
-          "timeline_createProject",
-          "timeline_deleteBlock",
-          "timeline_deleteProject",
-          "timeline_listBlocks",
-          "timeline_listLabels",
-          "timeline_listProjects",
-          "timeline_startTimer",
-          "timeline_stopTimer",
-          "timeline_updateProject",
-          "timeline_updateTimeBlock",
-          "timeline_updateTimeLabel",
-          "workouts_createWorkout",
-          "workouts_deleteWorkout",
-          "workouts_importWorkouts",
-          "workouts_listWorkouts",
-          "workouts_summarizeWorkouts",
-          "workouts_updateWorkout",
-        ]);
-        expect(
-          tools
-            .filter((tool) => tool.annotations?.readOnlyHint === false)
-            .map((tool) => tool.name)
-            .sort(),
-        ).toEqual([
-          "habits_completeHabit",
-          "habits_createHabit",
-          "habits_deleteHabit",
-          "habits_updateHabit",
-          "tasks_createTask",
-          "tasks_deleteTask",
-          "tasks_updateTask",
-          "timeline_createBlock",
-          "timeline_createLabel",
-          "timeline_createProject",
-          "timeline_deleteBlock",
-          "timeline_deleteProject",
-          "timeline_startTimer",
-          "timeline_stopTimer",
-          "timeline_updateProject",
-          "timeline_updateTimeBlock",
-          "timeline_updateTimeLabel",
-          "workouts_createWorkout",
-          "workouts_deleteWorkout",
-          "workouts_importWorkouts",
-          "workouts_updateWorkout",
-        ]);
+        const paths = OpenApi.fromApi(LifePlannerApi).paths;
+        const expected = Object.values(paths).flatMap((path) =>
+          Object.entries(path).map(([method, operation]) => [
+            operation.operationId.replaceAll(".", "_"),
+            method === "get",
+          ]),
+        );
+        expect(tools).toHaveLength(expected.length);
+        expect(Object.fromEntries(tools.map((tool) => [
+          tool.name, tool.annotations?.readOnlyHint,
+        ]))).toEqual(Object.fromEntries(expected));
       }),
   );
 });
