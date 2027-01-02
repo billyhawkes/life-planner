@@ -10,7 +10,8 @@ Read `AGENTS.md` and `AGENTS.effect-ui.md` in the `@krakstack` reference.
 
 ## Delivery
 
-Unless requested otherwise, commit and push completed work
-to `main`, then run `bun run deploy:production` locally.
+Leave changes uncommitted by default. Only commit or push when explicitly requested.
+
+Only after a successful push to `main`, run `bun run deploy:production` locally.
 Follow the [homelab instructions](README.md#homelab).
 Verify `/api/health/ready` and report the result.
