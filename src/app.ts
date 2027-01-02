@@ -1,4 +1,6 @@
 import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { richTextFromString } from "@krak-stack/registry/rich-text/model";
+import { encodeDescription, emptyDescription } from "@/lib/description";
 import { BudgetIntake } from "@/services/budgets/client/intake";
 import { Command, Component, Router, Subscription } from "effect/ui";
 import { Clock, Schema, Stream } from "effect";
@@ -144,7 +146,7 @@ const Planner = AppDef.make({
         ? timeline.value.projects.find((p) => p.id === projectId && !p.archived) : undefined;
       const fields = {
         title: text.trim().slice(0, 200),
-        notes: text.length > 200 ? text : "",
+        notes: text.length > 200 ? encodeDescription(richTextFromString(text)) : emptyDescription,
         projectId: project?.id ?? "",
         date: "",
       };

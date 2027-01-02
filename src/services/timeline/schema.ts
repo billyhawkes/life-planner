@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Description, emptyDescription } from "@/lib/description";
 import { localTimestampMillis, PlannerDay } from "@/lib/planner-date";
 import { LucideIconName } from "@/lib/lucide-icon";
 import { Status } from "@/lib/status";
@@ -38,7 +39,7 @@ const ProjectSettings = Schema.Struct({
 export const ProjectPayload = Schema.Struct({
   name: TimeLabel.fields.name,
   status: Status,
-  notes: Schema.String,
+  notes: Description,
   ...ProjectSettings.fields,
 }).annotate({ identifier: "ProjectPayload" });
 export const Project = Schema.Struct({
@@ -158,7 +159,7 @@ export const decodeProjectForm = (values: Readonly<Record<string, string>>) =>
     ...projectSettingsFields(values),
     name: values.name?.trim(),
     status: values.status ?? "todo",
-    notes: values.notes ?? "",
+    notes: values.notes || emptyDescription,
   });
 export const decodeProjectSettings = (values: Readonly<Record<string, string>>) =>
   Schema.decodeUnknownOption(ProjectSettings)(projectSettingsFields(values));

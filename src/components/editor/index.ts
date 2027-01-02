@@ -18,7 +18,7 @@ import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import type { Editor } from "@/lib/editor";
 import { workoutActivityIcon } from "@/services/workouts/client/components/workout-icon";
 import { editorDateTime, editorSelect, editorStatusSelect, field, type EditorFormProps, type FieldSpec } from "./fields";
-import { markdownEditorFields } from "./markdown";
+import { descriptionFields } from "./description-fields";
 import { noProject, taskFields } from "@/services/tasks/client/components/properties";
 import { projectSettings } from "@/services/timeline/client/components/project-fields";
 import { workoutFields } from "@/services/workouts/client/components/workout-fields";
@@ -73,7 +73,7 @@ export const editorForm = <Msg>(
     },
     view: (form) => {
       const kind = props.editor.kind;
-      const markdown = kind === "task";
+      const task = kind === "task";
       const project = kind === "project";
       const editProject = project && props.editor.id !== null;
       const reference = props.editor.fields.reference ?? "";
@@ -85,18 +85,18 @@ export const editorForm = <Msg>(
       ] : [];
       if (kind === "block" && reference && !referenceOptions.some(({ value }) => value === reference))
         referenceOptions.unshift({ value: reference, label: "Current reference" });
-       const projectDescription = project && markdownEditorFields(h, { ...props, kind, recordId: props.editor.id, fields: props.editor.fields });
+       const projectDescription = project && descriptionFields(h, { ...props, kind, recordId: props.editor.id, fields: props.editor.fields });
       const projectStatus = project && editorStatusSelect(h, props, !props.projectPage);
       const projectDetails = h.div.class("grid min-w-0 gap-3").children(projectDescription, projectStatus);
       const groups: { title?: string; fields: FieldSpec[] }[] = project
         ? [{ title: "Additional settings", fields: projectSettings }]
-        : markdown ? [] : [{ fields: formFields(kind, props) }];
+        : task ? [] : [{ fields: formFields(kind, props) }];
       const fieldsForm = FormRoot(h, form, { class: "max-w-none" })
         .attr(
           "aria-label",
           `${props.editor.id ? "Edit" : "Add"} ${names[props.editor.kind]} form`,
         )
-        .attr("novalidate", markdown || editProject ? "" : undefined)
+        .attr("novalidate", task || editProject ? "" : undefined)
         .children(
           h.fieldset
              .class("grid min-w-0 grid-cols-1 gap-3 disabled:opacity-60")
@@ -107,7 +107,7 @@ export const editorForm = <Msg>(
                    props: { options: referenceOptions, value: reference, disabled: props.busy },
                    onEmit: { Picked: ({ value }) => props.changeField("reference", value) },
                  }),
-               markdown ? taskFields(h, props) : groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
+               task ? taskFields(h, props) : groups.flatMap(({ title, fields }): View.Content<Msg>[] => {
               const controls = fields.map((spec) => {
                 const value = props.editor.fields[spec.name] ?? "";
                  const id = `planner-${props.scope ?? "editor"}-${spec.name}`;
@@ -264,7 +264,7 @@ export const editorForm = <Msg>(
             Alert(h, { variant: "destructive" })
               .attr("role", "alert")
               .children(AlertTitle(h).children(props.error)),
-           h.footer.class("flex items-center justify-end gap-2", !markdown && !project && "mt-4").children(
+           h.footer.class("flex items-center justify-end gap-2", !task && !project && "mt-4").children(
             props.requestDelete !== undefined &&
               Button(h, {
                 variant: "destructive",
@@ -273,7 +273,7 @@ export const editorForm = <Msg>(
                 onPress: props.requestDelete,
               }).children("Delete"),
             props.saveFeedback,
-             ((!markdown && !editProject) || props.editor.id === null) && Button(h, {
+             ((!task && !editProject) || props.editor.id === null) && Button(h, {
                props: { type: "submit", disabled: props.busy },
              }).children(props.busy ? "Saving…" : project ? "Create project" : "Save"),
           ),

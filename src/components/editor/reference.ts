@@ -17,10 +17,6 @@ export type ReferenceRequest = typeof ReferenceRequest.Type;
 
 const nodeName = "plannerReference";
 const referenceIcons = { task: ListTodo, note: StickyNote, project: FolderOpen };
-const encode = (value: string) => encodeURIComponent(value.replace(/\p{Cs}/gu, "�")).replaceAll("%20", " ");
-const decode = (value: string) => {
-  try { return decodeURIComponent(value); } catch { return undefined; }
-};
 
 export const referenceNode = Node.create({
   name: nodeName,
@@ -73,20 +69,6 @@ export const referenceNode = Node.create({
       return Schema.is(Reference)(attrs) ? attrs : false;
     },
   }],
-  markdownTokenizer: {
-    name: nodeName, level: "inline",
-    start: (source) => source.indexOf("[["),
-    tokenize(source) {
-      const match = /^\[\[(task|note|project):([^|\]\n]+)\|([^\]\n]+)\]\]/.exec(source);
-      if (!match) return;
-      const attributes = { kind: match[1], id: decode(match[2]!), label: decode(match[3]!) };
-      if (Schema.is(Reference)(attributes)) return { type: nodeName, raw: match[0], attributes };
-    },
-  },
-  parseMarkdown: (token, helpers) => helpers.createNode(nodeName, token.attributes),
-  renderMarkdown({ attrs }) {
-    return Schema.is(Reference)(attrs) ? `[[${attrs.kind}:${encode(attrs.id)}|${encode(attrs.label)}]]` : "";
-  },
 });
 
 export const referenceLabel = (node: JSONContent) =>

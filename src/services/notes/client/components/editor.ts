@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 import { Form } from "effect/ui/kit";
 import { Button } from "@/components/effectcn/button";
 import { FormRoot } from "@/components/effectcn/form";
-import { markdownEditorFields } from "@/components/editor/markdown";
+import { descriptionFields } from "@/components/editor/description-fields";
 import { ReferenceRequest } from "@/components/editor/reference";
 import { NoteQuery, RetryNotes } from "@/services/notes/client";
 
@@ -29,10 +29,10 @@ export const newNoteForm = <Msg>(h: Html.H<Msg>, options: {
   submit: (fields: typeof Fields.Type) => Msg;
 }) => Form(h, {
   onEmit: { Submitted: ({ fields }) => options.submit(fields) },
-  view: (form) => FormRoot(h, form, { class: "max-w-none [--planner-markdown-height:50dvh]" })
+  view: (form) => FormRoot(h, form, { class: "max-w-none [--planner-description-height:50dvh]" })
     .attr("aria-label", "New note form")
     .children(
-      markdownEditorFields(h, { ...options, kind: "note" }),
+      descriptionFields(h, { ...options, kind: "note" }),
       options.error && h.p.attr("role", "alert").class("text-sm text-destructive").children(options.error),
       h.footer.class("flex justify-end").children(
         Button(h, { props: { type: "submit", disabled: options.busy } }).children(options.busy ? "Saving…" : "Save"),
@@ -87,9 +87,9 @@ export const NoteEditor = Html.component({
       changeField: (name: string, value: string) =>
         Message.DraftChanged({ fields: note ? { [name]: value } : { ...fields, [name]: value } }),
     };
-    if (note) return h.div.class("max-w-none [--planner-markdown-height:50dvh]")
+    if (note) return h.div.class("max-w-none [--planner-description-height:50dvh]")
       .attr("role", "form").attr("aria-label", "Edit note form")
-      .children(markdownEditorFields(h, { ...options, kind: "note", recordId: id }));
+      .children(descriptionFields(h, { ...options, kind: "note", recordId: id }));
 
     return newNoteForm(h, {
       ...options,

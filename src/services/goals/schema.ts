@@ -1,9 +1,10 @@
 import { Schema } from "effect";
+import { Description, emptyDescription } from "@/lib/description";
 import { Status } from "@/lib/status";
 
 export const GoalPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
-  notes: Schema.String,
+  notes: Description,
   status: Status,
 }).annotate({ identifier: "GoalPayload" });
 
@@ -19,7 +20,7 @@ export const GoalId = Schema.Struct({ id: Schema.String }).annotate({
 export const decodeGoalForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(GoalPayload)({
     title: values.title?.trim(),
-    notes: values.notes?.trim() ?? "",
+    notes: values.notes || emptyDescription,
     status: values.status ?? "todo",
   });
 

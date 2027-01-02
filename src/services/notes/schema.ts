@@ -1,8 +1,9 @@
 import { Schema } from "effect";
+import { Description, emptyDescription } from "@/lib/description";
 
 export const NotePayload = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
-  description: Schema.String,
+  description: Description,
 }).annotate({ identifier: "NotePayload" });
 
 export const NoteIdParams = Schema.Struct({ id: Schema.NonEmptyString }).annotate({
@@ -28,5 +29,5 @@ export const UpdateNoteRequest = Schema.Struct({
 export const decodeNoteForm = (fields: Record<string, string>) =>
   Schema.decodeEffect(NotePayload)({
     name: fields.name?.trim(),
-    description: fields.description ?? "",
+    description: fields.description || emptyDescription,
   });

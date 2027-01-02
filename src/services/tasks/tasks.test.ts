@@ -1,4 +1,5 @@
 import { describe, it, expect } from "@effect/vitest";
+import { emptyDescription, encodeDescription } from "@/lib/description";
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
@@ -14,25 +15,19 @@ describe("Task validation", () => {
       expect(yield* decodeTaskForm({ title: "  Buy milk  " })).toEqual({
         title: "Buy milk",
         date: null,
-        notes: "",
+        notes: emptyDescription,
         projectId: null,
       });
       expect(
         (yield* decodeTaskForm({ title: "Leap day", date: "2028-02-29" })).date,
       ).toBe("2028-02-29");
-      expect(
-        yield* decodeTaskForm({
-          title: "Agenda",
-          notes: "    Example code\n\n**Next steps**",
-          status: "done",
-        }),
-      ).toMatchObject({
-        notes: "    Example code\n\n**Next steps**",
-        status: "done",
-      });
-      const notes = "x".repeat(5000) + " [[project:abc|Budget]]";
-      expect((yield* decodeTaskForm({ title: "Task", notes })).notes).toBe(notes);
+      const notes = encodeDescription({ type: "doc", content: [
+        { type: "paragraph", content: [{ type: "text", text: "x".repeat(5000) }] },
+      ] });
+      expect(yield* decodeTaskForm({ title: "Task", notes, status: "done" })).toMatchObject({ notes, status: "done" });
       const invalidValues: ReadonlyArray<Record<string, string>> = [
+        { title: "Task", notes: "plain text" },
+        { title: "Task", notes: '{"type":"paragraph"}' },
         { title: " " },
         { title: "x".repeat(201) },
         { title: "Task", date: "2026-02-29" },
@@ -65,7 +60,7 @@ describe("tasks SQLite integration", () => {
             : Effect.void,
         );
         const task = yield* tasks.create({
-          payload: { title: "Inbox", date: null, notes: "" },
+          payload: { title: "Inbox", date: null, notes: emptyDescription },
         });
         ids.push(task.id);
         expect(task.status).toBe("todo");
@@ -82,7 +77,7 @@ describe("tasks SQLite integration", () => {
             payload: {
               title: "Already done",
               date: null,
-              notes: "",
+              notes: emptyDescription,
               status: "done",
             },
           });
@@ -98,7 +93,9 @@ describe("tasks SQLite integration", () => {
         const payload = {
           title: "Scheduled",
           date: "2026-11-21",
-          notes: "Do this",
+          notes: encodeDescription({ type: "doc", content: [
+            { type: "paragraph", content: [{ type: "text", text: "Do this" }] },
+          ] }),
         };
         expect((yield* tasks.update({ id: task.id, payload }))?.date).toBe(
           "2026-11-21",

@@ -58,7 +58,7 @@ const EditorTitleInput = Html.component({
   },
 });
 
-export const markdownEditorFields = <Msg>(
+export const descriptionFields = <Msg>(
   h: Html.H<Msg>,
   { kind, recordId, fields, busy, changeField, nameActions, requestReference, allowTaskCreation = true }: {
     kind: "task" | "note" | "project";

@@ -1,4 +1,5 @@
 import { SecureRandom } from "effect/crypto";
+import { emptyDescription } from "@/lib/description";
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { instantIso, instantMillis, localTimestampMillis } from "@/lib/planner-date";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -141,7 +142,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
         yield* patchProject({ id: input.id, payload });
       } else
         yield* sql`INSERT INTO projects (id, title, notes, status, goal_type, goal_minutes, weekly_goal_minutes, color, icon)
-          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? ""}, ${payload.status ?? "todo"},
+          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? emptyDescription}, ${payload.status ?? "todo"},
             ${payload.goalType}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color},
             ${payload.icon ?? defaultProjectIcon})`;
     }, protect);

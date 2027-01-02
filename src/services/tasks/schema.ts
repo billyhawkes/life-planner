@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Description, emptyDescription } from "@/lib/description";
 import { PlannerDay } from "@/lib/planner-date";
 import { Status } from "@/lib/status";
 
@@ -23,7 +24,7 @@ export const taskTypes = {
 export const TaskPayload = Schema.Struct({
   title: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
   date: Schema.NullOr(TaskDate),
-  notes: Schema.String,
+  notes: Description,
   projectId: Schema.optionalKey(TaskProjectId),
   status: Schema.optionalKey(Status),
   type: Schema.optionalKey(OptionalTaskType),
@@ -54,7 +55,7 @@ export const decodeTaskForm = (values: Record<string, string>) =>
   Schema.decodeUnknownEffect(TaskPayload)({
     title: values.title?.trim(),
     date: values.date || null,
-    notes: values.notes ?? "",
+    notes: values.notes || emptyDescription,
     projectId: values.projectId || null,
     ...(values.status === undefined ? {} : { status: values.status }),
     ...(values.type === undefined ? {} : { type: values.type === noTaskType ? null : values.type }),

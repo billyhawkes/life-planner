@@ -1,4 +1,5 @@
 import { describe, it, expect } from "@effect/vitest";
+import { emptyDescription } from "@/lib/description";
 import { Clock, Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
 import { SqlClient } from "effect/sql";
@@ -100,7 +101,7 @@ describe("Time validation", () => {
         }),
       ).toEqual({
         name: "Guitar",
-        notes: "",
+        notes: emptyDescription,
         status: "todo",
         goalType: "minimum",
         goalMinutes: 30,

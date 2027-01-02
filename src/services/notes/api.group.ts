@@ -12,7 +12,7 @@ export const NotesApiGroup = HttpApiGroup.make("notes")
   .annotate(OpenApi.Title, "Notes")
   .annotate(
     OpenApi.Description,
-    "Standalone planner notes with Markdown descriptions",
+    "Standalone planner notes with JSON-encoded Tiptap descriptions",
   )
   .add(
     HttpApiEndpoint.get("listNotes", "/api/notes", {
@@ -21,7 +21,7 @@ export const NotesApiGroup = HttpApiGroup.make("notes")
     })
       .annotate(
         OpenApi.Description,
-        "Returns all standalone planner notes and their Markdown descriptions.",
+        "Returns all standalone planner notes and their JSON-encoded Tiptap descriptions.",
       )
       .annotate(OpenApi.Summary, "List notes"),
   )

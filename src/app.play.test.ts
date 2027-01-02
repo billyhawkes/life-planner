@@ -7,6 +7,8 @@ import { RunAssetUpload } from "@krak-stack/registry/assets/asset-input/html";
 import { AssetsClient } from "@krak-stack/registry/assets/client";
 import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import type { RichTextDocument } from "@krak-stack/registry/rich-text/schema";
+import { emptyDescription, encodeDescription } from "@/lib/description";
+import { richTextFromString } from "@krak-stack/registry/rich-text/model";
 import { Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -66,6 +68,7 @@ const dateTime = (day: string, time: string) =>
   new Date(`${day}T${time}-04:00`).toISOString();
 
 type PlannerData = ScheduleData & { readonly overview: typeof WorkoutStats.Type | null };
+const textDocument = (text: string) => encodeDescription(richTextFromString(text));
 const initial: PlannerData = {
   days: weekDays(monday).map((date) => ({
     date,
@@ -75,7 +78,7 @@ const initial: PlannerData = {
             {
               id: "scheduled-task",
               title: "Plan the week",
-              notes: "Review priorities",
+              notes: textDocument("Review priorities"),
               projectId: null,
               date,
                status: "todo",
@@ -105,7 +108,7 @@ const initial: PlannerData = {
       name: "Focus",
       icon: "folder-open",
       status: "todo",
-      notes: "",
+      notes: emptyDescription,
       archived: false,
       goalType: "minimum",
       goalMinutes: 60,
@@ -117,7 +120,7 @@ const initial: PlannerData = {
       name: "Read a book",
       icon: "book-open",
       status: "in-progress",
-      notes: "Read every day",
+      notes: textDocument("Read every day"),
       archived: false,
       goalType: "minimum",
       goalMinutes: 0,
@@ -685,7 +688,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
       yield* play.mounted(DescriptionInteractions, { text, token: "long-selection" });
       const task = dialog("Add task");
       yield* play.expect(Locator.inside(task, HtmlLocator.label("Title"))).toHaveValue(text.slice(0, 200));
-      yield* play.expect(Locator.inside(task, storedField("notes"))).toHaveValue(text);
+      yield* play.expect(Locator.inside(task, storedField("notes"))).toHaveValue(textDocument(text));
     }),
   );
 
@@ -721,11 +724,11 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
     }),
   );
 
-  it.effect("creates a markdown note from the dashboard, then edits and deletes it", () =>
+  it.effect("creates a rich text note and preserves concurrent description changes when renaming", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const router = yield* Router.Router;
-      const description = "# Agenda\n\n- Review priorities";
+      const description = textDocument("Agenda\nReview priorities");
        const notesPanel = HtmlLocator.role("region", { name: "Notes" });
        yield* play.click(Locator.inside(notesPanel, button("Add note")));
        const addNote = HtmlLocator.role("dialog", { name: "Add note" });
@@ -745,8 +748,8 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
        yield* play.expect(Locator.inside(edit, storedField("description"))).toHaveValue(description);
       yield* play.expect(Locator.inside(edit, button("Save"))).toBeAbsent();
       const { notes } = yield* Fixture;
-       const legacyDescription = "Edited in another tab\n\n![Agenda](/agenda.png)";
-       yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: legacyDescription })));
+       const updatedDescription = textDocument("Edited in another tab");
+       yield* Ref.update(notes, (rows) => rows.map((note) => ({ ...note, description: updatedDescription })));
        yield* play.type(name, "Draft plans");
        yield* play.type(name, "Tuesday plans");
        yield* play.expect(Locator.inside(editNote, HtmlLocator.role("status"))).toHaveText("Changes pending…");
@@ -761,12 +764,11 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
       yield* play.expect(HtmlLocator.role("cell", { name: "Monday plans" })).toExist();
       yield* TestClock.adjust("1 second");
       expect(yield* Ref.get(notes)).toEqual([
-         { id: "note", name: "Tuesday plans", description: legacyDescription },
+         { id: "note", name: "Tuesday plans", description: updatedDescription },
       ]);
          yield* router.navigate("/");
          yield* play.click(Locator.inside(notesPanel, button("Tuesday plans")));
-         yield* play.expect(Locator.inside(editNote, HtmlLocator.label("Description (Markdown source)")))
-           .toHaveValue(legacyDescription);
+         yield* play.expect(Locator.inside(editNote, storedField("description"))).toHaveValue(updatedDescription);
         const deleteNote = Locator.inside(editNote, button("Delete note"));
         const confirmation = HtmlLocator.role("alertdialog", { name: "Delete this item?" });
         yield* play.click(deleteNote);
@@ -1338,7 +1340,7 @@ it.layer(TestApp("/workouts"), { buildPerTest: true })("Workouts", (it) => {
   it.effect("finds notes and projects globally and keeps the active project for task shortcuts", () =>
     Effect.gen(function* () {
       const { notes } = yield* Fixture;
-      yield* Ref.set(notes, [{ id: "agenda", name: "Retro", description: "Team meeting" }]);
+      yield* Ref.set(notes, [{ id: "agenda", name: "Retro", description: textDocument("Team meeting") }]);
       const play = yield* playApp;
       const router = yield* Router.Router;
       yield* play.press("t", { editable: true });
@@ -1540,7 +1542,7 @@ const CommandTestClient = Layer.effect(
       id: "inbox-task",
       title: "Send notes",
       date: null,
-      notes: "",
+      notes: emptyDescription,
       status: "todo",
       type: null,
       projectId: null,
@@ -1551,7 +1553,7 @@ const CommandTestClient = Layer.effect(
       id: "task",
       title: "Draft agenda",
       date: null,
-      notes: "",
+      notes: emptyDescription,
       status: "todo",
       type: null,
       projectId: null,
@@ -2193,7 +2195,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
     Effect.gen(function* () {
       const { state } = yield* Fixture;
       const task = {
-        id: "outline", title: "Write outline", date: monday, notes: "Start with the introduction",
+        id: "outline", title: "Write outline", date: monday, notes: textDocument("Start with the introduction"),
         status: "todo" as const, type: null,
       };
       yield* Ref.update(state, (data) => ({

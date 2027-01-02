@@ -51,7 +51,7 @@ const editorLayer = AppDef.fragment(
       }
     }
     const editor = resolved;
-    const markdownEditor = editor?.kind === "task" || editor?.kind === "note" || editor?.kind === "project";
+    const richTextEditor = editor?.kind === "task" || editor?.kind === "note" || editor?.kind === "project";
     const deletableEditor = editor && deleteTargetFor(editor);
     const modalNoteId = editor?.kind === "note" ? editor.id : null;
     const modalTimer =
@@ -157,7 +157,7 @@ const editorLayer = AppDef.fragment(
               : fields;
           return opts.act(Action.Save({ editor: { ...editor, fields: values } }));
         },
-        requestDelete: deletableEditor && !markdownEditor
+        requestDelete: deletableEditor && !richTextEditor
           ? Message.DeleteRequested({ target: deletableEditor })
           : undefined,
         saveFeedback: editor.kind === "task" && !confirming && !textTask && model.error
@@ -218,18 +218,18 @@ const editorLayer = AppDef.fragment(
         close: Message.CloseEditor(),
         exited: Message.EditorExited(),
         busy: model.busy,
-        size: markdownEditor ? "lg" : undefined,
-        hideTitle: markdownEditor,
+        size: richTextEditor ? "lg" : undefined,
+        hideTitle: richTextEditor,
         expand:
           !unavailable && !model.editorParents.length && editor?.id &&
           (editor.kind === "note" || editor.kind === "task" || (editor.kind === "project" && projectId !== editor.id))
             ? Message.ExpandEditor({ kind: editor.kind, id: editor.id })
             : undefined,
-        remove: !unavailable && markdownEditor && deletableEditor ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
+        remove: !unavailable && richTextEditor && deletableEditor ? Message.DeleteRequested({ target: deletableEditor }) : undefined,
         removeLabel: editor ? `Delete ${names[editor.kind]}` : undefined,
         timer: modalTimer,
         autosave:
-          !unavailable && editor && markdownEditor && editor.id !== null ? autosaveIndicator(editor.kind, editor.id) : undefined,
+          !unavailable && editor && richTextEditor && editor.id !== null ? autosaveIndicator(editor.kind, editor.id) : undefined,
         body: () =>
           unavailable ? h.p.attr("role", "status").children(unavailable) : !editor
             ? null

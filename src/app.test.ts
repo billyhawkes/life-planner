@@ -1,4 +1,5 @@
 import { describe, it, expect } from "@effect/vitest";
+import { emptyDescription, encodeDescription } from "@/lib/description";
 import { BunHttpServer, BunServices } from "@effect/platform-bun";
 import { Clock, Context, DateTime, Effect, Layer, Stream } from "effect";
 import { Zip } from "effect/encoding";
@@ -41,7 +42,10 @@ describe("Planner HTTP", () => {
       expect((yield* request("/api/health")).status).toBe(200);
       expect((yield* request("/api/docs")).status).toBe(200);
 
-      const description = "# Agenda\n\n- Review priorities";
+      const description = encodeDescription({ type: "doc", content: [
+        { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "Agenda" }] },
+      ] });
+      expect((yield* json("/api/notes", "POST", { name: fixture, description: "# Agenda" })).status).toBe(400);
       expect(
         (yield* json("/api/notes", "POST", { name: " ", description })).status,
       ).toBe(400);
@@ -63,12 +67,12 @@ describe("Planner HTTP", () => {
       const notePath = `/api/notes/${note.id}`;
       const editedNote = yield* json(notePath, "PUT", {
         name: fixture,
-        description: "",
+        description: emptyDescription,
       });
       expect(editedNote.status).toBe(200);
       expect(yield* Effect.promise(() => editedNote.json())).toEqual({
         ...note,
-        description: "",
+        description: emptyDescription,
       });
       const renamedNote = yield* json(notePath, "PATCH", {
         name: `${fixture} renamed`,
@@ -78,7 +82,7 @@ describe("Planner HTTP", () => {
       expect(yield* Effect.promise(() => renamedNote.json())).toEqual({
         ...note,
         name: savedName,
-        description: "",
+        description: emptyDescription,
       });
       const patchedNote = yield* json(notePath, "PATCH", { description });
       expect(patchedNote.status).toBe(200);
@@ -99,7 +103,7 @@ describe("Planner HTTP", () => {
       const task = yield* json("/api/tasks", "POST", {
         title: fixture,
         date: day,
-        notes: "",
+        notes: emptyDescription,
         status: "in-progress",
         type: "chore",
       });
@@ -143,7 +147,7 @@ describe("Planner HTTP", () => {
       ).toBe(200);
       const project = {
         name: fixture,
-        notes: "A project with a time target",
+        notes: description,
         status: "in-progress",
         color: "#327b68",
         goalType: "minimum",
@@ -204,7 +208,7 @@ describe("Planner HTTP", () => {
         projectId,
         date: expect.any(String),
         title: fixture,
-        notes: "",
+        notes: emptyDescription,
         status: "done",
       });
       const taskReference = { referenceType: "task", referenceId: taskId };

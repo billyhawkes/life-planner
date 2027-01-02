@@ -1,23 +1,11 @@
 import { expect, it } from "@effect/vitest";
+import { emptyDescription } from "@/lib/description";
 import type { RichTextDocument } from "@krak-stack/registry/rich-text/schema";
 import { Effect, Stream } from "effect";
 import { Mount } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { descriptionPreview, RichTextDescription } from "./rich-text-description";
-
-it("shows decoded text in record previews while preserving literal code and unsupported source", () => {
-  expect(descriptionPreview("**A &amp; B** &#39;hi&#39; \\*")).toBe("A & B 'hi' *");
-  expect(descriptionPreview("`&amp;`")).toBe("&amp;");
-  expect(descriptionPreview("![photo](image.png)")).toBe("![photo](image.png)");
-});
-
-it("shows arrows in record descriptions, including legacy and source-only Markdown", () => {
-  expect(descriptionPreview("A -&gt; B -&amp;gt; C")).toBe("A -> B -> C");
-  expect(descriptionPreview("A -&gt; B\n\n![photo](image.png)")).toBe("A -> B\n\n![photo](image.png)");
-  expect(descriptionPreview("`-&gt;`")).toBe("-&gt;");
-  expect(descriptionPreview("```\n-&gt;\n```")).toBe("-&gt;");
-});
 
 const richTextMount = Mount.makeStream(
   "RichTextEditor.editor", {},
@@ -38,17 +26,14 @@ it.effect("round-trips inline references and punctuation through stored JSON", (
     expect(descriptionPreview(stored)).toBe("See " + refs.map((ref) => ref.attrs.label).join(""));
     const reopened = yield* HtmlPlay.make(RichTextDescription, { ...props, value: stored });
     expect(reopened.root.model()?.document).toEqual(value);
-    expect(descriptionPreview("Broken [[task:id|%zz]]")).toBe("Broken [[task:id|%zz]]");
   }).pipe(Effect.provide(TestHost.layer())),
 );
 
-it.effect("converts legacy content on edit and preserves literal Markdown and code", () =>
+it.effect("preserves literal punctuation and code when reopening a document", () =>
   Effect.gen(function* () {
-    const props = { name: "notes", label: "Notes", placeholder: "", value: "**Legacy**", disabled: false };
+    const props = { name: "notes", label: "Notes", placeholder: "", value: "", disabled: false };
     const play = yield* HtmlPlay.make(RichTextDescription, props);
-    expect(play.root.model()?.value).toBe(props.value);
-    const first = play.root.model()?.document?.content?.[0];
-    expect(first?.content?.[0]?.marks).toContainEqual({ type: "bold" });
+    expect(play.root.model()?.value).toBe(emptyDescription);
     const value = { type: "doc", content: [
       { type: "paragraph", content: [{ type: "text", text: "# Literal -&gt; **text**" }] },
       { type: "codeBlock", content: [{ type: "text", text: "```" }] },
@@ -63,7 +48,7 @@ it.effect("converts legacy content on edit and preserves literal Markdown and co
 
 it.effect("does not replace the editor document when the parent echoes both updates from starting a list", () =>
   Effect.gen(function* () {
-    const props = { name: "description", label: "Description", placeholder: "Add a description", value: "1\\.", disabled: false };
+    const props = { name: "description", label: "Description", placeholder: "Add a description", value: emptyDescription, disabled: false };
     const play = yield* HtmlPlay.make(RichTextDescription, props);
     const field = Locator.attr("name", "description");
     const initialDocument = play.root.model()?.document;
@@ -87,8 +72,8 @@ it.effect("does not replace the editor document when the parent echoes both upda
     yield* play.expect(field).toHaveValue(list);
     expect(play.root.model()?.document).toEqual(initialDocument);
 
-    play.root.setProps({ ...props, value: "Changed elsewhere" });
-    yield* play.expect(field).toHaveValue("Changed elsewhere");
+    play.root.setProps({ ...props, value: literal });
+    yield* play.expect(field).toHaveValue(literal);
     expect(play.root.model()?.document).not.toEqual(initialDocument);
   }).pipe(Effect.provide(TestHost.layer())),
 );

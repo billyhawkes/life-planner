@@ -1,6 +1,6 @@
 import { Button } from "@/components/effectcn/button";
 import { editorPageActions } from "@/components/editor/modal";
-import { markdownEditorFields } from "@/components/editor/markdown";
+import { descriptionFields } from "@/components/editor/description-fields";
 import { taskProperties } from "@/services/tasks/client/components/properties";
 import { taskEditor } from "@/services/tasks/client/editor";
 import { AppDef, Message } from "@/planner-model";
@@ -47,9 +47,9 @@ export const taskPage = AppDef.fragment(
       .attrs({ role: "form", "aria-label": "Edit task form" })
       .children(
         h.div
-          .class("grid min-w-0 gap-3 [--planner-markdown-height:50dvh]")
+          .class("grid min-w-0 gap-3 [--planner-description-height:50dvh]")
           .children(
-            markdownEditorFields(h, {
+            descriptionFields(h, {
               kind: "task",
               recordId: id,
               fields,

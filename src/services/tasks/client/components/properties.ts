@@ -7,7 +7,7 @@ import { noTaskType, TaskType, taskTypes } from "@/services/tasks/schema";
 import type { TimelineData } from "@/services/timeline/schema";
 import { LucideIconView, taskTypeIcons } from "@/components/record-icon";
 import { editorSelect, editorStatusSelect, select, type EditorFieldProps } from "@/components/editor/fields";
-import { markdownEditorFields } from "@/components/editor/markdown";
+import { descriptionFields } from "@/components/editor/description-fields";
 
 export const noProject = "no-project";
 
@@ -51,6 +51,6 @@ export const taskProperties = <Msg>(
 ];
 
 export const taskFields = <Msg>(h: Html.H<Msg>, props: EditorFieldProps<Msg>) => [
-  markdownEditorFields(h, { ...props, kind: "task", recordId: props.editor.id, fields: props.editor.fields }),
+  descriptionFields(h, { ...props, kind: "task", recordId: props.editor.id, fields: props.editor.fields }),
   h.div.class("flex flex-wrap items-start gap-2").children(taskProperties(h, props, true)),
 ];
