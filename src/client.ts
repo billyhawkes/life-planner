@@ -3,6 +3,7 @@ import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { LifePlannerApiClient } from "@/api-client";
+import { accessFetch } from "@/lib/access-fetch";
 import { budgetClientLayer, BudgetIntakeLive } from "@/services/budgets/client";
 import { habitClientLayer } from "@/services/habits/client";
 import { taskClientLayer } from "@/services/tasks/client";
@@ -33,4 +34,9 @@ export const browserServices = (baseUrl: string) =>
     Layer.provide(AssetsClient.layer({ baseUrl })),
     Layer.provide(LifePlannerApiClient.live),
     Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, accessFetch(baseUrl, fetch, () => {
+      if (window.confirm("Cloudflare Access requires sign-in. Reload this page to continue? Unsaved changes will be lost.")) {
+        window.location.reload();
+      }
+    }))),
   );

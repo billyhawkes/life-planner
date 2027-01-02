@@ -1,4 +1,3 @@
-// Vite loads these paths before application aliases are available.
 export const navigationPaths = {
   dashboard: "/",
   day: "/day",
