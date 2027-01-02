@@ -14,7 +14,9 @@ import {
   maximumWarning,
 } from "./helpers";
 import { instantIso, instantMillis, localDay } from "@/lib/planner-date";
-import { decodeBlockForm, decodeProjectForm } from "./schema";
+import { Projects } from "@/services/projects";
+import { decodeProjectForm } from "@/services/projects/schema";
+import { decodeBlockForm } from "./schema";
 
 describe("Time validation", () => {
   it("warns at daily and weekly maximums, but not minimums or unset targets", () => {
@@ -254,7 +256,7 @@ describe("timeline SQLite integration", () => {
             color: "#15803d",
           },
         });
-        const label = (yield* timeline.listLabels({})).find(
+        const label = (yield* timeline.listLabels).find(
           (row) => row.name === name,
         )!;
         const localPayload = {
@@ -346,11 +348,11 @@ describe("timeline SQLite integration", () => {
           },
         });
         expect(
-          (yield* timeline.listLabels({})).find((row) => row.id === label.id)
+          (yield* timeline.listLabels).find((row) => row.id === label.id)
             ?.goalMinutes,
         ).toBe(60);
         expect(
-          (yield* timeline.listLabels({})).find((row) => row.id === label.id)
+          (yield* timeline.listLabels).find((row) => row.id === label.id)
             ?.weeklyGoalMinutes,
         ).toBe(2400);
         yield* TestClock.setTime(instantMillis("2026-01-08T12:00:00Z"));
@@ -392,7 +394,7 @@ describe("timeline SQLite integration", () => {
           },
         });
         expect(
-          (yield* timeline.listLabels({})).find((row) => row.id === label.id)
+          (yield* timeline.listLabels).find((row) => row.id === label.id)
             ?.goalType,
         ).toBe("maximum");
         yield* TestClock.adjust("7 days");
@@ -438,7 +440,7 @@ describe("timeline SQLite integration", () => {
         ).toBe(false);
         yield* timeline.removeLabel({ id: label.id });
         expect(
-          (yield* timeline.listLabels({})).find((row) => row.id === label.id)
+          (yield* timeline.listLabels).find((row) => row.id === label.id)
             ?.archived,
         ).toBe(true);
         expect(
@@ -465,6 +467,7 @@ describe("timeline SQLite integration", () => {
           Layer.mergeAll(
             TestClock.layer(),
             Timeline.baseLayer.pipe(
+              Layer.provide(Projects.baseLayer),
               Layer.provideMerge(DatabaseTest),
               Layer.provide(BunServices.layer),
             ),

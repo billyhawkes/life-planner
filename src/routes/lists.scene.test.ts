@@ -4,8 +4,8 @@ import { HttpApiError } from "effect/http-api";
 import { Component } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { RetryTasks } from "@/services/tasks/client";
-import { RetryTimeline } from "@/services/timeline/client";
-import { ProjectsView } from "@/services/timeline/client/components/projects";
+import { RetryProjects } from "@/services/projects/client";
+import { ProjectsView } from "@/services/projects/client/components/projects";
 import { TasksView } from "@/services/tasks/client/components/view";
 
 const retry = HtmlLocator.role("button", { name: "Try again" });
@@ -21,12 +21,12 @@ it.effect("retries tasks independently of project data", () =>
   }),
 );
 
-it.effect("retries the project list with the running timeline scope", () =>
+it.effect("retries the project list independently of the timeline", () =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ProjectsView, {});
-    scene.loadFailed("timeline", new HttpApiError.InternalServerError())
+    scene.loadFailed("projects", new HttpApiError.InternalServerError())
       .click(retry)
-      .expectExact(RetryTimeline.make({ scope: "running" }))
-      .resolve(RetryTimeline, Component.noop);
+      .expectExact(RetryProjects.make({}))
+      .resolve(RetryProjects, Component.noop);
   }),
 );

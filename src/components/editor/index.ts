@@ -12,7 +12,8 @@ import { NumberFieldDecrement, NumberFieldGroup, NumberFieldIncrement, NumberFie
 import { Textarea } from "@/components/effectcn/textarea";
 import { Html } from "effect/ui/html";
 import { type View } from "effect/ui";
-import { blockReferenceValue, defaultProjectIcon } from "@/services/timeline/schema";
+import { blockReferenceValue } from "@/services/timeline/schema";
+import { defaultProjectIcon } from "@/services/projects/schema";
 import { TimeReferencePicker } from "@/services/timeline/client/components/time-reference-picker";
 import { DEFAULT_HABIT_ICON } from "@/services/habits/schema";
 import type { Editor } from "@/lib/editor";
@@ -20,7 +21,7 @@ import { workoutActivityIcon } from "@/services/workouts/client/components/worko
 import { editorDateTime, editorSelect, editorStatusSelect, field, type EditorFormProps, type FieldSpec } from "./fields";
 import { descriptionFields } from "./description-fields";
 import { noProject, taskFields } from "@/services/tasks/client/components/properties";
-import { projectSettings } from "@/services/timeline/client/components/project-fields";
+import { projectSettings } from "@/services/projects/client/components/project-fields";
 import { workoutFields } from "@/services/workouts/client/components/workout-fields";
 
 export const names = {

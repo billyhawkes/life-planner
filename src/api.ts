@@ -2,10 +2,10 @@ import { HttpApi, OpenApi } from "effect/http-api";
 
 import { WorkoutsApiGroup } from "@/services/workouts/api.group";
 import { HabitsApiGroup } from "@/services/habits/api.group";
+import { ProjectsApiGroup } from "@/services/projects/api.group";
 import { TimelineApiGroup } from "@/services/timeline/api.group";
 import { TasksApiGroup } from "@/services/tasks/api.group";
 import { NotesApiGroup } from "@/services/notes/api.group";
-import { GoalsApiGroup } from "@/services/goals/api.group";
 import { BudgetsApiGroup } from "@/services/budgets/api.group";
 
 export const LifePlannerApi = HttpApi.make("LifePlannerApi")
@@ -18,8 +18,8 @@ export const LifePlannerApi = HttpApi.make("LifePlannerApi")
   )
   .add(WorkoutsApiGroup)
   .add(HabitsApiGroup)
+  .add(ProjectsApiGroup)
   .add(TasksApiGroup)
   .add(NotesApiGroup)
-  .add(GoalsApiGroup)
   .add(BudgetsApiGroup)
   .add(TimelineApiGroup);

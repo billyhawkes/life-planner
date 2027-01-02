@@ -2,7 +2,7 @@ import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { taskPanel } from "@/services/tasks/client/components/task-panel";
 import type { Options } from "@/components/records";
-import type { Project } from "@/services/timeline/schema";
+import type { Project } from "@/services/projects/schema";
 
 export const ProjectView = <Msg>(
   h: Html.H<Msg>,

@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@/components/effectcn/button";
-import { RetryTimeline, TimelineQuery } from "@/services/timeline/client";
-import { projectTable } from "@/services/timeline/client/components/project-table";
+import { RetryProjects, ProjectQuery } from "@/services/projects/client";
+import { projectTable } from "@/services/projects/client/components/project-table";
 
 const Events = UiSchema.TaggedEnum({ Open: { id: Schema.String } });
 const List = UiSchema.TaggedEnum({ Open: { id: Schema.String }, Retry: {} });
@@ -15,23 +15,23 @@ export const ProjectsView = Html.component({
   message: List,
   events: Events,
   queries: {
-    timeline: { query: TimelineQuery, args: () => ({ scope: "running" as const }), restore: false },
+    projects: { query: ProjectQuery, args: () => ({}), restore: false },
   },
 }).make({
   init: () => null,
   update: {
     Open: ($, { id }) => $.emit(Events.Open({ id })),
-    Retry: ($) => $.run(RetryTimeline.make({ scope: "running" })),
+    Retry: ($) => $.run(RetryProjects.make({})),
   },
   view: (h) => {
-    const { timeline } = h.queries;
-    if (timeline._tag === "Failure") {
+    const { projects } = h.queries;
+    if (projects._tag === "Failure") {
       return h.div.class("flex flex-wrap items-center gap-3").children(
-        h.p.attr("role", "alert").children("Could not load the timeline."),
+        h.p.attr("role", "alert").children("Could not load projects."),
         Button(h, { onPress: List.Retry() }).children("Try again"),
       );
     }
-    return projectTable(h, timeline._tag === "Success" ? timeline.value.projects : [],
-      timeline._tag !== "Success", (id) => List.Open({ id }));
+    return projectTable(h, projects._tag === "Success" ? projects.value : [],
+      projects._tag !== "Success", (id) => List.Open({ id }));
   },
 });

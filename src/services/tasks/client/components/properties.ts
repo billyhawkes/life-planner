@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { DateInput } from "@krak-stack/registry/date-input/html";
 import { Html } from "effect/ui/html";
 import { type View } from "effect/ui";
-import { defaultProjectIcon } from "@/services/timeline/schema";
+import { defaultProjectIcon } from "@/services/projects/schema";
 import { noTaskType, TaskType, taskTypes } from "@/services/tasks/schema";
 import type { TimelineData } from "@/services/timeline/schema";
 import { LucideIconView, taskTypeIcons } from "@/components/record-icon";

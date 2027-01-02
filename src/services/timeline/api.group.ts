@@ -9,9 +9,6 @@ import {
 import {
   BlockPayload,
   LabelPayload,
-  Project,
-  ProjectPayload,
-  ProjectUpdate,
   StartTimerPayload,
   TimeBlock,
   TimeLabel,
@@ -28,61 +25,13 @@ const mutationErrors = [
 
 export const TimelineApiGroup = HttpApiGroup.make("timeline")
   .annotate(OpenApi.Title, "Timeline")
-  .annotate(OpenApi.Description, "Manage projects and track time spent on projects and tasks. Time labels are a legacy view of projects and share their IDs.")
+  .annotate(OpenApi.Description, "Track time spent on projects and tasks. Time labels are a legacy view of projects and share their IDs.")
   .add(
     HttpApiEndpoint.get("readTimeline", "/api/timeline", {
       query: TimelineQueryArgs,
       success: TimelineData,
       error: HttpApiError.InternalServerError,
     }).annotate(OpenApi.Exclude, true),
-  )
-  .add(
-    HttpApiEndpoint.get("listProjects", "/api/projects", {
-      success: Schema.Array(Project),
-      error: HttpApiError.InternalServerError,
-    })
-      .annotate(OpenApi.Summary, "List projects")
-      .annotate(
-        OpenApi.Description,
-        "Returns all projects with IDs, status, notes and time targets. Filter out entries with archived set to true to see current projects.",
-      ),
-  )
-  .add(
-    HttpApiEndpoint.post("createProject", "/api/projects", {
-      payload: ProjectPayload,
-      success: HttpApiSchema.Empty(204),
-      error: mutationErrors,
-    })
-      .annotate(OpenApi.Summary, "Create a project")
-      .annotate(
-        OpenApi.Description,
-        "Creates a project with a status, notes and daily and weekly targets in minutes. List projects after creation to find its ID.",
-      ),
-  )
-  .add(
-    HttpApiEndpoint.patch("updateProject", "/api/projects/:id", {
-      params: TimeId,
-      payload: ProjectUpdate,
-      success: HttpApiSchema.Empty(204),
-      error: mutationErrors,
-    })
-      .annotate(OpenApi.Summary, "Update a project")
-      .annotate(
-        OpenApi.Description,
-        "Changes only the supplied fields of the project identified by its ID.",
-      ),
-  )
-  .add(
-    HttpApiEndpoint.delete("deleteProject", "/api/projects/:id", {
-      params: TimeId,
-      success: HttpApiSchema.Empty(204),
-      error: mutationErrors,
-    })
-      .annotate(OpenApi.Summary, "Archive a project")
-      .annotate(
-        OpenApi.Description,
-        "Archives the project and preserves its recorded time blocks. Archived projects remain in the project list.",
-      ),
   )
   .add(
     HttpApiEndpoint.post("createLabel", "/api/timeline/labels", {

@@ -1,5 +1,6 @@
 import { SecureRandom } from "effect/crypto";
-import { emptyDescription } from "@/lib/description";
+import { Projects } from "@/services/projects";
+import { ProjectError } from "@/services/projects/schema";
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect";
 import { instantIso, instantMillis, localTimestampMillis } from "@/lib/planner-date";
 import { SqlClient, SqlSchema } from "effect/sql";
@@ -8,8 +9,6 @@ import { maximumWarning } from "./helpers";
 import {
   BlockPayload,
   LabelPayload,
-  Project,
-  ProjectWrite,
   RunningBlockStart,
   StartTimerPayload,
   TimeBlock,
@@ -17,9 +16,7 @@ import {
   TimeId,
   TimelineBlockWrite,
   TimelineError,
-  TimelineProjectUpdate,
   TimelineListRequest,
-  defaultProjectIcon,
 } from "./schema";
 
 export class Timeline extends Context.Service<Timeline>()("Timeline", {
@@ -28,6 +25,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       Effect.provide(SecureRandom.layerWebCrypto),
     );
     const sql = yield* SqlClient.SqlClient;
+    const projects = yield* Projects;
     const fail = (message: string) => new TimelineError({ message });
     const protect = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
@@ -40,15 +38,6 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               }),
         ),
       );
-    const projectColumns = sql`id, title AS name, status, notes, goal_type AS "goalType",
-      goal_minutes AS "goalMinutes", weekly_goal_minutes AS "weeklyGoalMinutes", color, icon, archived`;
-    const storedProject = Schema.Struct({ ...Project.fields, archived: Schema.BooleanFromBit });
-    const projectList = SqlSchema.findAll({
-      Request: TimelineListRequest,
-      Result: storedProject,
-      execute: () =>
-        sql`SELECT ${projectColumns} FROM projects ORDER BY created_at, id`,
-    });
     const blockTimes = sql`
       start_time AS "startTime", end_time AS "endTime"`;
     const blockList = SqlSchema.findAll({
@@ -64,29 +53,6 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       Request: TimeId,
       Result: TimeId,
       execute: ({ id }) => sql`SELECT id FROM tasks WHERE id = ${id}`,
-    });
-    const labelById = SqlSchema.findOneOption({
-      Request: TimeId,
-      Result: storedProject,
-      execute: ({ id }) =>
-        sql`SELECT ${projectColumns} FROM projects WHERE id = ${id}`,
-    });
-    const archiveLabel = SqlSchema.findOneOption({
-      Request: TimeId,
-      Result: TimeId,
-      execute: ({ id }) =>
-        sql`UPDATE projects SET archived = true WHERE id = ${id} RETURNING id`,
-    });
-    const updateProject = SqlSchema.findOneOption({
-      Request: TimelineProjectUpdate,
-      Result: TimeId,
-      execute: ({ id, payload }) =>
-        sql`UPDATE projects SET title = coalesce(${payload.name ?? null}, title), notes = coalesce(${payload.notes ?? null}, notes),
-           status = coalesce(${payload.status ?? null}, status), goal_type = coalesce(${payload.goalType ?? null}, goal_type),
-           goal_minutes = coalesce(${payload.goalMinutes ?? null}, goal_minutes),
-           weekly_goal_minutes = coalesce(${payload.weeklyGoalMinutes ?? null}, weekly_goal_minutes),
-           color = coalesce(${payload.color ?? null}, color), icon = coalesce(${payload.icon ?? null}, icon)
-          WHERE id = ${id} RETURNING id`,
     });
     const overlappingBlock = SqlSchema.findOneOption({
       Request: TimelineBlockWrite,
@@ -117,47 +83,22 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       execute: ({ id }) =>
         sql`DELETE FROM time_blocks WHERE id = ${id} RETURNING id`,
     });
-    const listProjects = (input: typeof TimelineListRequest.Type) =>
-      protect(projectList(input));
-    const listLabels = (input: typeof TimelineListRequest.Type) =>
-      listProjects(input).pipe(
-        Effect.map((projects) =>
-          projects.map(({ status: _status, notes: _notes, icon: _icon, ...tracking }) => tracking),
-        ),
+    const labelError = (error: ProjectError) => new TimelineError({
+      message: error.message, cause: error.cause,
+    });
+    const listLabels = projects.list.pipe(
+      Effect.mapError(labelError),
+      Effect.map((rows) => rows.map(({ status: _status, notes: _notes, icon: _icon, ...tracking }) => tracking)),
+    );
+    const saveLabel = ({ id, payload }: { id?: string; payload: LabelPayload }) => {
+      const fields = { ...payload, goalType: payload.goalType ?? "minimum" };
+      return (id ? projects.update({ id, payload: fields }) : projects.create(fields)).pipe(
+        Effect.mapError(labelError),
       );
+    };
+    const removeLabel = (input: typeof TimeId.Type) => projects.archive(input).pipe(Effect.mapError(labelError));
     const listBlocks = (input: typeof TimeBlockListRequest.Type) =>
       protect(blockList(input));
-    const patchProject = Effect.fn("Timeline.patchProject")(function* (input: typeof TimelineProjectUpdate.Type) {
-      const updated = yield* updateProject(input);
-      if (Option.isNone(updated)) return yield* fail("Project not found.");
-    }, protect);
-    const saveProject = Effect.fn("Timeline.saveProject")(function* (input: {
-      id?: string | undefined;
-      payload: typeof ProjectWrite.Type;
-    }) {
-      const payload = yield* Schema.decodeEffect(ProjectWrite)(
-        input.payload,
-      );
-      if (input.id) {
-        yield* patchProject({ id: input.id, payload });
-      } else
-        yield* sql`INSERT INTO projects (id, title, notes, status, goal_type, goal_minutes, weekly_goal_minutes, color, icon)
-          VALUES (${yield* random.uuidV7()}, ${payload.name}, ${payload.notes ?? emptyDescription}, ${payload.status ?? "todo"},
-            ${payload.goalType}, ${payload.goalMinutes}, ${payload.weeklyGoalMinutes}, ${payload.color},
-            ${payload.icon ?? defaultProjectIcon})`;
-    }, protect);
-    const saveLabel = ({ id, payload }: { id?: string; payload: LabelPayload }) =>
-      saveProject({ id, payload: { ...payload, goalType: payload.goalType ?? "minimum" } });
-    const removeLabel = Effect.fn("Timeline.removeLabel")(
-      (input: { id: string }) =>
-        protect(
-          Effect.gen(function* () {
-              const removed = yield* archiveLabel(input);
-              if (Option.isNone(removed))
-                return yield* fail("Project not found.");
-            }),
-        ),
-    );
     const saveBlock = Effect.fn("Timeline.saveBlock")(
       (input: { id?: string; payload: BlockPayload }) =>
         protect(
@@ -180,7 +121,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               if (!input.id && referenceId === null)
                 return yield* fail("Choose a project or a task.");
               if (referenceId !== null && referenceType === "project") {
-                const label = yield* labelById({ id: referenceId });
+                const label = yield* projects.find({ id: referenceId });
                 if (Option.isNone(label))
                   return yield* fail("Choose an existing project.");
                 if (label.value.archived && !input.id)
@@ -219,7 +160,7 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
               const { referenceId, referenceType } = input;
               const clockTime = yield* Clock.currentTimeMillis;
               if (referenceType === "project") {
-                const project = yield* labelById({ id: referenceId });
+                const project = yield* projects.find({ id: referenceId });
                 if (Option.isNone(project) || project.value.archived)
                   return yield* fail("Choose an active project.");
                 if (!input.confirmMaximum) {
@@ -264,9 +205,6 @@ export class Timeline extends Context.Service<Timeline>()("Timeline", {
       protect(sql`DELETE FROM time_blocks WHERE id = ${input.id} AND end_time IS NULL`.pipe(Effect.asVoid)),
     );
     return {
-      listProjects,
-      saveProject,
-      patchProject,
       listLabels,
       listBlocks,
       saveLabel,

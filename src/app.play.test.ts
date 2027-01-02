@@ -32,8 +32,10 @@ import { BudgetImportError, NewBudgetAccount, type BudgetAccount, type BudgetPre
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
 import { CompleteHabit, CreateHabit, DeleteHabit, HabitQuery, UpdateHabit } from "@/services/habits/client";
-import { CancelTimer, CreateBlock, CreateProject, DeleteBlock, DeleteProject, StartTimer, StopTimer, TimelineQuery, UpdateBlock, UpdateProject } from "@/services/timeline/client";
+import { CancelTimer, CreateBlock, DeleteBlock, StartTimer, StopTimer, TimelineQuery, UpdateBlock } from "@/services/timeline/client";
+import { ProjectQuery, CreateProject, DeleteProject, UpdateProject } from "@/services/projects/client";
 import { TimelineError } from "@/services/timeline/schema";
+import { ProjectError } from "@/services/projects/schema";
 import { Status } from "@/lib/status";
 import { CreateWorkout, DeleteWorkout, UpdateWorkout, WorkoutQuery, WorkoutStatsQuery } from "@/services/workouts/client";
 import { LifePlannerApiClient } from "@/api-client";
@@ -374,6 +376,9 @@ const savedForm = (kind: "task" | "project" | "block", id: string | null, payloa
         [key, kind === "task" && key === "type" && value === null ? noTaskType : String(value ?? "")])),
     },
   });
+const projectMutation = fixtureMutation.pipe(Effect.map((run) => (action: Action) =>
+  run(action).pipe(Effect.asVoid, Effect.mapError(({ message }) => new ProjectError({ message }))),
+));
 const timelineMutation = fixtureMutation.pipe(Effect.map((run) => (action: Action) =>
   run(action).pipe(Effect.asVoid, Effect.mapError(({ message, maximumReached }) =>
     new TimelineError({ message, maximumReached }),
@@ -442,6 +447,9 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
       })),
     );
   })),
+  ProjectQuery.toLayer(Effect.map(Fixture, ({ state }) => () =>
+    Ref.get(state).pipe(Effect.map(({ projects }) => projects)),
+  )),
   TimelineQuery.toLayer(Effect.map(Fixture, ({ state, timelineUnavailable }) => () =>
     Ref.get(timelineUnavailable).pipe(Effect.flatMap((unavailable) =>
       unavailable ? Effect.fail(new HttpApiError.InternalServerError())
@@ -469,9 +477,9 @@ const TestServices = (accountLogoId: string | null, withSpending = false) => Lay
       Ref.get(state).pipe(Effect.map(({ tasks, days }) => [...tasks, ...days.flatMap((day) => day.tasks)])),
     ),
   ),
-  CreateProject.toLayer(Effect.map(timelineMutation, (run) => ({ payload }) => run(savedForm("project", null, payload)))),
-  UpdateProject.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id }, payload }) => run(savedForm("project", id, payload)))),
-  DeleteProject.toLayer(Effect.map(timelineMutation, (run) => ({ params: { id } }) => run(Action.Delete({ kind: "project", id })))),
+  CreateProject.toLayer(Effect.map(projectMutation, (run) => ({ payload }) => run(savedForm("project", null, payload)))),
+  UpdateProject.toLayer(Effect.map(projectMutation, (run) => ({ params: { id }, payload }) => run(savedForm("project", id, payload)))),
+  DeleteProject.toLayer(Effect.map(projectMutation, (run) => ({ params: { id } }) => run(Action.Delete({ kind: "project", id })))),
   CreateBlock.toLayer(Effect.map(timelineMutation, (run) => ({ payload }) => run(savedForm("block", null, payload)))),
   UpdateBlock.toLayer(Effect.map(timelineMutation, (run) => ({ id, payload, scope }) =>
     run(scope === undefined ? savedForm("block", id, payload) : Action.AdjustBlock({ id, payload })),

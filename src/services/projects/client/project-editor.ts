@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import type { Editor } from "@/lib/editor";
-import { ProjectUpdate, type Project } from "@/services/timeline/schema";
+import { ProjectUpdate, type Project } from "@/services/projects/schema";
 
 export const projectEditor = (project: Project): Editor => ({
   kind: "project",

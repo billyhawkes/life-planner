@@ -6,7 +6,8 @@ import { formatCalendarDay, plannerDate } from "@/lib/planner-date";
 import { AppDef, Message, type PlannerModel } from "@/planner-model";
 import { PlannerRoute } from "@/router";
 import type { Task } from "@/services/tasks/schema";
-import { blockReferenceValue, type Project } from "@/services/timeline/schema";
+import { blockReferenceValue } from "@/services/timeline/schema";
+import { type Project } from "@/services/projects/schema";
 import {
   ComboboxEmpty, ComboboxGroup, ComboboxGroupLabel, ComboboxInput, ComboboxInputGroup,
   ComboboxItem, ComboboxList,

@@ -7,6 +7,7 @@ import { HttpRouter } from "effect/http";
 import { DatabaseTest } from "@/db/test";
 import { apiRoutes, plannerServices } from "@/http";
 import { Tasks } from "@/services/tasks";
+import { Projects } from "@/services/projects";
 import { Timeline } from "@/services/timeline";
 import { adjacentDay } from "@/services/timeline/helpers";
 import { localDay } from "@/lib/planner-date";
@@ -310,7 +311,7 @@ describe("Planner HTTP", () => {
           .status,
       ).toBe(204);
       expect(
-        (yield* timeline.listProjects({})).find(({ id }) => id === projectId)
+        (yield* Context.get(services, Projects).list).find(({ id }) => id === projectId)
           ?.archived,
       ).toBe(true);
       expect((yield* tasks.get({ id: taskId }))?.projectId).toBe(projectId);

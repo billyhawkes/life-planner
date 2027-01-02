@@ -1,10 +1,10 @@
 import type { DataTableColumn } from "@krak-stack/registry/data-table/html";
 import { recordTable, statusColumn } from "@/components/record-table";
-import { projectIcon } from "@/services/timeline/client/components/project-table";
+import { projectIcon } from "@/services/projects/client/components/project-table";
 import { statusLabels } from "@/lib/status";
 import type { Html } from "effect/ui/html";
 import { TaskType, taskTypes, type Task } from "@/services/tasks/schema";
-import type { Project } from "@/services/timeline/schema";
+import type { Project } from "@/services/projects/schema";
 import { taskTypeIcons } from "@/components/record-icon";
 import { resourceColumn } from "@/components/resource-column";
 

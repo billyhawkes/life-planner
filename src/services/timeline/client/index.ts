@@ -54,18 +54,6 @@ export const RetryTimeline = Command.make("RetryTimeline", { args: TimelineQuery
 
 const invalidates = () => [TimelineQuery];
 
-export class CreateProject extends UiHttpApi.CommandService<CreateProject>()("CreateProject", {
-  ...timeline, endpoint: "createProject", invalidates,
-}) {}
-
-export class UpdateProject extends UiHttpApi.CommandService<UpdateProject>()("UpdateProject", {
-  ...timeline, endpoint: "updateProject", invalidates,
-}) {}
-
-export class DeleteProject extends UiHttpApi.CommandService<DeleteProject>()("DeleteProject", {
-  ...timeline, endpoint: "deleteProject", invalidates,
-}) {}
-
 export class CreateBlock extends UiHttpApi.CommandService<CreateBlock>()("CreateBlock", {
   ...timeline, endpoint: "createBlock", invalidates,
 }) {}
@@ -103,7 +91,6 @@ export class CancelTimer extends UiHttpApi.CommandService<CancelTimer>()("Cancel
 
 export const timelineClientLayer = Layer.mergeAll(
   TimelineQuery.layer,
-  CreateProject.layer, UpdateProject.layer, DeleteProject.layer,
   CreateBlock.layer, UpdateBlock.layer, DeleteBlock.layer,
   StartTimer.layer, StopTimer.layer, CancelTimer.layer,
 );

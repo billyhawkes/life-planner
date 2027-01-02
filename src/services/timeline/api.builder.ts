@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { HttpApiBuilder, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
+import { Projects } from "@/services/projects";
 import { Timeline } from "./index";
 import { TimelineError } from "./schema";
 
@@ -20,31 +21,12 @@ export const timelineHandler = HttpApiBuilder.group(
       .handle("readTimeline", ({ query }) =>
         Effect.gen(function* () {
           const service = yield* Timeline;
+          const projects = yield* Projects;
           return {
-            projects: yield* service.listProjects({}),
+            projects: yield* projects.list,
             blocks: yield* service.listBlocks({ runningOnly: query.scope === "running" }),
           };
         }).pipe(Effect.mapError(() => new HttpApiError.InternalServerError({}))),
-      )
-      .handle("listProjects", () =>
-        Effect.flatMap(Timeline, (service) => service.listProjects({})).pipe(
-          Effect.mapError(() => new HttpApiError.InternalServerError({})),
-        ),
-      )
-      .handle("createProject", ({ payload }) =>
-        Effect.flatMap(Timeline, (service) =>
-          service.saveProject({ payload }).pipe(Effect.mapError(timelineApiError)),
-        ),
-      )
-      .handle("updateProject", ({ params, payload }) =>
-        Effect.flatMap(Timeline, (service) =>
-          service.patchProject({ ...params, payload }).pipe(Effect.mapError(timelineApiError)),
-        ),
-      )
-      .handle("deleteProject", ({ params }) =>
-        Effect.flatMap(Timeline, (service) =>
-          service.removeLabel(params).pipe(Effect.mapError(timelineApiError)),
-        ),
       )
       .handle("createLabel", ({ payload }) =>
         Effect.flatMap(Timeline, (service) =>
@@ -88,7 +70,7 @@ export const timelineHandler = HttpApiBuilder.group(
       .handle("listLabels", () =>
         Effect.flatMap(Timeline, (service) =>
           service
-            .listLabels({})
+            .listLabels
             .pipe(
               Effect.mapError(() => new HttpApiError.InternalServerError({})),
             ),

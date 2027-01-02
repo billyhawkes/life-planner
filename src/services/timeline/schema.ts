@@ -1,72 +1,21 @@
 import { Schema } from "effect";
-import { Description, emptyDescription } from "@/lib/description";
 import { localTimestampMillis, PlannerDay } from "@/lib/planner-date";
-import { LucideIconName } from "@/lib/lucide-icon";
-import { Status } from "@/lib/status";
+import { GoalType, Project, ProjectPayload } from "@/services/projects/schema";
 
-export const GoalType = Schema.Literals(["minimum", "maximum"]).annotate({
-  identifier: "TimeGoalType",
-});
 export const LabelPayload = Schema.Struct({
   goalType: Schema.optional(GoalType),
   name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(100)),
-  goalMinutes: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ minimum: 0, maximum: 1440 }),
-  ),
-  weeklyGoalMinutes: Schema.Number.check(
-    Schema.isInt(),
-    Schema.isBetween({ minimum: 0, maximum: 10080 }),
-  ),
-  color: Schema.String.check(Schema.isPattern(/^#[0-9a-fA-F]{6}$/)),
+  goalMinutes: ProjectPayload.fields.goalMinutes,
+  weeklyGoalMinutes: ProjectPayload.fields.weeklyGoalMinutes,
+  color: ProjectPayload.fields.color,
 }).annotate({ identifier: "TimeLabelPayload" });
 export const TimeLabel = Schema.Struct({
   id: Schema.String,
   ...LabelPayload.fields,
-  name: Schema.String.check(Schema.isPattern(/\S/), Schema.isMaxLength(200)),
+  name: ProjectPayload.fields.name,
   goalType: GoalType,
   archived: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeLabel" });
-export const defaultProjectColor = "#327b68";
-export const defaultProjectIcon = "folder-open";
-const ProjectSettings = Schema.Struct({
-  goalType: GoalType,
-  goalMinutes: LabelPayload.fields.goalMinutes,
-  weeklyGoalMinutes: LabelPayload.fields.weeklyGoalMinutes,
-  color: LabelPayload.fields.color,
-  icon: Schema.optionalKey(LucideIconName),
-}).annotate({ identifier: "ProjectSettings" });
-export const ProjectPayload = Schema.Struct({
-  name: TimeLabel.fields.name,
-  status: Status,
-  notes: Description,
-  ...ProjectSettings.fields,
-}).annotate({ identifier: "ProjectPayload" });
-export const Project = Schema.Struct({
-  id: Schema.String,
-  ...ProjectPayload.fields,
-  icon: LucideIconName,
-  archived: Schema.Boolean,
-}).annotate({ identifier: "Project" });
-export type Project = typeof Project.Type;
-export type ProjectPayload = typeof ProjectPayload.Type;
-export const ProjectUpdate = Schema.Struct({
-  name: Schema.optionalKey(ProjectPayload.fields.name),
-  status: Schema.optionalKey(Status),
-  notes: Schema.optionalKey(ProjectPayload.fields.notes),
-  goalType: Schema.optionalKey(GoalType),
-  goalMinutes: Schema.optionalKey(ProjectPayload.fields.goalMinutes),
-  weeklyGoalMinutes: Schema.optionalKey(ProjectPayload.fields.weeklyGoalMinutes),
-  color: Schema.optionalKey(LabelPayload.fields.color),
-  icon: ProjectPayload.fields.icon,
-}).annotate({ identifier: "ProjectUpdate" });
-// Legacy time-label writes can change tracking fields without overwriting
-// the project's status or notes.
-export const ProjectWrite = Schema.Struct({
-  ...ProjectPayload.fields,
-  notes: Schema.optionalKey(ProjectPayload.fields.notes),
-  status: Schema.optionalKey(Status),
-}).annotate({ identifier: "ProjectWrite" });
 export const TimelineTimestamp = Schema.String.check(
   Schema.makeFilter(
     (value) =>
@@ -124,10 +73,6 @@ export const TimelineData = Schema.Struct({
 export const TimeBlockListRequest = Schema.Struct({
   runningOnly: Schema.optional(Schema.Boolean),
 }).annotate({ identifier: "TimeBlockListRequest" });
-export const TimelineProjectUpdate = Schema.Struct({
-  id: Schema.String,
-  payload: ProjectUpdate,
-}).annotate({ identifier: "TimelineProjectUpdate" });
 export const TimelineBlockWrite = Schema.Struct({
   id: Schema.String,
   payload: BlockPayload,
@@ -147,22 +92,6 @@ export class TimelineError extends Schema.TaggedError<TimelineError, { readonly 
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
-const projectSettingsFields = (values: Readonly<Record<string, string>>) => ({
-  goalType: values.goalType ?? "minimum",
-  goalMinutes: Number(values.goalMinutes ?? "0"),
-  weeklyGoalMinutes: Number(values.weeklyGoalMinutes ?? "0"),
-  color: values.color || defaultProjectColor,
-  ...(values.icon === undefined ? {} : { icon: values.icon }),
-});
-export const decodeProjectForm = (values: Readonly<Record<string, string>>) =>
-  Schema.decodeUnknownEffect(ProjectPayload)({
-    ...projectSettingsFields(values),
-    name: values.name?.trim(),
-    status: values.status ?? "todo",
-    notes: values.notes || emptyDescription,
-  });
-export const decodeProjectSettings = (values: Readonly<Record<string, string>>) =>
-  Schema.decodeUnknownOption(ProjectSettings)(projectSettingsFields(values));
 export const blockReferenceValue = (type: string | null, id: string | null) =>
   type && id ? `${type}:${id}` : "";
 export const decodeBlockForm = (values: Record<string, string>) => {

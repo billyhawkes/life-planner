@@ -1,13 +1,13 @@
-import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { ProjectSettings } from "@/services/projects/client/project-settings";
 import { Command, Component, Mount } from "effect/ui";
 import { Clock, Effect, Option, Schema } from "effect";
-import { UpdateProject } from "@/services/timeline/client";
+import { UpdateProject } from "@/services/projects/client";
 import { UpdateTask } from "@/services/tasks/client";
 import { UpdateNote } from "@/services/notes/client";
 import { recordKey } from "@/lib/editor";
 import { decodeNoteChanges } from "@/services/notes/client/changes";
 import { decodeTaskChanges } from "@/services/tasks/client/editor";
-import { decodeProjectChanges, isProjectDetail } from "@/services/timeline/client/project-editor";
+import { decodeProjectChanges, isProjectDetail } from "@/services/projects/client/project-editor";
 import { AutosaveDraft, Message, timedAutosaveResult, type PlannerUpdates } from "@/planner-model";
 
 export const WarnBeforeLeaving = Mount.make(

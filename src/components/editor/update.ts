@@ -1,4 +1,4 @@
-import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { ProjectSettings } from "@/services/projects/client/project-settings";
 import { Command, Router } from "effect/ui";
 import { recordKey } from "@/lib/editor";
 import { PlannerRoute } from "@/router";

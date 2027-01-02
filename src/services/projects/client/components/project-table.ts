@@ -1,6 +1,6 @@
 import { FolderOpen } from "@krak-stack/registry/lucide-effect";
 import type { Html } from "effect/ui/html";
-import type { Project } from "@/services/timeline/schema";
+import type { Project } from "@/services/projects/schema";
 import { localLucideIcon } from "@/components/record-icon";
 import { resourceColumn } from "@/components/resource-column";
 import { descriptionPreview } from "@/components/rich-text-description";

@@ -2,7 +2,7 @@ import { AlertDialog } from "effect/ui/kit";
 import type { View } from "effect/ui";
 import type { NoteQuery } from "@/services/notes/client";
 import { taskEditor } from "@/services/tasks/client/editor";
-import { projectEditor } from "@/services/timeline/client/project-editor";
+import { projectEditor } from "@/services/projects/client/project-editor";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
 import {
   AlertDialogBackdrop,

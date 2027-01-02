@@ -1,4 +1,4 @@
-import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { ProjectSettings } from "@/services/projects/client/project-settings";
 import { richTextFromString } from "@krak-stack/registry/rich-text/model";
 import { encodeDescription, emptyDescription } from "@/lib/description";
 import { BudgetIntake } from "@/services/budgets/client/intake";
@@ -38,12 +38,12 @@ import { taskPage } from "@/routes/tasks/page";
 import { projectPage } from "@/routes/projects/page";
 import { dashboardPage } from "@/routes/dashboard/page";
 import { TasksView } from "@/services/tasks/client/components/view";
-import { ProjectsView } from "@/services/timeline/client/components/projects";
+import { ProjectsView } from "@/services/projects/client/components/projects";
 import { notePage } from "@/routes/notes/page";
 import { assetsPage } from "@/routes/assets/page";
 import { budgetUpdates } from "@/services/budgets/client/update";
 import { noteUpdates } from "@/services/notes/client/update";
-import { projectSettingsOnRoute, projectUpdates } from "@/services/timeline/client/project-update";
+import { projectSettingsOnRoute, projectUpdates } from "@/services/projects/client/project-update";
 
 const Planner = AppDef.make({
   init: ({ props }) => ({

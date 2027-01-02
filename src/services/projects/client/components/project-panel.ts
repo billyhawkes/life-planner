@@ -1,9 +1,9 @@
-import { projectEditor } from "@/services/timeline/client/project-editor";
+import { projectEditor } from "@/services/projects/client/project-editor";
 import { Progress } from "effect/ui/kit";
 import { FolderOpen } from "@krak-stack/registry/lucide-effect";
 import { ProgressIndicator, ProgressRoot, ProgressTrack } from "@/components/effectcn/progress";
 import type { Html } from "effect/ui/html";
-import { type Project } from "@/services/timeline/schema";
+import { type Project } from "@/services/projects/schema";
 import { blockMinutes, duration, weeklyMinutes } from "@/services/timeline/helpers";
 import { formatNumber } from "@/lib/format-number";
 import { panel } from "@/components/panel";

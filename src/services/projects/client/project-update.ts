@@ -1,7 +1,7 @@
-import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { ProjectSettings } from "@/services/projects/client/project-settings";
 import { Command } from "effect/ui";
-import { UpdateProject } from "@/services/timeline/client";
-import { decodeProjectSettings, TimelineError } from "@/services/timeline/schema";
+import { UpdateProject } from "@/services/projects/client";
+import { decodeProjectSettings, ProjectError } from "@/services/projects/schema";
 import { Message, type PlannerModel, type PlannerUpdates } from "@/planner-model";
 import type { PlannerRoute } from "@/router";
 import { isProjectDetail } from "./project-editor";
@@ -30,7 +30,7 @@ export const projectUpdates = {
           onSuccess: () => Message.ProjectSettingsSaved({ id }),
           onFailure: (error) =>
             Message.SaveFailed({
-              message: error instanceof TimelineError ? error.message : "Could not save project settings. Try again.",
+              message: error instanceof ProjectError ? error.message : "Could not save project settings. Try again.",
             }),
         }),
       ),

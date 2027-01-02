@@ -3,18 +3,10 @@ import { Command, Component, Router } from "effect/ui";
 import { InsertReference, type Reference } from "./reference";
 import { Effect } from "effect";
 import { plannerDate } from "@/lib/planner-date";
-import {
-  CancelTimer,
-  CreateBlock,
-  CreateProject,
-  DeleteBlock,
-  DeleteProject,
-  StartTimer,
-  StopTimer,
-  UpdateBlock,
-  UpdateProject,
-} from "@/services/timeline/client";
-import { decodeBlockForm, decodeProjectForm, TimelineError } from "@/services/timeline/schema";
+import { CancelTimer, CreateBlock, DeleteBlock, StartTimer, StopTimer, UpdateBlock } from "@/services/timeline/client";
+import { CreateProject, DeleteProject, UpdateProject } from "@/services/projects/client";
+import { decodeBlockForm, TimelineError } from "@/services/timeline/schema";
+import { decodeProjectForm, ProjectError } from "@/services/projects/schema";
 import { CreateTask, DeleteTask, UpdateTask } from "@/services/tasks/client";
 import { decodeTaskForm } from "@/services/tasks/schema";
 import { CreateNote, DeleteNote } from "@/services/notes/client";
@@ -40,7 +32,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
   const result = Command.match({
     onSuccess: () => (isTimer ? Message.TimerSaved() : succeeded("")),
     onFailure: (error: unknown) =>
-      error instanceof TimelineError
+      error instanceof ProjectError ? failed(error.message) : error instanceof TimelineError
         ? action._tag === "Start" && !action.confirmMaximum && error.maximumReached
           ? Message.TimerLimitReached({ target: action, message: error.message })
           : failed(error.message)
@@ -130,7 +122,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
               onSuccess: () => Message.Saved({ notice: "", deletedRecord: { kind: "project", id: action.id } }),
               onFailure: (error) =>
                 failed(
-                  error instanceof TimelineError
+                  error instanceof ProjectError
                     ? error.message
                     : "The project could not be deleted. Please try again.",
                 ),

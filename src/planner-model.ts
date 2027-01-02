@@ -1,4 +1,4 @@
-import { ProjectSettings } from "@/services/timeline/client/project-settings";
+import { ProjectSettings } from "@/services/projects/client/project-settings";
 import { BudgetIntake } from "@/services/budgets/client/intake";
 import { BudgetCreateKind } from "@/services/budgets/client";
 import { workoutScheduleFor } from "@/services/workouts/client/queries";
