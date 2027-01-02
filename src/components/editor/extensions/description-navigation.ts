@@ -4,6 +4,31 @@ import { Selection, type EditorState } from "@tiptap/pm/state";
 export const atDescriptionStart = ({ selection, doc }: EditorState) =>
   selection.empty && selection.eq(Selection.atStart(doc));
 
+export const prependTitleLine = (state: EditorState, text: string) => {
+  const { schema, doc, tr } = state;
+  const line = schema.node("paragraph", null, text ? schema.text(text) : undefined);
+  const empty = doc.childCount === 1 && doc.firstChild?.eq(schema.node("paragraph"));
+  tr.replaceWith(0, empty ? doc.content.size : 0, line);
+  return tr.setSelection(Selection.atStart(tr.doc)).setMeta("addToHistory", false);
+};
+
+export const joinTitleLine = (state: EditorState, capacity: number) => {
+  const line = state.doc.firstChild;
+  if (!atDescriptionStart(state) || line?.type.name !== "paragraph") return;
+  const text = line.firstChild;
+  if (!text?.isText || text.marks.length || text.nodeSize > capacity || /[\r\n]/.test(text.textContent)) return;
+  const next = line.maybeChild(1);
+  if (next && next.type.name !== "hardBreak") return;
+  const tr = next ? state.tr.delete(1, 1 + text.nodeSize + next.nodeSize) : state.tr.deleteRange(0, line.nodeSize);
+  return { text: text.textContent, tr: tr.setMeta("addToHistory", false) };
+};
+
+export const updateTitle = (title: HTMLInputElement, value: string) => {
+  if (title.value === value) return;
+  title.value = value;
+  title.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
 export const deleteEmptyLine = (state: EditorState) => {
   const { $from } = state.selection;
   if (!isAtStartOfNode(state) || !$from.parent.isTextblock) return;
@@ -29,11 +54,14 @@ export const DescriptionNavigationExtension = Extension.create({
         const title = editor.view.dom.closest("[data-description-fields]")?.querySelector<HTMLInputElement>("[data-editor-title]");
         if (!title || title.disabled) return false;
         const toTitle = atDescriptionStart(editor.state);
-        const deletion = deleteEmptyLine(editor.state);
+        const caret = title.value.length;
+        const join = joinTitleLine(editor.state, title.maxLength - caret);
+        const deletion = join?.tr ?? deleteEmptyLine(editor.state);
         if (deletion) editor.view.dispatch(deletion);
         if (toTitle) {
           title.focus();
-          title.setSelectionRange(title.value.length, title.value.length);
+          if (join) updateTitle(title, title.value + join.text);
+          title.setSelectionRange(caret, caret);
         }
         return toTitle || !!deletion;
       },

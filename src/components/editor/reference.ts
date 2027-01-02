@@ -2,7 +2,7 @@ import type { Editor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Command, Mount } from "effect/ui";
 import { Reference, referenceNodeName } from "@/lib/description";
-import { atDescriptionStart } from "./extensions/description-navigation";
+import { atDescriptionStart, prependTitleLine, updateTitle } from "./extensions/description-navigation";
 import { bindReferenceSearch, type ReferenceServices } from "./reference-search";
 
 export { Reference };
@@ -60,7 +60,13 @@ export const DescriptionInteractions = Mount.makeStream(
       if (title.disabled || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       if (event.target === title && event.key === "Enter") {
         event.preventDefault();
-        currentEditor()?.commands.focus("start");
+        const editor = currentEditor();
+        if (!editor?.isEditable) return;
+        const start = title.selectionStart ?? title.value.length;
+        const rest = title.value.slice(title.selectionEnd ?? start);
+        editor.view.dispatch(prependTitleLine(editor.state, rest));
+        updateTitle(title, title.value.slice(0, start));
+        editor.commands.focus("start");
       }
       // A held Backspace must never carry over into the title.
       if (event.key === "Backspace" && event.repeat) {

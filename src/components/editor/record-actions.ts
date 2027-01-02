@@ -1,4 +1,3 @@
-import { workoutScheduleFor } from "@/services/workouts/client/queries";
 import { Command, Component, Router } from "effect/ui";
 import { InsertReference, type Reference } from "./reference";
 import { Effect } from "effect";
@@ -48,6 +47,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
       switch (kind) {
         case "task":
           return id ? undefined : save(decodeTaskForm(fields), (payload) => CreateTask.make({ payload }).pipe(
+            Command.afterRefetch("5 seconds"),
             Command.match({
               onSuccess: ({ id, title }) => Message.Saved({ notice: "", reference: { kind: "task", id, label: title } }),
               onFailure: () => failed("The task could not be saved. Please try again."),
@@ -58,6 +58,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
             ? undefined
             : save(decodeNoteForm(fields), (payload) =>
                 CreateNote.make({ payload }).pipe(
+                  Command.afterRefetch("5 seconds"),
                   Command.match({
                     onSuccess: ({ id }) => Message.NoteCreated({ id }),
                     onFailure: () => failed("The note could not be saved. Please try again."),
@@ -68,7 +69,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
           return save(decodeHabitForm(fields), (payload) =>
             id
               ? UpdateHabit.make({ params: { id }, payload }).pipe(result)
-              : CreateHabit.make({ payload }).pipe(result),
+              : CreateHabit.make({ payload }).pipe(Command.afterRefetch("5 seconds"), result),
           );
         case "workout":
           return save(decodeWorkoutForm(fields), (payload) =>
@@ -81,17 +82,18 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
                     notes: payload.notes ?? null,
                   },
                 }).pipe(result)
-              : CreateWorkout.make({ payload }).pipe(result),
+              : CreateWorkout.make({ payload }).pipe(Command.afterRefetch("5 seconds"), result),
           );
         case "project":
           return save(decodeProjectForm(fields), (payload) =>
             id
               ? UpdateProject.make({ params: { id }, payload }).pipe(result)
-              : CreateProject.make({ payload }).pipe(result),
+              : CreateProject.make({ payload }).pipe(Command.afterRefetch("5 seconds"), result),
           );
         case "block":
           return save(decodeBlockForm(fields), (payload) =>
-            id ? UpdateBlock.make({ id, payload }).pipe(result) : CreateBlock.make({ payload }).pipe(result),
+            id ? UpdateBlock.make({ id, payload }).pipe(result)
+              : CreateBlock.make({ payload }).pipe(Command.afterRefetch("5 seconds"), result),
           );
       }
     }
@@ -147,7 +149,6 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
       return UpdateWorkout.make({
         id: action.id,
         payload: action.payload,
-        schedule: workoutScheduleFor(route, today),
         moveTo: action.moveTo,
       }).pipe(result);
     case "AdjustBlock":
@@ -158,7 +159,7 @@ const mutate = (action: Action, route: PlannerRoute, today: string, key?: string
       }).pipe(result);
     case "Start": {
       const { _tag, ...payload } = action;
-      return StartTimer.make({ payload }).pipe(result);
+      return StartTimer.make({ payload }).pipe(Command.afterRefetch("5 seconds"), result);
     }
     case "Stop":
       return StopTimer.make({ params: { id: action.id } }).pipe(result);
@@ -198,6 +199,7 @@ export const recordUpdates = {
     }
     return $.evolve({
       busy: true,
+      editorClosing: $.model.editorClosing || (action._tag === "Save" && !!$.model.editor && !$.model.textTask),
       openMenu: null,
       error: "",
       notice: "",
@@ -260,25 +262,34 @@ export const recordUpdates = {
     )
       return $.model;
     const command = mutate(target, $.model.route, plannerDate($.model.now, $.model.timeZone));
-    return command ? $.evolve({ busy: true, error: "" }).run(command) : $.model;
+    return command ? $.evolve({
+      busy: true, error: "", confirmationClosing: true,
+      editorClosing: target._tag === "Delete" && $.model.confirmationInEditor,
+    }).run(command) : $.model;
   },
   TimerSaved: ($) =>
     $.evolve({
       busy: false,
-      confirmationClosing: $.model.timerPrompt !== null,
+      timerPrompt: null, confirmationClosing: false, confirmationInEditor: false,
       error: "",
     }),
   Saved: ($, { notice, deletedRecord, reference }) => {
     const { taskSource, textTask } = $.model;
     if (reference && taskSource) return $.evolve({
-      busy: false, textTask: null, taskSource: null, editorClosing: !textTask, error: "", notice,
+      busy: false, textTask: null, taskSource: null, editorClosing: false, error: "", notice,
+      editor: textTask ? $.model.editor : null,
     }).run(insertReference(taskSource, reference));
+    const { editorParents, editorClosing } = $.model;
     const next = $.evolve({
       busy: false,
-      editorClosing: $.model.editor !== null,
-      confirmationClosing: !!($.model.deleteTarget || $.model.timerPrompt),
+      editorClosing: !editorClosing && $.model.editor !== null,
+      deleteTarget: null, confirmationClosing: false, confirmationInEditor: false,
       error: "",
       notice,
+      ...(editorClosing ? {
+        ...(editorParents.at(-1) ?? { editor: null }),
+        editorParents: editorParents.slice(0, -1),
+      } : {}),
       autosaves:
         deletedRecord === undefined
           ? $.model.autosaves
@@ -299,6 +310,8 @@ export const recordUpdates = {
   SaveFailed: ($, { message }) =>
     $.evolve({
       busy: false,
+      editorClosing: false,
+      confirmationClosing: false,
       error: message,
     }),
 } satisfies PlannerUpdates;

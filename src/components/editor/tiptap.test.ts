@@ -3,7 +3,7 @@ import { Editor, getSchema } from "@tiptap/core";
 import { EditorState, NodeSelection, PluginKey, TextSelection } from "@tiptap/pm/state";
 import Mention from "@tiptap/extension-mention";
 import StarterKit from "@tiptap/starter-kit";
-import { atDescriptionStart, deleteEmptyLine } from "./extensions/description-navigation";
+import { atDescriptionStart, deleteEmptyLine, joinTitleLine, prependTitleLine } from "./extensions/description-navigation";
 import { taskText } from "./extensions/task-capture";
 import { canTriggerReference } from "./extensions/reference-suggestion";
 import { ReferenceExtension } from "./extensions/reference";
@@ -92,6 +92,27 @@ it("only transfers Backspace at a collapsed cursor at the start of the whole doc
   expect(atDescriptionStart(EditorState.create({ schema }))).toBe(true);
   expect(deleteEmptyLine(start)).toBeUndefined();
   expect(deleteEmptyLine(EditorState.create({ schema }))).toBeUndefined();
+});
+
+it("adds a line above existing notes and reuses the empty document's paragraph", () => {
+  const state = EditorState.create({ doc: schema.node("doc", null, paragraph) });
+  const tr = prependTitleLine(state, "");
+  expect(tr.doc.eq(schema.node("doc", null, [blank, paragraph]))).toBe(true);
+  expect(tr.selection.from).toBe(1);
+  const split = prependTitleLine(EditorState.create({ schema }), "One");
+  expect(split.doc.eq(state.doc)).toBe(true);
+  expect(joinTitleLine(EditorState.create({ doc: split.doc }), 3)?.tr.doc.eq(schema.node("doc", null, blank))).toBe(true);
+});
+
+it("joins only the first plain line that fits in the title", () => {
+  const state = EditorState.create({ doc: schema.node("doc", null, paragraph) });
+  const split = state.apply(prependTitleLine(state, "Two"));
+  expect(joinTitleLine(split, 2)).toBeUndefined();
+  const join = joinTitleLine(split, 3);
+  expect(join?.text).toBe("Two");
+  expect(join?.tr.doc.eq(state.doc)).toBe(true);
+  const rich = schema.node("paragraph", null, [schema.text("See "), budget]);
+  expect(joinTitleLine(EditorState.create({ doc: schema.node("doc", null, rich) }), 200)).toBeUndefined();
 });
 
 it("removes just the first blank line before returning to the title", () => {

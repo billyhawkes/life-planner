@@ -230,7 +230,7 @@ export const BudgetImportView = Html.component({
       if (account._tag === "None")
         return $.evolve({ error: "Enter a valid account name and, if provided, an HTTP or HTTPS URL." });
       const onSuccess = (account: typeof BudgetAccount.Type) => Message.AccountSaved({ accountId: account.id });
-      const next = $.evolve({ busy: true, error: "" });
+      const next = $.evolve({ busy: true, error: "", statementOpen: false });
       return draft.id
         ? next.run(UpdateBudgetAccount.make({ accountId: draft.id, details: account.value }).pipe(Command.match({
           onSuccess,
@@ -239,7 +239,7 @@ export const BudgetImportView = Html.component({
               : budgetError(error, "Could not save the account. Try again."),
           }),
         })))
-        : next.run(CreateBudgetAccount.make({ payload: account.value }).pipe(Command.match({
+        : next.run(CreateBudgetAccount.make({ payload: account.value }).pipe(Command.afterRefetch("5 seconds"), Command.match({
           onSuccess,
           onFailure: (error) => Message.Failed({
             error: budgetError(error, "Could not save the account. Try again."),
@@ -251,7 +251,7 @@ export const BudgetImportView = Html.component({
       const showAccounts = !edited && $.props.search !== null && !$.props.review;
       const next = $.evolve({
         accountId: edited ? $.model.accountId : accountId, busy: false,
-        statementOpen: false, statementClosing: true,
+        statementOpen: false, statementClosing: false, accountDraft: null, accountOnly: false,
         notice: !edited && !showAccounts ? "Account added." : "",
       });
       return !showAccounts ? next : next.run(Router.patchSearch(
@@ -300,7 +300,7 @@ export const BudgetImportView = Html.component({
       $.model.accountId === request.accountId && $.model.assetId === request.assetId
       ? $.evolve({ busy: false, restoring: false, error })
       : $.model,
-    Failed: ($, { error }) => $.evolve({ busy: false, error }),
+    Failed: ($, { error }) => $.evolve({ busy: false, error, statementOpen: !!$.model.accountDraft || $.model.statementOpen }),
     Selection: ($, { ids }) => {
       const preview = $.model.preview;
       if (!preview || $.model.busy) return $.model;
@@ -505,7 +505,8 @@ export const BudgetImportView = Html.component({
        model.notice && h.p.attr("role", "status").children(model.notice),
        h.props.review && [
        !model.statementOpen && !model.statementClosing && model.error && h.p.attr("role", "alert").children(model.error),
-      !model.statementOpen && model.busy && h.p.attr("role", "status").children(model.restoring ? "Reading statement…" : "Saving transactions…"),
+      !model.statementOpen && model.busy && h.p.attr("role", "status").children(
+        model.accountDraft ? "Saving account…" : model.restoring ? "Reading statement…" : "Saving transactions…"),
           preview && h.div.class("grid min-w-0 gap-3").children(
                h.p.class("text-sm").children(`Review ${preview.rows.length} extracted rows for ${accounts.find(({ id }) => id === preview.accountId)?.name ?? preview.account}. By default, duplicates are skipped unless the import fills in a missing type or category without changing what's already set. To change how a duplicate is handled, use Actions → Edit → Save to.`),
              statementTable(h, preview, {

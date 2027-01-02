@@ -66,7 +66,7 @@ export const editorUpdates = {
   },
   // Closing only changes `open`; keep the dialog's payload until it exits.
   EditorExited: ($) => {
-    if (!$.model.editorClosing) return $.model;
+    if (!$.model.editorClosing || $.model.busy) return $.model;
     const parents = $.model.editorParents;
     const parent = parents.at(-1);
     return $.evolve({
@@ -80,7 +80,7 @@ export const editorUpdates = {
       ? $.model
       : $.evolve({ confirmationClosing: true, openMenu: null, error: "" }),
   ConfirmationExited: ($) =>
-    $.model.confirmationClosing
+    $.model.confirmationClosing && !$.model.busy
       ? $.evolve({
           deleteTarget: null,
           timerPrompt: null,

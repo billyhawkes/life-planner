@@ -181,7 +181,7 @@ const editorLayer = AppDef.fragment(
     return {
       dialog: modal(h, {
         // Keep the parent mounted until its nested dialog finishes exiting.
-        open: editor !== null && (!model.editorClosing || model.confirmationInEditor),
+        open: editor !== null && (!model.editorClosing || (model.confirmationInEditor && !model.confirmationClosing)),
         nestedDialogs: [
           model.confirmationInEditor && confirmation,
           !textTask && child,
@@ -191,7 +191,7 @@ const editorLayer = AppDef.fragment(
             title: "Add task",
             hideTitle: true,
             size: "lg",
-            open: true,
+            open: !model.busy,
             busy: model.busy,
             close: Message.CloseTextTask(),
             exited: Message.CloseTextTask(),

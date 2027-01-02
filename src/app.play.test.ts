@@ -767,9 +767,7 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
         yield* play.click(deleteNote);
         yield* play.click(Locator.inside(confirmation, button("Delete permanently")));
         expect(router.location().url).toBe("/");
-        // TestHost doesn't run the browser's transition mounts.
-        yield* play.expect(editNote).toExist();
-        play.root.send({ _tag: "ConfirmationExited" });
+        yield* play.expect(confirmation).toBeAbsent();
         yield* play.expect(editNote).toBeAbsent();
        yield* play.expect(Locator.inside(notesPanel, button("Tuesday plans"))).toBeAbsent();
     }),
@@ -1640,6 +1638,7 @@ const CommandTestClient = Layer.effect(
             ...state,
             writes: state.writes + 1,
           }));
+          yield* Effect.sleep("1 second");
           return writes === 1 ? response({}, 500) : response(task);
         }
         return response({}, 404);
@@ -1669,7 +1668,7 @@ it.layer(
     ).toBe(false);
   });
 
-  it.effect("refreshes only tasks after creating a task", () =>
+  it.effect("shows a new task immediately, restores the draft on failure and refreshes only tasks", () =>
     Effect.gen(function* () {
       const play = yield* playApp;
       const traffic = yield* MutationTraffic;
@@ -1687,12 +1686,20 @@ it.layer(
       );
       yield* play.click(create);
       yield* play.click(option("New task"));
+      yield* play.type(Locator.inside(dialog("Add task"), HtmlLocator.label("Title")), "Draft agenda");
       yield* submit;
+      yield* play.expect(dialog("Add task")).toBeAbsent();
+      yield* play.expect(button("Draft agenda")).toExist();
+      yield* TestClock.adjust("1 second");
+      yield* play.expect(button("Draft agenda")).toBeAbsent();
+      yield* play.expect(Locator.inside(dialog("Add task"), HtmlLocator.label("Title"))).toHaveValue("Draft agenda");
       yield* play.expect(Locator.inside(dialog("Add task"), HtmlLocator.role("alert"))).toBeAbsent();
       yield* play.click(button("Task not saved"));
       yield* play.expect(HtmlLocator.role("tooltip")).toHaveText(/could not be saved/);
       expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, writes: 1 });
       yield* submit;
+      yield* play.expect(button("Draft agenda")).toExist();
+      yield* TestClock.adjust("1 second");
       yield* play.expect(button("Draft agenda")).toExist();
       expect(yield* Ref.get(traffic)).toMatchObject({ timelineReads: 1, writes: 2 });
     }),

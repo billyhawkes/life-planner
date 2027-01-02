@@ -31,6 +31,10 @@ export class BudgetAccounts extends UiHttpApi.QueryService<BudgetAccounts>()("Bu
 export class CreateBudgetAccount extends UiHttpApi.CommandService<CreateBudgetAccount>()("CreateBudgetAccount", {
   ...budgets, endpoint: "createAccount",
   invalidates: () => [BudgetAccounts],
+  optimistic: ({ payload }) => {
+    const account = { ...payload, id: crypto.randomUUID() };
+    return [BudgetAccounts.patch({}, (accounts) => [...accounts, account])];
+  },
 }) {}
 
 export class UpdateBudgetAccount extends UiHttpApi.CommandService<UpdateBudgetAccount>()("UpdateBudgetAccount", {

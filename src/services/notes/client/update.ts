@@ -12,18 +12,23 @@ export const noteUpdates = {
     const next = $.evolve({
       busy: false,
       notice: "Note saved.",
-      editorClosing: $.model.editor?.kind === "note" || $.model.editorClosing,
+      editorClosing: false,
+      ...($.model.editor?.kind === "note" ? { editor: null } : {}),
     });
     return route._tag === "note" && route.params.id === newNoteId
       ? next.run(Router.replace(PlannerRoute, PlannerRoute.note({ params: { id } })).pipe(Command.asNoop))
       : next;
   },
   NoteDeleted: ($, { id }) => {
-    const { route, editor, editorClosing } = $.model;
+    const { route, editor, editorParents } = $.model;
     const next = $.evolve({
       busy: false,
-      editorClosing: editorClosing || (editor?.kind === "note" && editor.id === id),
-      confirmationClosing: true,
+      editorClosing: false,
+      deleteTarget: null, confirmationClosing: false, confirmationInEditor: false,
+      ...(editor?.kind === "note" && editor.id === id ? {
+        ...(editorParents.at(-1) ?? { editor: null }),
+        editorParents: editorParents.slice(0, -1),
+      } : {}),
       notice: "Note deleted.",
       autosaves: withoutAutosave($.model.autosaves, recordKey("note", id)),
     });

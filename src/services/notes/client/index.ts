@@ -21,6 +21,10 @@ const invalidates = () => [NoteQuery];
 
 export class CreateNote extends UiHttpApi.CommandService<CreateNote>()("CreateNote", {
   ...target, endpoint: "createNote", invalidates,
+  optimistic: ({ payload }) => {
+    const note = { ...payload, id: crypto.randomUUID() };
+    return [NoteQuery.patch({}, (notes) => [...notes, note].sort((a, b) => a.name.localeCompare(b.name)))];
+  },
 }) {}
 
 export class UpdateNote extends UiHttpApi.CommandService<UpdateNote>()("UpdateNote", {
@@ -36,6 +40,9 @@ export class UpdateNote extends UiHttpApi.CommandService<UpdateNote>()("UpdateNo
 
 export class DeleteNote extends UiHttpApi.CommandService<DeleteNote>()("DeleteNote", {
   ...target, endpoint: "deleteNote", invalidates,
+  optimistic: ({ params: { id } }) => [
+    NoteQuery.patch({}, (notes) => notes.filter((note) => note.id !== id)),
+  ],
 }) {}
 
 export const noteClientLayer = Layer.mergeAll(NoteQuery.layer, CreateNote.layer, UpdateNote.layer, DeleteNote.layer);

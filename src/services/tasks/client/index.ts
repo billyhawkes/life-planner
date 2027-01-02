@@ -1,4 +1,5 @@
-import { Effect, Layer } from "effect";
+import { DateTime, Effect, Layer } from "effect";
+import { localDay } from "@/lib/planner-date";
 import { Command, Component, UiHttpApi } from "effect/ui";
 import { LifePlannerApi } from "@/api";
 import { LifePlannerApiClient } from "@/api-client";
@@ -24,6 +25,15 @@ const invalidates = () => [TaskQuery];
 
 export class CreateTask extends UiHttpApi.CommandService<CreateTask>()("CreateTask", {
   ...taskEndpoint, endpoint: "createTask", invalidates,
+  optimistic: ({ payload }) => {
+    const status = payload.status ?? "todo";
+    const task = {
+      ...payload, id: crypto.randomUUID(), status,
+      date: payload.date ?? (status === "done" ? localDay(DateTime.nowUnsafe()) : null),
+      projectId: payload.projectId ?? null, type: payload.type ?? null,
+    };
+    return [TaskQuery.patch({}, (tasks) => [...tasks, task])];
+  },
 }) {}
 
 export class UpdateTask extends UiHttpApi.CommandService<UpdateTask>()("UpdateTask", {
@@ -49,6 +59,14 @@ export class UpdateTask extends UiHttpApi.CommandService<UpdateTask>()("UpdateTa
 
 export class DeleteTask extends UiHttpApi.CommandService<DeleteTask>()("DeleteTask", {
   ...taskEndpoint, endpoint: "deleteTask", invalidates: () => [TaskQuery, TimelineQuery],
+  optimistic: ({ params: { id } }) => [
+    TaskQuery.patch({}, (tasks) => tasks.filter((task) => task.id !== id)),
+    TimelineQuery.patchAll((data) => ({
+      ...data,
+      blocks: data.blocks.map((block) => block.referenceType === "task" && block.referenceId === id
+        ? { ...block, referenceId: null, referenceType: null } : block),
+    })),
+  ],
 }) {}
 
 export const taskClientLayer = Layer.mergeAll(TaskQuery.layer, CreateTask.layer, UpdateTask.layer, DeleteTask.layer);
