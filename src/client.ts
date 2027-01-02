@@ -3,7 +3,6 @@ import { assetLibraryLayer } from "@krak-stack/registry/assets/commands";
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { LifePlannerApiClient } from "@/api-client";
-import { RenamePlannerAsset } from "@/services/assets/client";
 import { budgetClientLayer, BudgetIntakeLive } from "@/services/budgets/client";
 import { habitClientLayer } from "@/services/habits/client";
 import { taskClientLayer } from "@/services/tasks/client";
@@ -26,7 +25,6 @@ export const PlannerServices = Layer.mergeAll(
 export const browserServices = (baseUrl: string) =>
   Layer.mergeAll(
     PlannerServices,
-    RenamePlannerAsset.layer,
     assetLibraryLayer,
     healthArchiveUpload,
     ImportWorkoutAsset.live,

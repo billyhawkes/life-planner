@@ -1,20 +1,12 @@
 import { Assets } from "@krak-stack/registry/assets";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse as Response } from "effect/http";
 import { budgetIntakeRoutes } from "@/services/budgets/api.builder";
+import { assetAccess } from "./access";
 import { owner } from "./index";
 
-// Only PATCH (rename) gets update permission. Uploads cannot replace an original.
 const assetRoutes = Assets.apiLayer({
-  resolve: Effect.gen(function* () {
-    const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-    return {
-      ...owner,
-      permissions: Option.isSome(request) && request.value.method === "PATCH"
-        ? ["update"] as const
-        : ["list", "read", "create", "delete"] as const,
-    };
-  }),
+  resolve: Effect.succeed({ ...owner, permissions: [...assetAccess.permissions] }),
 });
 
 export const intakeRoutes = (origin: string) => Layer.merge(assetRoutes, budgetIntakeRoutes).pipe(

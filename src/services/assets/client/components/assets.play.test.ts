@@ -9,7 +9,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { Html } from "effect/ui/html";
 import { LifePlannerApi } from "@/api";
 import { LifePlannerApiClient } from "@/api-client";
-import { AssetsView, RenamePlannerAsset } from "@/services/assets/client";
+import { AssetsView } from "@/services/assets/client";
 import {
   healthArchiveUpload,
   ImportWorkoutAsset,
@@ -119,7 +119,7 @@ const client = HttpClient.make((request, url) => {
 const importTestLayer = (http: typeof client) =>
   Layer.mergeAll(
     TestHost.layer(),
-    Layer.merge(RenamePlannerAsset.layer, assetLibraryLayer).pipe(
+    assetLibraryLayer.pipe(
       Layer.provide(AssetsClient.layer({ baseUrl })),
     ),
     Layer.merge(healthArchiveUpload, ImportWorkoutAsset.live).pipe(
@@ -194,8 +194,8 @@ it.effect(
           .expect(HtmlLocator.role("menuitem", { name: "Replace" }))
           .toBeAbsent();
         yield* play.click(HtmlLocator.role("menuitem", { name: "Edit" }));
-        const dialog = HtmlLocator.role("dialog", { name: "Rename asset" });
-        const input = Locator.inside(dialog, HtmlLocator.label("Name"));
+        const dialog = HtmlLocator.role("dialog", { name: "Edit" });
+        const input = Locator.inside(dialog, HtmlLocator.role("textbox", { name: "Name" }));
         yield* play.expect(input).toHaveValue("Statement.pdf");
         yield* play.type(input, "December.pdf");
         yield* play.click(HtmlLocator.role("button", { name: "Save" }));

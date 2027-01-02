@@ -29,7 +29,7 @@
   "dependencies": {
     "@effect/sql-d1": "4.2.1",
     "@floating-ui/dom": "1.8.0",
-    "@krak-stack/registry": "0.11.57",
+    "@krak-stack/registry": "0.11.58",
     "@tiptap/core": "3.35.2",
     "@tiptap/extension-list": "3.35.2",
     "@tiptap/extension-mention": "3.35.2",

@@ -26,7 +26,6 @@ import { adjacentDay, weekDays } from "@/services/timeline/helpers";
 import { ImportWorkoutAsset } from "@/services/workouts/client/import-form";
 import { AddWorkoutDialog } from "@/services/workouts/client/components/add-workout-dialog";
 import { BudgetAccounts, BudgetQuery, CreateBudgetAccount, ImportBudget, PreviewBudget, UpdateBudgetAccount } from "@/services/budgets/client";
-import { RenamePlannerAsset } from "@/services/assets/client";
 import { BudgetImportError, NewBudgetAccount, type BudgetAccount, type BudgetPreview } from "@/services/budgets/schema";
 import { App } from "./app";
 import { PlannerRoute } from "@/router";
@@ -573,7 +572,6 @@ const testFileImport = (withStatements = false, allMatched = false, previewDelay
   ),
   RunAssetUpload.toLayer(Effect.succeed(() => Stream.empty)),
   ImportWorkoutAsset.toLayer(Effect.succeed(() => Effect.void)),
-  RenamePlannerAsset.toLayer(Effect.succeed(() => Effect.void)),
   PreviewBudget.toLayer(Effect.succeed(({ payload: request }) => (withStatements
     ? Effect.succeed<BudgetPreview>({
         ...request,
