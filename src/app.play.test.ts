@@ -15,8 +15,7 @@ import { HttpClient, HttpClientResponse } from "effect/http";
 import { HttpApiClient, HttpApiError } from "effect/http-api";
 import { LifePlannerApi } from "@/api";
 import { TrackRecordDrag } from "@/components/record-dnd";
-import { DescriptionInteractions } from "@/components/editor/description-extension";
-import { registerReferenceTarget, type Reference } from "@/components/editor/reference";
+import { DescriptionInteractions, registerReferenceTarget, type Reference } from "@/components/editor/reference";
 import type { PlannerData as ScheduleData } from "@/lib/planner-data";
 import type { WorkoutStats } from "@/services/workouts/schema";
 import { CreateTask, DeleteTask, TaskQuery, UpdateTask } from "@/services/tasks/client";
@@ -664,27 +663,6 @@ it.layer(TestApp("/"), { buildPerTest: true })("Notes", (it) => {
       play.root.send({ _tag: "EditorExited" });
       yield* play.expect(name).toHaveValue("Keep this draft");
       expect(router.location().url).toBe("/");
-    }),
-  );
-
-  it.effect("inserts a project from the reference palette without navigating away from the note", () =>
-    Effect.gen(function* () {
-      const play = yield* playApp;
-      const router = yield* Router.Router;
-      const inserted: Reference[] = [];
-      const target = registerReferenceTarget((reference) => !!inserted.push(reference));
-      yield* play.press("n");
-      yield* play.mounted(DescriptionInteractions, { text: null, token: target.token });
-      const picker = dialog("Insert reference");
-      yield* play.expect(picker).toHaveAttribute("data-nested", "");
-      yield* play.expect(Locator.inside(picker, HtmlLocator.role("option", { name: "New task" }))).toBeAbsent();
-      const input = HtmlLocator.role("combobox", { name: "Search tasks, projects and notes" });
-      yield* play.type(input, "Focus");
-      yield* play.keydown(input, "Enter");
-      yield* play.expect(picker).toBeAbsent();
-      yield* play.expect(dialog("Add note")).toExist();
-      expect(router.location().url).toBe("/");
-      expect(inserted).toEqual([{ kind: "project", id: "focus", label: "Focus" }]);
     }),
   );
 

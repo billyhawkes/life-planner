@@ -3,8 +3,7 @@ import { Input } from "@/components/effectcn/input";
 import { Html } from "effect/ui/html";
 import { Component, Mount, UiSchema, type View } from "effect/ui";
 import { RichTextDescription } from "@/components/rich-text-description";
-import { DescriptionInteractions } from "./description-extension";
-import type { ReferenceRequest } from "./reference";
+import { DescriptionInteractions, type ReferenceRequest } from "./reference";
 
 
 const TitleInputMessage = UiSchema.TaggedEnum({

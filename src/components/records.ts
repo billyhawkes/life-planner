@@ -3,7 +3,7 @@ import { Badge } from "@/components/effectcn/badge";
 import { Button, buttonVariants } from "@/components/effectcn/button";
 import { CheckboxIndicator, CheckboxRoot } from "@/components/effectcn/checkbox";
 import { Skeleton } from "@/components/effectcn/skeleton";
-import { descriptionPreview } from "@/components/rich-text-description";
+import { descriptionPreview } from "@/lib/description";
 import type { Html } from "effect/ui/html";
 import type { View } from "effect/ui";
 import { cn } from "@/lib/cn";

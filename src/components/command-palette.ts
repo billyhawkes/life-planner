@@ -83,9 +83,8 @@ const pages = sidebarGroups.flatMap(({ items }) => items.flatMap(({ href, label,
 export const commandPalette = AppDef.fragment((
   h, palette: NonNullable<PlannerModel["palette"]>, { opts }: PageData,
 ) => {
-  const { day, query, token } = palette;
-  const title = token ? "Insert reference" : "Search or create";
-  const search = token ? "Search tasks, projects and notes" : "Search actions and resources";
+  const { day, query } = palette;
+  const search = "Search actions and resources";
   const { notes, tasks, timeline } = h.queries;
   const actions: Entry[] = creation
     .filter(({ kind }) => !day || (kind !== "note" && kind !== "project"))
@@ -115,24 +114,19 @@ export const commandPalette = AppDef.fragment((
       items.push({ value: row.value, label: row.label, group: name, disabled: !!row.disabled });
     }
   };
-  if (!token) {
-    group(day ? `Create for ${formatCalendarDay(day, { dateStyle: "full" })}` : "Actions", actions);
-    group("Go to", pages);
-  }
-  const pick = (kind: "task" | "project" | "note", id: string, label: string) =>
-    token ? Message.PickReference({ reference: { kind, id, label } })
-      : Message.Navigate({ route: PlannerRoute[kind]({ params: { id } }) });
+  group(day ? `Create for ${formatCalendarDay(day, { dateStyle: "full" })}` : "Actions", actions);
+  group("Go to", pages);
   group("Tasks", opts.allTasks.map(({ id, title, notes }) => ({
     value: recordKey("task", id), label: title, keywords: notes, icon: ListTodo,
-    message: pick("task", id, title),
+    message: Message.Navigate({ route: PlannerRoute.task({ params: { id } }) }),
   })));
   group("Projects", opts.data.projects.map(({ id, name, notes }) => ({
     value: recordKey("project", id), label: name, keywords: notes, icon: FolderOpen,
-    message: pick("project", id, name),
+    message: Message.Navigate({ route: PlannerRoute.project({ params: { id } }) }),
   })));
   group("Notes", notes._tag === "Success" ? notes.value.map(({ id, name, description }) => ({
     value: recordKey("note", id), label: name, keywords: description, icon: StickyNote,
-    message: pick("note", id, name),
+    message: Message.Navigate({ route: PlannerRoute.note({ params: { id } }) }),
   })) : []);
   const pending = [tasks, timeline, notes].some((q) => q._tag === "Initial");
   const failed = [tasks, timeline, notes].some((q) => q._tag === "Failure");
@@ -144,7 +138,7 @@ export const commandPalette = AppDef.fragment((
       DialogBackdrop(h, dialog),
       DialogViewport(h, dialog, { class: "items-start pt-[min(15dvh,8rem)]" }).children(
         DialogPopup(h, dialog, { class: "max-w-xl gap-0 overflow-hidden p-0" }).children(
-          DialogTitle(h, dialog, { class: "sr-only" }).children(title),
+          DialogTitle(h, dialog, { class: "sr-only" }).children("Search or create"),
           Combobox(h, {
             props: { inline: true, open: false, value: null, inputValue: query, items, filter: "none", autoHighlight: true },
             onEmit: (event) => {

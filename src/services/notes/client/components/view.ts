@@ -4,7 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Button } from "@/components/effectcn/button";
-import { descriptionPreview } from "@/components/rich-text-description";
+import { descriptionPreview } from "@/lib/description";
 import { NoteQuery, RetryNotes } from "@/services/notes/client";
 
 const Events = UiSchema.TaggedEnum({ Open: { id: Schema.String } });

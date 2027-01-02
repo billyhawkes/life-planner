@@ -1,7 +1,7 @@
 import { workoutScheduleFor } from "@/services/workouts/client/queries";
 import { Loading } from "@krak-stack/registry/loading/html";
 import { Button } from "@/components/effectcn/button";
-import { descriptionPreview } from "@/components/rich-text-description";
+import { descriptionPreview } from "@/lib/description";
 import { plannerDate } from "@/lib/planner-date";
 import { newNoteId } from "@/routes/notes/route";
 import { type PlannerData } from "@/lib/planner-data";

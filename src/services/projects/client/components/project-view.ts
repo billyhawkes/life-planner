@@ -4,11 +4,11 @@ import { taskPanel } from "@/services/tasks/client/components/task-panel";
 import type { Options } from "@/components/records";
 import type { Project } from "@/services/projects/schema";
 
-export const ProjectView = <Msg>(
+export const ProjectView = <Msg, R>(
   h: Html.H<Msg>,
   project: Project,
   options: Options<Msg>,
-  details: View.Content<Msg>,
+  details: View.Content<Msg, R>,
   tasksFallback?: View.Content<Msg>,
 ) =>
   h.div.key(project.id).class("mx-auto grid w-full min-w-0 max-w-6xl gap-6").children(

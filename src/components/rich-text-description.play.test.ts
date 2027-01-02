@@ -1,11 +1,32 @@
 import { expect, it } from "@effect/vitest";
-import { emptyDescription } from "@/lib/description";
+import { descriptionPreview, emptyDescription } from "@/lib/description";
 import type { RichTextDocument } from "@krak-stack/registry/rich-text/schema";
-import { Effect, Stream } from "effect";
-import { Mount } from "effect/ui";
+import { Effect, Layer, Stream } from "effect";
+import { Mount, Query } from "effect/ui";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
-import { descriptionPreview, RichTextDescription } from "./rich-text-description";
+import { RichTextDescription } from "./rich-text-description";
+import { searchReferences } from "./editor/reference-search";
+import { NoteQuery } from "@/services/notes/client";
+import { ProjectQuery } from "@/services/projects/client";
+import { TaskQuery } from "@/services/tasks/client";
+
+const testLayer = Layer.mergeAll(
+  Query.layer(),
+  NoteQuery.toLayer(Effect.succeed(() => Effect.succeed([
+    { id: "1", name: "Budget", description: emptyDescription },
+    { id: "2", name: "Other", description: emptyDescription },
+  ]))),
+  ProjectQuery.toLayer(Effect.succeed(() => Effect.succeed([]))),
+  TaskQuery.toLayer(Effect.succeed(() => Effect.succeed([]))),
+);
+
+it.effect("filters inline references by the active query", () =>
+  Effect.gen(function* () {
+    expect(yield* searchReferences("BUD")).toEqual([{ kind: "note", id: "1", label: "Budget" }]);
+    expect(yield* searchReferences("missing")).toEqual([]);
+  }).pipe(Effect.provide(testLayer)),
+);
 
 const richTextMount = Mount.makeStream(
   "RichTextEditor.editor", {},

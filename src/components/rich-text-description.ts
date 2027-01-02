@@ -4,22 +4,7 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { decodeDescription, emptyDescription, encodeDescription } from "@/lib/description";
-import { navigation, referencePicker, taskCapture } from "./editor/description-extension";
-import { referenceLabel } from "./editor/reference";
-
-const editors = { create: taskCapture, pick: referencePicker, basic: navigation };
-
-// Avoid rebuilding the editor schema for every row in a record list.
-const previewText = (node: RichTextDocument): string => {
-  const label = referenceLabel(node);
-  if (label) return label;
-  if (node.type === "hardBreak") return "\n";
-  if (node.text !== undefined) return node.text;
-  const inline = node.type === "paragraph" || node.type === "heading" || node.type === "codeBlock";
-  return node.content?.map(previewText).join(inline ? "" : "\n") ?? "";
-};
-
-export const descriptionPreview = (value: string) => value ? previewText(decodeDescription(value)) : "";
+import { editors } from "./editor/tiptap";
 
 const Message = UiSchema.TaggedEnum({
   ValueChanged: {},

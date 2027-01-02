@@ -5,7 +5,8 @@ import { BudgetIntake } from "@/services/budgets/client/intake";
 import { Command, Component, Router, Subscription } from "effect/ui";
 import { Clock, Schema, Stream } from "effect";
 import { HtmlSubscription } from "effect/ui/html";
-import { Reference, referenceEvent } from "@/components/editor/reference";
+import { Reference } from "@/lib/description";
+import { referenceEvent } from "@/components/editor/extensions/reference";
 import { SidebarLayout } from "@krak-stack/registry/sidebar-layout/html";
 import { ThemeSwitcher } from "@krak-stack/registry/theme-switcher/html";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
@@ -29,7 +30,7 @@ import { assetUpdates } from "@/services/assets/client/update";
 import { sidebarBrand, sidebarGroups } from "@/components/sidebar";
 import { WarnBeforeLeaving, autosaveUpdates } from "@/components/editor/autosave";
 import { AppDef, Message } from "./planner-model";
-import { insertReference, recordUpdates } from "@/components/editor/record-actions";
+import { recordUpdates } from "@/components/editor/record-actions";
 import { pageData } from "@/components/page-data";
 import { editorFeedback } from "@/components/editor/feedback";
 import { editorDialogs } from "@/components/editor/dialogs";
@@ -132,14 +133,9 @@ const Planner = AppDef.make({
         ? editorUpdates.Edit($, Message.Edit({ editor }))
         : $.evolve({ palette: { query: "time block" } });
     },
-    PickReference: ($, { reference }) => {
-      const token = $.model.palette?.token;
-      return token ? $.evolve({ palette: null }).run(insertReference(token, reference)) : $.model;
-    },
     ReferenceFailed: ($) => $.evolve({ recordError: "Could not insert the reference. The source text may have changed." }),
     ReferenceRequested: ($, { text, token, projectId }) => {
       if ($.model.busy || $.model.palette) return $.model;
-      if (text === null) return $.evolve({ palette: { query: "", token }, openMenu: null });
       if ($.model.textTask || !text.trim()) return $.model;
       const timeline = $.queries.timeline;
       const project = timeline._tag === "Success"
@@ -247,7 +243,7 @@ const Planner = AppDef.make({
           view !== "budgets" && !hasWorkoutTabs && notices,
           budgetFlow(h, model.route, today, notices),
           edgeToEdge && ready ? h.div.class("-mx-(--planner-gutter) min-w-0").children(page) : page,
-          model.palette && (!model.palette.token || !model.editor) && commandPalette(h, model.palette, state),
+          model.palette && commandPalette(h, model.palette, state),
           ...editorDialogs(h, model, state, feedback),
         ],
       },

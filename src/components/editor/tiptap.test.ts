@@ -1,11 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import { getSchema } from "@tiptap/core";
-import { EditorState, NodeSelection, TextSelection } from "@tiptap/pm/state";
+import { Editor, getSchema } from "@tiptap/core";
+import { EditorState, NodeSelection, PluginKey, TextSelection } from "@tiptap/pm/state";
+import Mention from "@tiptap/extension-mention";
 import StarterKit from "@tiptap/starter-kit";
-import { atDescriptionStart, canTriggerReference, deleteEmptyLine, taskText, typeReferenceTrigger } from "./description-extension";
-import { referenceNode } from "./reference";
+import { atDescriptionStart, deleteEmptyLine } from "./extensions/description-navigation";
+import { taskText } from "./extensions/task-capture";
+import { canTriggerReference } from "./extensions/reference-suggestion";
+import { ReferenceExtension } from "./extensions/reference";
 
-const schema = getSchema([StarterKit, referenceNode]);
+const schema = getSchema([StarterKit, ReferenceExtension]);
 const blank = schema.node("paragraph");
 const paragraph = schema.node("paragraph", null, schema.text("One"));
 
@@ -22,25 +25,39 @@ it("keeps reference labels in tasks captured from a paragraph or selection", () 
   expect(taskText(EditorState.create({ doc, selection: TextSelection.create(doc, 8, 9) }))).toBe("Budget");
 });
 
-it("opens the picker only when the typed @ was accepted", () => {
-  const doc = schema.node("doc", null, schema.node("paragraph", null, schema.text("See ")));
-  let accepted = false;
-  let state = EditorState.create({ doc, selection: TextSelection.create(doc, 5) });
-  const trigger = () => typeReferenceTrigger({
-    get state() { return state; },
-    dispatch(tr) { if (accepted) state = state.apply(tr); },
-  }, 5);
-  expect(trigger()).toBe(false);
-  expect(state.doc.textContent).toBe("See ");
-  accepted = true;
-  expect(trigger()).toBe(true);
-  expect(state.doc.textContent).toBe("See @");
+it("renders saved references without activating search in the basic editor", () => {
+  const plugin = new PluginKey("basicReference");
+  const reference = ReferenceExtension.configure({ suggestion: { pluginKey: plugin } });
+  const content = schema.node("doc", null, schema.node("paragraph", null, budget)).toJSON();
+  const editor = new Editor({ element: null, extensions: [StarterKit, reference], content });
+  try {
+    expect(editor.getJSON()).toEqual(content);
+    expect(editor.getText()).toBe("Budget");
+    const state = EditorState.create({ schema: editor.schema, plugins: editor.extensionManager.plugins });
+    expect(plugin.getState(state.apply(state.tr.insertText("@bud")))).toMatchObject({ active: false });
+  } finally {
+    editor.destroy();
+  }
+});
+
+it("tracks the inline range alongside variable mentions and leaves dismissed text intact", () => {
+  const plugin = new PluginKey("testReference");
+  const reference = ReferenceExtension.configure({ search: () => [], suggestion: { pluginKey: plugin } });
+  const editor = new Editor({ element: null, extensions: [StarterKit, Mention, reference], content: { type: "doc", content: [{ type: "paragraph" }] } });
+  let state = EditorState.create({ schema: editor.schema, plugins: editor.extensionManager.plugins });
+  state = state.apply(state.tr.insertText("See @bud"));
+  expect(plugin.getState(state)).toMatchObject({ active: true, query: "bud", range: { from: 5, to: 9 } });
+  state = state.apply(state.tr.setMeta(plugin, { exit: true }));
+  expect(plugin.getState(state)).toMatchObject({ active: false });
+  expect(state.doc.textContent).toBe("See @bud");
+  editor.destroy();
 });
 
 it("allows @ at line and word boundaries but leaves email addresses and code alone", () => {
   const after = (block: typeof paragraph) => {
     const doc = schema.node("doc", null, block);
-    return canTriggerReference(EditorState.create({ doc, selection: TextSelection.create(doc, block.nodeSize - 1) }));
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, block.nodeSize - 1) });
+    return canTriggerReference(state, state.selection.from);
   };
   expect(after(blank)).toBe(true);
   expect(after(schema.node("paragraph", null, schema.text("See ")))).toBe(true);

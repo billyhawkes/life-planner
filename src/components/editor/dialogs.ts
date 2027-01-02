@@ -1,6 +1,6 @@
 import { AlertDialog } from "effect/ui/kit";
 import type { View } from "effect/ui";
-import type { NoteQuery } from "@/services/notes/client";
+import type { ReferenceServices } from "./reference-search";
 import { taskEditor } from "@/services/tasks/client/editor";
 import { projectEditor } from "@/services/projects/client/project-editor";
 import { Alert, AlertTitle } from "@/components/effectcn/alert";
@@ -16,7 +16,6 @@ import {
 import { DialogCloseIcon } from "@/components/effectcn/dialog";
 import { Button } from "@/components/effectcn/button";
 import { modal } from "./modal";
-import { commandPalette } from "../command-palette";
 import type { ReferenceRequest } from "./reference";
 import { editorForm, names } from "@/components/editor";
 import { blockFormInstants } from "@/services/timeline/client";
@@ -29,7 +28,7 @@ import { type PageData } from "@/components/page-data";
 import { type EditorFeedback } from "./feedback";
 
 const editorLayer = AppDef.fragment(
-  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback, child?: View.Content<typeof Message.Type, NoteQuery>) => {
+  (h, model: PlannerModel, page: PageData, feedback: EditorFeedback, child?: View.Content<typeof Message.Type, ReferenceServices>) => {
     const { opts, projectId } = page;
     const { allTasks, data } = opts;
     const { editorSaveError, autosaveIndicator, noteAutosaveFeedback, editorTimer } = feedback;
@@ -186,10 +185,9 @@ const editorLayer = AppDef.fragment(
         nestedDialogs: [
           model.confirmationInEditor && confirmation,
           !textTask && child,
-          !textTask && model.palette?.token && commandPalette(h, model.palette, page),
           textTask && modal(h, {
             key: "task-from-text",
-            nestedDialogs: [child, model.palette?.token && commandPalette(h, model.palette, page)],
+            nestedDialogs: [child],
             title: "Add task",
             hideTitle: true,
             size: "lg",

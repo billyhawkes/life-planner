@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html";
 import type { Project } from "@/services/projects/schema";
 import { localLucideIcon } from "@/components/record-icon";
 import { resourceColumn } from "@/components/resource-column";
-import { descriptionPreview } from "@/components/rich-text-description";
+import { descriptionPreview } from "@/lib/description";
 import { statusLabels } from "@/lib/status";
 import { archivedLabel, recordTable, statusColumn } from "@/components/record-table";
 
