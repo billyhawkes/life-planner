@@ -9,6 +9,8 @@ export const accessFetch = (origin: string, send: typeof fetch, onChallenge: () 
     const response = await send(input, { ...init, redirect: "manual" });
     if (!prompted && (
       response.type === "opaqueredirect" ||
+      (response.status === 401 && response.headers.get("www-authenticate")
+        ?.includes("/.well-known/cloudflare-access-protected-resource")) ||
       response.headers.get("cf-mitigated") === "challenge" ||
       ((response.status === 401 || response.status === 403) &&
         response.headers.get("content-type")?.startsWith("text/html"))

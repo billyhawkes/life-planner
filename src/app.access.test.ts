@@ -5,6 +5,19 @@ import { accessFetch } from "./lib/access-fetch";
 const origin = "https://planner.example";
 
 describe("Cloudflare Access in an open planner tab", () => {
+  it("offers sign-in for the Cloudflare OAuth challenge on JSON requests", async () => {
+    const challenge = vi.fn();
+    const send = async () => Response.json({ error: "invalid_token" }, {
+      status: 401,
+      headers: {
+        "www-authenticate": `Bearer realm="OAuth", resource_metadata="${origin}/.well-known/cloudflare-access-protected-resource/api/tasks"`,
+      },
+    });
+    const request = accessFetch(origin, Object.assign(send, { preconnect() {} }), challenge);
+    await request("/api/tasks");
+    expect(challenge).toHaveBeenCalledTimes(1);
+  });
+
   it("detects login redirects once across concurrent requests without replaying writes", async () => {
     const challenge = vi.fn();
     const redirect = Object.defineProperty(Response.error(), "type", { value: "opaqueredirect" });
