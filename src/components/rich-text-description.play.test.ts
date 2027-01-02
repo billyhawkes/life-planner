@@ -24,7 +24,7 @@ const richTextMount = Mount.makeStream(
   (): Stream.Stream<{ _tag: "Changed"; value: RichTextDocument }> => Stream.empty,
 );
 
-it.effect("round-trips inline references and punctuation through stored Markdown", () =>
+it.effect("round-trips inline references and punctuation through stored JSON", () =>
   Effect.gen(function* () {
     const props = { name: "description", label: "Description", placeholder: "", value: "", disabled: false };
     const play = yield* HtmlPlay.make(RichTextDescription, props);
@@ -34,10 +34,30 @@ it.effect("round-trips inline references and punctuation through stored Markdown
     const value = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "See " }, ...refs] }] };
     yield* play.mounted(richTextMount, { _tag: "Changed", value });
     const stored = play.root.model()!.value;
+    expect(stored).toBe(JSON.stringify(value));
     expect(descriptionPreview(stored)).toBe("See " + refs.map((ref) => ref.attrs.label).join(""));
     const reopened = yield* HtmlPlay.make(RichTextDescription, { ...props, value: stored });
     expect(reopened.root.model()?.document).toEqual(value);
     expect(descriptionPreview("Broken [[task:id|%zz]]")).toBe("Broken [[task:id|%zz]]");
+  }).pipe(Effect.provide(TestHost.layer())),
+);
+
+it.effect("converts legacy content on edit and preserves literal Markdown and code", () =>
+  Effect.gen(function* () {
+    const props = { name: "notes", label: "Notes", placeholder: "", value: "**Legacy**", disabled: false };
+    const play = yield* HtmlPlay.make(RichTextDescription, props);
+    expect(play.root.model()?.value).toBe(props.value);
+    const first = play.root.model()?.document?.content?.[0];
+    expect(first?.content?.[0]?.marks).toContainEqual({ type: "bold" });
+    const value = { type: "doc", content: [
+      { type: "paragraph", content: [{ type: "text", text: "# Literal -&gt; **text**" }] },
+      { type: "codeBlock", content: [{ type: "text", text: "```" }] },
+    ] };
+    yield* play.mounted(richTextMount, { _tag: "Changed", value });
+    const stored = play.root.model()!.value;
+    expect(descriptionPreview(stored)).toBe("# Literal -&gt; **text**\n```");
+    const reopened = yield* HtmlPlay.make(RichTextDescription, { ...props, value: stored });
+    expect(reopened.root.model()?.document).toEqual(value);
   }).pipe(Effect.provide(TestHost.layer())),
 );
 
@@ -48,25 +68,23 @@ it.effect("does not replace the editor document when the parent echoes both upda
     const field = Locator.attr("name", "description");
     const initialDocument = play.root.model()?.document;
 
-    yield* play.mounted(richTextMount, {
-      _tag: "Changed",
-      value: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "1. " }] }] },
-    });
-    yield* play.mounted(richTextMount, {
-      _tag: "Changed",
-      value: { type: "doc", content: [{ type: "orderedList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] }] },
-    });
-    yield* play.expect(field).toHaveValue("1. ");
+    const paragraph = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "1. " }] }] };
+    const ordered = { type: "doc", content: [{ type: "orderedList", content: [{ type: "listItem", content: [{ type: "paragraph" }] }] }] };
+    yield* play.mounted(richTextMount, { _tag: "Changed", value: paragraph });
+    yield* play.mounted(richTextMount, { _tag: "Changed", value: ordered });
+    const literal = JSON.stringify(paragraph);
+    const list = JSON.stringify(ordered);
+    yield* play.expect(field).toHaveValue(list);
     expect(play.root.emitted).toEqual([
-      { _tag: "Changed", value: "1\\. " },
-      { _tag: "Changed", value: "1. " },
+      { _tag: "Changed", value: literal },
+      { _tag: "Changed", value: list },
     ]);
 
-    play.root.setProps({ ...props, value: "1\\. " });
-    yield* play.expect(field).toHaveValue("1. ");
+    play.root.setProps({ ...props, value: literal });
+    yield* play.expect(field).toHaveValue(list);
     expect(play.root.model()?.document).toEqual(initialDocument);
-    play.root.setProps({ ...props, value: "1. " });
-    yield* play.expect(field).toHaveValue("1. ");
+    play.root.setProps({ ...props, value: list });
+    yield* play.expect(field).toHaveValue(list);
     expect(play.root.model()?.document).toEqual(initialDocument);
 
     play.root.setProps({ ...props, value: "Changed elsewhere" });

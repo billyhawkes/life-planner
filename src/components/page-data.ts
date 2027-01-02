@@ -1,6 +1,7 @@
 import { workoutScheduleFor } from "@/services/workouts/client/queries";
 import { Loading } from "@krak-stack/registry/loading/html";
 import { Button } from "@/components/effectcn/button";
+import { descriptionPreview } from "@/components/rich-text-description";
 import { plannerDate } from "@/lib/planner-date";
 import { newNoteId } from "@/routes/notes/route";
 import { type PlannerData } from "@/lib/planner-data";
@@ -17,7 +18,9 @@ export const pageData = AppDef.fragment((h, model: PlannerModel) => {
     .trim()
     .toLowerCase();
   const allTasks = taskResult._tag === "Success" ? taskResult.value : [];
-  const tasks = allTasks.filter((task) => `${task.title} ${task.notes}`.toLowerCase().includes(search));
+  const tasks = search ? allTasks.filter((task) =>
+    `${task.title} ${descriptionPreview(task.notes)}`.toLowerCase().includes(search),
+  ) : allTasks;
   const occurrences =
     habits._tag === "Success"
       ? habits.value.filter(({ habit, completed }) =>

@@ -2124,13 +2124,11 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
         yield* play.expect(Locator.inside(projectActions, button("Start timer for Read a book"))).toExist();
         yield* play.expect(HtmlLocator.label("Name")).toHaveValue("Read a book");
         yield* play.type(HtmlLocator.label("Name"), "Read a novel");
-         yield* play.mounted(richTextMount, {
-           _tag: "Changed",
-           value: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Read two chapters." }] }] },
-         });
+        const projectNotes = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Read two chapters." }] }] };
+        yield* play.mounted(richTextMount, { _tag: "Changed", value: projectNotes });
         yield* TestClock.adjust("1 second");
         expect((yield* Ref.get(actions)).at(-1)).toEqual(savedForm("project", "read-book", {
-          name: "Read a novel", notes: "Read two chapters.",
+          name: "Read a novel", notes: JSON.stringify(projectNotes),
         }));
         yield* play.expect(HtmlLocator.role("heading", { name: "Read a novel" })).toExist();
          yield* play.expect(Locator.inside(projectProperties, settings)).toHaveAttribute("aria-expanded", "true");
@@ -2302,17 +2300,14 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       yield* play.click(taskProgress);
       yield* play.click(HtmlLocator.role("option", { name: "To do" }));
       yield* play.expect(taskProgress).toHaveText("To do");
-      const notes = "**Prepare** the agenda.\n\n- [ ] Invite the team";
       yield* play.click(projectSelect);
       yield* play.click(HtmlLocator.role("option", { name: "No project" }));
       yield* play.expect(projectSelect).toHaveText(/No project/);
       const task = dialog("Edit task");
        yield* play.expect(Locator.inside(task, button("Save"))).toBeAbsent();
-        yield* play.mounted(Locator.inside(task, richTextSurface), richTextMount, {
-          _tag: "Changed",
-          value: { type: "doc", content: [
+      const taskNotes = { type: "doc", content: [
             { type: "paragraph", content: [
-              { type: "text", text: "Prepare", marks: [{ type: "bold" }] },
+              { type: "text", marks: [{ type: "bold" }], text: "Prepare" },
               { type: "text", text: " the agenda." },
             ] },
             { type: "taskList", content: [
@@ -2320,8 +2315,11 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
                 { type: "paragraph", content: [{ type: "text", text: "Invite the team" }] },
               ] },
             ] },
-          ] },
-        });
+          ] };
+      const notes = JSON.stringify(taskNotes);
+      yield* play.mounted(Locator.inside(task, richTextSurface), richTextMount, {
+        _tag: "Changed", value: taskNotes,
+      });
         yield* play.expect(Locator.inside(task, HtmlLocator.role("status"))).toHaveText("Changes pending…");
        yield* play.click(Locator.inside(task, button("Close")));
       yield* TestClock.adjust("1 second");

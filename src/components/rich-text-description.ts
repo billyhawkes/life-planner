@@ -1,37 +1,25 @@
 import { RichTextEditor } from "@krak-stack/registry/rich-text-editor/html";
 import { emptyRichText } from "@krak-stack/registry/rich-text/model";
 import { RichTextDocument } from "@krak-stack/registry/rich-text/schema";
-import CodeBlock from "@tiptap/extension-code-block";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
-import Paragraph from "@tiptap/extension-paragraph";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Textarea } from "@/components/effectcn/textarea";
 import { navigation, referencePicker, taskCapture } from "./editor/description-extension";
 import { referenceLabel, referenceNode } from "./editor/reference";
 
-const markdown = new MarkdownManager({
+const storedDocument = Schema.fromJsonString(RichTextDocument);
+const decodeDocument = Schema.decodeOption(storedDocument);
+const encodeDocument = Schema.encodeSync(storedDocument);
+const emptyValue = encodeDocument(emptyRichText());
+
+// Only legacy descriptions need Markdown import. Leave them untouched until edited.
+const legacyMarkdown = new MarkdownManager({
   extensions: [
-    StarterKit.configure({ paragraph: false, codeBlock: false }),
-    Paragraph.extend({
-      renderMarkdown(node, helpers, context) {
-        return (this.parent?.(node, helpers, context) ?? "")
-          .replace(/^( {0,3}\d{1,9})([.)])(?=[ \t]|$)/gm, "$1\\$2")
-          .replace(/^( {0,3})(?=#{1,6}(?:[ \t]|$)|[-+](?:[ \t]|$)|[-=][ -=]*$)/gm, "$1\\");
-      },
-    }),
-    CodeBlock.extend({
-      renderMarkdown(node, helpers) {
-        const code = helpers.renderChildren(node.content ?? []);
-        let length = 3;
-        for (const [run] of code.matchAll(/`{3,}/g)) length = Math.max(length, run.length + 1);
-        const fence = "`".repeat(length);
-        return `${fence}${node.attrs?.language ?? ""}\n${code}\n${fence}`;
-      },
-    }),
+    StarterKit,
     TaskList,
     TaskItem.configure({ nested: true }),
     referenceNode,
@@ -40,41 +28,49 @@ const markdown = new MarkdownManager({
 
 const editors = { create: taskCapture, pick: referencePicker, basic: navigation };
 
-const readDocument = (source: string) => {
+const readStored = (source: string) =>
+  source.trimStart().startsWith("{") ? Option.getOrUndefined(decodeDocument(source)) : undefined;
+
+const readLegacy = (source: string) => {
+  if (!source) return emptyRichText();
   // Tiptap can silently drop unsupported nodes on import. Keep those documents
   // editable as source so an unrelated edit cannot erase their content.
   let unsupported = false;
   // This synchronous visitor never returns a promise.
-  void markdown.instance.walkTokens(markdown.instance.lexer(source), (token) => {
+  void legacyMarkdown.instance.walkTokens(legacyMarkdown.instance.lexer(source), (token) => {
     unsupported ||= token.type === "image" || token.type === "table" ||
       (token.type === "heading" && token.depth > 3) ||
       (token.type === "html" && !/^<\/?u>$/i.test(token.raw));
   });
   if (unsupported) return null;
-  const document = markdown.parse(source);
+  const document = legacyMarkdown.parse(source);
   if (!Schema.is(RichTextDocument)(document)) return null;
   return document.content?.length ? document : emptyRichText();
 };
+
+const readDocument = (source: string) => readStored(source) ?? readLegacy(source);
 
 // Older descriptions can still contain an encoded arrow after Markdown parsing.
 const decodeArrows = (text: string) => text.replace(/-&(?:amp;)?gt;/g, "->");
 
 // Avoid rebuilding the editor schema for every row in a record list.
-const previewText = (node: RichTextDocument): string => {
+const previewText = (node: RichTextDocument, legacy: boolean): string => {
   const label = referenceLabel(node);
   if (label) return label;
   if (node.type === "hardBreak") return "\n";
   if (node.type === "codeBlock") return node.content?.map(({ text }) => text).join("") ?? "";
   if (node.text !== undefined)
-    return node.marks?.some(({ type }) => type === "code") ? node.text : decodeArrows(node.text);
+    return !legacy || node.marks?.some(({ type }) => type === "code") ? node.text : decodeArrows(node.text);
   const inline = node.type === "paragraph" || node.type === "heading";
-  return node.content?.map(previewText).join(inline ? "" : "\n") ?? "";
+  return node.content?.map((child) => previewText(child, legacy)).join(inline ? "" : "\n") ?? "";
 };
 
 export const descriptionPreview = (source: string) => {
   if (!source) return "";
-  const document = readDocument(source);
-  return document ? previewText(document) : decodeArrows(source);
+  const stored = readStored(source);
+  if (stored) return previewText(stored, false);
+  const document = readLegacy(source);
+  return document ? previewText(document, true) : decodeArrows(source);
 };
 
 const Message = UiSchema.TaggedEnum({
@@ -116,7 +112,7 @@ export const RichTextDescription = Html.component({
       return $.evolve({ value, document: readDocument(value), pendingValues: [] });
     },
     DocumentChanged: ($, { document }) => {
-      const value = markdown.serialize(document);
+      const value = encodeDocument(document);
       if (value === $.model.value) return $.model;
       // Tiptap owns the live document. A single keystroke can emit intermediate
       // documents that would reset the caret if passed back as replacements.
@@ -129,7 +125,7 @@ export const RichTextDescription = Html.component({
   view: (h, { value, document, sourceFocused }) => {
     const { name, label, placeholder, disabled } = h.props;
     return h.div.class("group/description relative grid min-w-0").children(
-      document && !sourceFocused && !value &&
+      document && !sourceFocused && (!value || value === emptyValue) &&
         h.span.attr("aria-hidden", "true")
           .class("pointer-events-none absolute start-1 top-0 text-base leading-7 text-muted-foreground group-focus-within/description:hidden")
           .children(placeholder),
