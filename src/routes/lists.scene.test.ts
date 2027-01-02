@@ -24,7 +24,8 @@ it.effect("retries tasks independently of project data", () =>
 it.effect("retries the project list independently of the timeline", () =>
   Effect.gen(function* () {
     const scene = yield* HtmlScene.make(ProjectsView, {});
-    scene.loadFailed("projects", new HttpApiError.InternalServerError())
+    scene.loaded("tasks", [])
+      .loadFailed("projects", new HttpApiError.InternalServerError())
       .click(retry)
       .expectExact(RetryProjects.make({}))
       .resolve(RetryProjects, Component.noop);

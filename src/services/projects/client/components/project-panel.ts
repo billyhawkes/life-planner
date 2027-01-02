@@ -1,4 +1,5 @@
 import { projectEditor } from "@/services/projects/client/project-editor";
+import { projectTaskProgress } from "../task-progress";
 import { Progress } from "effect/ui/kit";
 import { FolderOpen } from "@krak-stack/registry/lucide-effect";
 import { ProgressIndicator, ProgressRoot, ProgressTrack } from "@/components/effectcn/progress";
@@ -9,12 +10,39 @@ import { formatNumber } from "@/lib/format-number";
 import { panel } from "@/components/panel";
 import { addRecord, createEditor, emptyRecords, recordItem, type Options } from "@/components/records";
 
+const projectMeter = <Msg>(h: Html.H<Msg>, options: {
+  key: string;
+  name: string;
+  label: string;
+  summary: string;
+  value: number;
+  max: number;
+  valueText: string;
+  over?: boolean;
+}) => Progress(h, {
+  key: options.key,
+  props: { max: options.max, value: options.value, valueText: options.valueText },
+  view: (progress) =>
+    ProgressRoot(h, progress, { size: "sm", class: "gap-y-1" })
+      .attr("aria-label", options.name)
+      .children(
+        h.small.class("text-muted-foreground").children(options.label),
+        h.small.class("tabular-nums", options.over ? "text-destructive" : "text-muted-foreground")
+          .children(options.summary),
+        ProgressTrack(h, progress, { class: "bg-muted ring-1 ring-border ring-inset" })
+          .children(ProgressIndicator(h, progress, {
+            class: options.over ? "bg-destructive" : "bg-[color:var(--goal-color)]",
+          })),
+      ),
+});
+
 const projectRecord = <Msg>(
   h: Html.H<Msg>,
   day: string,
   now: number,
   options: Options<Msg>,
   project: Project,
+  tasks: { total: number; open: number } | undefined,
 ) => {
   const blocks = options.data.blocks.filter((block) => block.referenceType === "project" && block.referenceId === project.id);
   const daily = project.weeklyGoalMinutes === 0 && project.goalMinutes > 0;
@@ -26,6 +54,8 @@ const projectRecord = <Msg>(
     : weeklyMinutes(blocks, day, now, options.timeZone);
   const target = daily ? project.goalMinutes : project.weeklyGoalMinutes;
   const over = project.goalType === "maximum" && target > 0 && minutes > target;
+  const openLabel = `${tasks?.open ?? 0} open ${tasks?.open === 1 ? "task" : "tasks"}`;
+  const tracked = `${formatNumber(minutes / 60)}h`;
   return {
     variant: "project" as const,
     size: "large" as const,
@@ -34,34 +64,30 @@ const projectRecord = <Msg>(
     icon: project.icon,
     status: project.status,
     editor: projectEditor(project),
-    detail: h.span
-      .class("tabular-nums", over ? "text-destructive" : "text-muted-foreground")
-      .children(
-        `${daily ? "Day: " : ""}${formatNumber(minutes / 60)}h${target > 0 ? ` / ${formatNumber(target / 60)}h` : ""}`,
-      ),
-    meter:
-      target > 0
-        ? Progress(h, {
+    detail: target === 0 && h.span.class("tabular-nums text-muted-foreground").children(tracked),
+    meter: target > 0 || (tasks && tasks.total > 0)
+      ? h.div.class("grid gap-2").children(
+          target > 0 && projectMeter(h, {
             key: project.id,
-            props: {
-              max: target,
-              value: minutes,
-              valueText: `${duration(minutes)} tracked of ${duration(target)} ${project.goalType}`,
-            },
-            view: (progress) =>
-              ProgressRoot(h, progress, { class: "block" })
-                .attr("aria-label", `${project.name} ${daily ? "daily" : "weekly"} target`)
-                .children(
-                  ProgressTrack(h, progress, {
-                    class: "bg-muted ring-1 ring-border ring-inset",
-                  }).children(
-                    ProgressIndicator(h, progress, {
-                      class: over ? "bg-destructive" : "bg-[color:var(--goal-color)]",
-                    }),
-                  ),
-                ),
-          })
-        : undefined,
+            name: `${project.name} ${daily ? "daily" : "weekly"} target`,
+            label: `${daily ? "Daily" : "Weekly"} ${project.goalType === "maximum" ? "limit" : "minimum"}`,
+            summary: `${tracked} / ${formatNumber(target / 60)}h`,
+            max: target,
+            value: minutes,
+            valueText: `${duration(minutes)} tracked of ${duration(target)} ${project.goalType}`,
+            over,
+          }),
+          tasks && tasks.total > 0 && projectMeter(h, {
+            key: `tasks:${project.id}`,
+            name: `${project.name} task completion`,
+            label: openLabel,
+            summary: `${tasks.total - tasks.open} / ${tasks.total} done`,
+            max: tasks.total,
+            value: tasks.total - tasks.open,
+            valueText: `${tasks.total - tasks.open} of ${tasks.total} completed, ${openLabel}`,
+          }),
+        )
+      : undefined,
   };
 };
 
@@ -70,7 +96,9 @@ export const projects = <Msg>(
   day: string,
   now: number,
   options: Options<Msg>,
+  tasksReady: boolean,
 ) => {
+  const progress = tasksReady ? projectTaskProgress(options.allTasks) : undefined;
   const active = options.data.projects.filter((project) => !project.archived);
   const add = addRecord(
     h,
@@ -92,7 +120,7 @@ export const projects = <Msg>(
       : h.ul.class("divide-y").children(
           active.map((project) =>
             h.li.key(project.id).attr("style", `--goal-color:${project.color}`).children(
-              recordItem(h, options, projectRecord(h, day, now, options, project)),
+              recordItem(h, options, projectRecord(h, day, now, options, project, progress?.(project.id))),
             ),
           ),
         ),

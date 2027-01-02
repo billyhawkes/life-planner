@@ -2182,6 +2182,24 @@ it.layer(TestApp("/"), { buildPerTest: true })("Planner", (it) => {
       ]);
     }),
   );
+  it.effect("counts open project tasks across dates and meters completed tasks", () =>
+    Effect.gen(function* () {
+      const { state } = yield* Fixture;
+      const task = { projectId: "focus", date: null, notes: textDocument(""), type: null };
+      yield* Ref.update(state, (data) => ({
+        ...data,
+        tasks: [
+          { ...task, id: "a", title: "Plan", status: "todo" },
+          { ...task, id: "b", title: "Write", status: "in-progress", date: monday },
+          { ...task, id: "c", title: "Research", status: "done" },
+          { ...task, id: "d", title: "Other", status: "todo", projectId: null },
+        ],
+      }));
+      const play = yield* playApp;
+      const meter = HtmlLocator.role("progressbar", { name: "Focus task completion" });
+      yield* play.expect(meter).toHaveAttribute("aria-valuetext", "1 of 3 completed, 2 open tasks");
+    }),
+  );
   it.effect("opens a project's task list and preselects the project for new tasks", () =>
     Effect.gen(function* () {
       const { state } = yield* Fixture;

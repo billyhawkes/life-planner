@@ -10,6 +10,7 @@ export const DashboardView = <Msg>(
   now: number,
   options: Options<Msg>,
   sections: {
+    tasksReady: boolean;
     inbox: View.Content<Msg> | undefined;
     projects: View.Content<Msg> | undefined;
     notes: View.Content<Msg>;
@@ -27,7 +28,7 @@ export const DashboardView = <Msg>(
         inProgressTaskPanel(h, options),
       ),
       h.div.class("grid min-w-0 gap-4").children(
-        sections.projects ?? projects(h, day, now, options),
+        sections.projects ?? projects(h, day, now, options, sections.tasksReady),
         sections.notes,
       ),
     );

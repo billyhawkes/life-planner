@@ -43,6 +43,7 @@ export const dashboardPage = AppDef.fragment(
         },
       );
     return DashboardView(h, day, now, opts, {
+      tasksReady: taskResult._tag === "Success",
       inbox:
         taskResult._tag === "Success"
           ? undefined
